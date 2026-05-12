@@ -1,0 +1,24 @@
+#!/bin/sh
+
+commit_msg_file="$1"
+commit_msg=$(head -n1 "$commit_msg_file")
+
+if echo "$commit_msg" | grep -Eq '^(init|feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\(.+\))?: .+'; then
+  exit 0
+fi
+
+echo "Invalid commit message."
+echo ""
+echo "Format:"
+echo "  type: message"
+echo "  type(scope): message"
+echo ""
+echo "Allowed types:"
+echo "  init, feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert"
+echo ""
+echo "Examples:"
+echo "  feat(login): add login page"
+echo "  fix(auth): resolve login crash"
+echo "  docs(README): update README"
+echo "  init: initialize project"
+exit 1

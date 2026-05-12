@@ -2,3 +2,10 @@
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-blue?logo=go&logoColor=white)
+
+## 配置开发环境
+
+配置Git Hook
+```
+./scripts/install-hooks.bat
+```

@@ -1,4 +1,9 @@
+# Go
 *.go text eol=lf
 go.mod text eol=lf
 go.sum text eol=lf
+
 README.md text eol=lf
+
+# Git Hooks
+.githooks/* text eol=lf
