@@ -1,10 +1,14 @@
 package handler
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,13 +35,7 @@ func NewChatHandler(chatService agent.ChatService) *ChatHandler {
 }
 
 func (h *ChatHandler) CreateCompletion(c *gin.Context) {
-	var req model.ChatRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "invalid_request_error", "invalid JSON body")
-		return
-	}
-
-	messages, err := convertMessages(req.Messages)
+	req, messages, err := h.parseCompletionRequest(c)
 	if err != nil {
 		writeError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
@@ -71,6 +69,143 @@ func (h *ChatHandler) CreateCompletion(c *gin.Context) {
 		},
 		Usage: model.ChatCompletionUsage{},
 	})
+}
+
+func (h *ChatHandler) parseCompletionRequest(c *gin.Context) (model.ChatRequest, []*schema.Message, error) {
+	if isMultipart(c.GetHeader("Content-Type")) {
+		return parseMultipartCompletionRequest(c)
+	}
+
+	var req model.ChatRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return model.ChatRequest{}, nil, errors.New("invalid JSON body")
+	}
+
+	messages, err := convertMessages(req.Messages)
+	if err != nil {
+		return model.ChatRequest{}, nil, err
+	}
+	return req, messages, nil
+}
+
+func parseMultipartCompletionRequest(c *gin.Context) (model.ChatRequest, []*schema.Message, error) {
+	form, err := c.MultipartForm()
+	if err != nil {
+		return model.ChatRequest{}, nil, errors.New("invalid multipart form")
+	}
+
+	messagesValue := c.PostForm("messages")
+	if messagesValue == "" {
+		return model.ChatRequest{}, nil, errors.New("messages is required")
+	}
+
+	streamValue := c.PostForm("stream")
+	stream := false
+	if streamValue != "" {
+		parsed, err := strconv.ParseBool(streamValue)
+		if err != nil {
+			return model.ChatRequest{}, nil, errors.New("stream must be true or false")
+		}
+		stream = parsed
+	}
+
+	req := model.ChatRequest{
+		Model:  c.PostForm("model"),
+		Stream: stream,
+	}
+	if err := json.Unmarshal([]byte(messagesValue), &req.Messages); err != nil {
+		return model.ChatRequest{}, nil, errors.New("messages must be valid JSON")
+	}
+
+	messages, err := convertMessages(req.Messages)
+	if err != nil {
+		return model.ChatRequest{}, nil, err
+	}
+
+	imageParts, err := multipartImageParts(form.File["images"])
+	if err != nil {
+		return model.ChatRequest{}, nil, err
+	}
+	if len(imageParts) > 0 {
+		if err := appendImagePartsToLastUserMessage(messages, imageParts); err != nil {
+			return model.ChatRequest{}, nil, err
+		}
+	}
+
+	return req, messages, nil
+}
+
+func isMultipart(contentType string) bool {
+	return strings.HasPrefix(strings.ToLower(contentType), "multipart/form-data")
+}
+
+func multipartImageParts(files []*multipart.FileHeader) ([]schema.MessageInputPart, error) {
+	parts := make([]schema.MessageInputPart, 0, len(files))
+	for i, fileHeader := range files {
+		part, err := multipartImagePart(fileHeader)
+		if err != nil {
+			return nil, fmt.Errorf("images[%d]: %w", i, err)
+		}
+		parts = append(parts, part)
+	}
+	return parts, nil
+}
+
+func multipartImagePart(fileHeader *multipart.FileHeader) (schema.MessageInputPart, error) {
+	file, err := fileHeader.Open()
+	if err != nil {
+		return schema.MessageInputPart{}, errors.New("could not open uploaded file")
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return schema.MessageInputPart{}, errors.New("could not read uploaded file")
+	}
+	if len(data) == 0 {
+		return schema.MessageInputPart{}, errors.New("uploaded file is empty")
+	}
+
+	mimeType := fileHeader.Header.Get("Content-Type")
+	if mimeType == "" || mimeType == "application/octet-stream" {
+		mimeType = http.DetectContentType(data)
+	}
+	if !strings.HasPrefix(strings.ToLower(mimeType), "image/") {
+		return schema.MessageInputPart{}, fmt.Errorf("content type %q is not an image", mimeType)
+	}
+
+	encoded := base64.StdEncoding.EncodeToString(data)
+	return schema.MessageInputPart{
+		Type: schema.ChatMessagePartTypeImageURL,
+		Image: &schema.MessageInputImage{
+			MessagePartCommon: schema.MessagePartCommon{
+				MIMEType:   mimeType,
+				Base64Data: &encoded,
+			},
+			Detail: schema.ImageURLDetailAuto,
+		},
+	}, nil
+}
+
+func appendImagePartsToLastUserMessage(messages []*schema.Message, imageParts []schema.MessageInputPart) error {
+	for i := len(messages) - 1; i >= 0; i-- {
+		msg := messages[i]
+		if msg.Role != schema.User {
+			continue
+		}
+
+		if msg.Content != "" && len(msg.UserInputMultiContent) == 0 {
+			msg.UserInputMultiContent = append(msg.UserInputMultiContent, schema.MessageInputPart{
+				Type: schema.ChatMessagePartTypeText,
+				Text: msg.Content,
+			})
+			msg.Content = ""
+		}
+		msg.UserInputMultiContent = append(msg.UserInputMultiContent, imageParts...)
+		return nil
+	}
+
+	return errors.New("images require at least one user message")
 }
 
 func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, messages []*schema.Message) {
