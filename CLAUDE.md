@@ -38,6 +38,8 @@ go run .
 
 When Change Files that can be recognized as a checkpoint, you need to commit.
 
+Use original `git` command for source control.
+
 Every git commit message must stick to the rules below:
 
 **Git Commit Format**
