@@ -40,16 +40,34 @@ When Change Files that can be recognized as a checkpoint, you need to commit.
 
 Use original `git` command for source control.
 
-Every git commit message must stick to the rules below:
+### Inspect and Think Twice Before
 
-**Git Commit Format**
+Before making a new commit, the AI agent must inspect the existing commit history in two steps:
+
+1. First, view the normal Git history, including both human-written and AI-generated commits:
+
+```bash
+git log --oneline --decorate -20
+```
+
+2. Then, inspect AI-generated commits through Git trailers:
+
+```bash
+git log --all --grep='^AI-Generated: True$' --format='commit %h %ad %an %s%n%(trailers:only)%n---' --date=short
+```
+
+You must use the trailer output to understand previous AI tasks, models, decisions, and limitations before creating a new commit.
+
+### Git Commit Format
+
+Every git commit message must stick to the rules below:
 
 ```
 <type>(<scope>): <summary>
 
 <Body: Describe the background and motivation behind this change>
 
-Agent-Task: <Original task descrition or task ID>
+Agent-Task: <Original task description or task ID>
 Agent-Model: <The model used>
 Agent-Decision: <Key design decisions and reasons>
 Agent-Limitation: <Known limitations or follow-up TODO items>
