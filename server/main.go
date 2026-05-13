@@ -1,7 +1,7 @@
 package main
 
-import "fmt"
+import "github.com/aimmetal-tech/1ztrip/internal/app"
 
 func main() {
-	fmt.Println("Hello World!")
+	app.Main()
 }
