@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/internal/agent"
+	"github.com/aimmetal-tech/1ztrip/internal/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
 )
@@ -17,73 +18,6 @@ type ChatHandler struct {
 	chatService agent.ChatService
 	now         func() time.Time
 	id          func() string
-}
-
-type ChatRequest struct {
-	Model    string        `json:"model"`
-	Messages []ChatMessage `json:"messages"`
-	Stream   bool          `json:"stream"`
-}
-
-type ChatMessage struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
-}
-
-type contentPart struct {
-	Type     string        `json:"type"`
-	Text     string        `json:"text,omitempty"`
-	ImageURL *imageURLPart `json:"image_url,omitempty"`
-}
-
-type imageURLPart struct {
-	URL    string `json:"url"`
-	Detail string `json:"detail,omitempty"`
-}
-
-type chatCompletionResponse struct {
-	ID      string                 `json:"id"`
-	Object  string                 `json:"object"`
-	Created int64                  `json:"created"`
-	Model   string                 `json:"model"`
-	Choices []chatCompletionChoice `json:"choices"`
-	Usage   chatCompletionUsage    `json:"usage"`
-}
-
-type chatCompletionChoice struct {
-	Index        int                   `json:"index"`
-	Message      chatCompletionMessage `json:"message"`
-	FinishReason string                `json:"finish_reason"`
-}
-
-type chatCompletionMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
-
-type chatCompletionUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
-}
-
-type chatCompletionChunk struct {
-	ID      string                      `json:"id"`
-	Object  string                      `json:"object"`
-	Created int64                       `json:"created"`
-	Model   string                      `json:"model"`
-	Choices []chatCompletionChunkChoice `json:"choices"`
-}
-
-type chatCompletionChunkChoice struct {
-	Index        int                      `json:"index"`
-	Delta        chatCompletionChunkDelta `json:"delta"`
-	FinishReason *string                  `json:"finish_reason"`
-}
-
-type chatCompletionChunkDelta struct {
-	Role    string `json:"role,omitempty"`
-	Content string `json:"content,omitempty"`
 }
 
 func NewChatHandler(chatService agent.ChatService) *ChatHandler {
@@ -97,7 +31,7 @@ func NewChatHandler(chatService agent.ChatService) *ChatHandler {
 }
 
 func (h *ChatHandler) CreateCompletion(c *gin.Context) {
-	var req ChatRequest
+	var req model.ChatRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeError(c, http.StatusBadRequest, "invalid_request_error", "invalid JSON body")
 		return
@@ -120,30 +54,30 @@ func (h *ChatHandler) CreateCompletion(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, chatCompletionResponse{
+	c.JSON(http.StatusOK, model.ChatCompletionResponse{
 		ID:      h.id(),
 		Object:  "chat.completion",
 		Created: h.now().Unix(),
 		Model:   responseModel(req.Model),
-		Choices: []chatCompletionChoice{
+		Choices: []model.ChatCompletionChoice{
 			{
 				Index: 0,
-				Message: chatCompletionMessage{
+				Message: model.ChatCompletionMessage{
 					Role:    "assistant",
 					Content: result.Content,
 				},
 				FinishReason: "stop",
 			},
 		},
-		Usage: chatCompletionUsage{},
+		Usage: model.ChatCompletionUsage{},
 	})
 }
 
-func (h *ChatHandler) streamCompletion(c *gin.Context, req ChatRequest, messages []*schema.Message) {
+func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, messages []*schema.Message) {
 	stream := h.chatService.Stream(c.Request.Context(), messages)
 	id := h.id()
 	created := h.now().Unix()
-	model := responseModel(req.Model)
+	responseModelName := responseModel(req.Model)
 	finishReason := "stop"
 
 	c.Header("Content-Type", "text/event-stream")
@@ -151,24 +85,24 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req ChatRequest, messages
 	c.Header("Connection", "keep-alive")
 	c.Status(http.StatusOK)
 
-	writeSSE(c, chatCompletionChunk{
+	writeSSE(c, model.ChatCompletionChunk{
 		ID:      id,
 		Object:  "chat.completion.chunk",
 		Created: created,
-		Model:   model,
-		Choices: []chatCompletionChunkChoice{
-			{Index: 0, Delta: chatCompletionChunkDelta{Role: "assistant"}},
+		Model:   responseModelName,
+		Choices: []model.ChatCompletionChunkChoice{
+			{Index: 0, Delta: model.ChatCompletionChunkDelta{Role: "assistant"}},
 		},
 	})
 
 	for chunk := range stream.Chunks {
-		writeSSE(c, chatCompletionChunk{
+		writeSSE(c, model.ChatCompletionChunk{
 			ID:      id,
 			Object:  "chat.completion.chunk",
 			Created: created,
-			Model:   model,
-			Choices: []chatCompletionChunkChoice{
-				{Index: 0, Delta: chatCompletionChunkDelta{Content: chunk.Content}},
+			Model:   responseModelName,
+			Choices: []model.ChatCompletionChunkChoice{
+				{Index: 0, Delta: model.ChatCompletionChunkDelta{Content: chunk.Content}},
 			},
 		})
 	}
@@ -183,20 +117,20 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req ChatRequest, messages
 		return
 	}
 
-	writeSSE(c, chatCompletionChunk{
+	writeSSE(c, model.ChatCompletionChunk{
 		ID:      id,
 		Object:  "chat.completion.chunk",
 		Created: created,
-		Model:   model,
-		Choices: []chatCompletionChunkChoice{
-			{Index: 0, Delta: chatCompletionChunkDelta{}, FinishReason: &finishReason},
+		Model:   responseModelName,
+		Choices: []model.ChatCompletionChunkChoice{
+			{Index: 0, Delta: model.ChatCompletionChunkDelta{}, FinishReason: &finishReason},
 		},
 	})
 	_, _ = c.Writer.WriteString("data: [DONE]\n\n")
 	c.Writer.Flush()
 }
 
-func convertMessages(messages []ChatMessage) ([]*schema.Message, error) {
+func convertMessages(messages []model.ChatMessage) ([]*schema.Message, error) {
 	if len(messages) == 0 {
 		return nil, errors.New("messages is required")
 	}
@@ -252,7 +186,7 @@ func convertContent(raw json.RawMessage) (string, []schema.MessageInputPart, err
 		return text, nil, nil
 	}
 
-	var parts []contentPart
+	var parts []model.ContentPart
 	if err := json.Unmarshal(raw, &parts); err != nil {
 		return "", nil, errors.New("must be a string or an array of content parts")
 	}
@@ -281,7 +215,7 @@ func convertContent(raw json.RawMessage) (string, []schema.MessageInputPart, err
 	return "", inputParts, nil
 }
 
-func imageInput(part *imageURLPart) *schema.MessageInputImage {
+func imageInput(part *model.ImageURLPart) *schema.MessageInputImage {
 	common := schema.MessagePartCommon{}
 	if mimeType, data, ok := parseDataURL(part.URL); ok {
 		common.MIMEType = mimeType
