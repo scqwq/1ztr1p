@@ -3,11 +3,15 @@ package config
 import (
 	"errors"
 	"os"
+	"strconv"
+
+	"github.com/joho/godotenv"
 )
 
 type Config struct {
 	ServerAddr string
 	OpenAI     OpenAIConfig
+	Logging    LoggingConfig
 }
 
 type OpenAIConfig struct {
@@ -17,14 +21,40 @@ type OpenAIConfig struct {
 	ByAzure bool
 }
 
+type LoggingConfig struct {
+	Level      string
+	File       string
+	MaxSizeMB  int
+	MaxBackups int
+	MaxAgeDays int
+	Compress   bool
+}
+
 func Load() (Config, error) {
+	// try to load .env from parent dir first, if not found, load from current dir
+	err := godotenv.Load("../.env")
+	if err != nil {
+		//
+		err = godotenv.Load()
+		if err != nil {
+			return Config{}, errors.New("failed to load .env file")
+		}
+	}
+
 	cfg := Config{
-		ServerAddr: envOrDefault("SERVER_ADDR", ":8080"),
+		ServerAddr: ":" + envOrDefault("SERVER_PORT", "8080"),
 		OpenAI: OpenAIConfig{
 			APIKey:  os.Getenv("OPENAI_API_KEY"),
-			Model:   envOrDefault("OPENAI_MODEL", "gpt-4o-mini"),
+			Model:   envOrDefault("OPENAI_MODEL", "deepseek-v4-flash"),
 			BaseURL: os.Getenv("OPENAI_BASE_URL"),
-			ByAzure: os.Getenv("OPENAI_BY_AZURE") == "true",
+		},
+		Logging: LoggingConfig{
+			Level:      envOrDefault("LOG_LEVEL", "info"),
+			File:       envOrDefault("LOG_FILE", "logs/server.log"),
+			MaxSizeMB:  envIntOrDefault("LOG_MAX_SIZE_MB", 100),
+			MaxBackups: envIntOrDefault("LOG_MAX_BACKUPS", 7),
+			MaxAgeDays: envIntOrDefault("LOG_MAX_AGE_DAYS", 30),
+			Compress:   envBoolOrDefault("LOG_COMPRESS", true),
 		},
 	}
 
@@ -41,4 +71,28 @@ func envOrDefault(key, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+func envIntOrDefault(key string, fallback int) int {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed <= 0 {
+		return fallback
+	}
+	return parsed
+}
+
+func envBoolOrDefault(key string, fallback bool) bool {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return fallback
+	}
+	return parsed
 }
