@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/aimmetal-tech/1ztrip/internal/agent"
-	"github.com/aimmetal-tech/1ztrip/internal/model"
+	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
 )

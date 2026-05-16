@@ -1,11 +1,15 @@
+import 'package:flutter/foundation.dart';
 import 'package:openai_dart/openai_dart.dart';
 
 class ChatService {
   final client = OpenAIClient(
-    config: OpenAIConfig(baseUrl: "http://10.0.2.2:8080/v1"),
+    config: OpenAIConfig(baseUrl: "http://10.0.2.2:18080/v1"),
   );
 
+  final ValueNotifier<bool> isLoading = ValueNotifier(false);
+
   Stream<String?> chat(String message) async* {
+    isLoading.value = true;
     try {
       final stream = client.chat.completions.createStream(
         ChatCompletionCreateRequest.fromJson({
@@ -20,6 +24,8 @@ class ChatService {
       }
     } catch (e) {
       print(e);
+    } finally {
+      isLoading.value = false;
     }
   }
 }

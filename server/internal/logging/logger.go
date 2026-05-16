@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aimmetal-tech/1ztrip/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 

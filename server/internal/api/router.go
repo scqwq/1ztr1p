@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/aimmetal-tech/1ztrip/internal/agent"
-	"github.com/aimmetal-tech/1ztrip/internal/api/handler"
-	"github.com/aimmetal-tech/1ztrip/internal/middleware"
+	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
+	"github.com/aimmetal-tech/1ztrip/server/internal/api/handler"
+	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/gin-gonic/gin"
 )
 

@@ -35,7 +35,7 @@ class MyHomePage extends StatefulWidget {
 
 class _MyHomePageState extends State<MyHomePage> {
   late final TextEditingController _textEditingController;
-  late final ChatService _chatService;
+  final _chatService = ChatService();
 
   List<String> messages = [];
   String currentMessage = "";
@@ -44,7 +44,12 @@ class _MyHomePageState extends State<MyHomePage> {
   void initState() {
     super.initState();
     _textEditingController = TextEditingController();
-    _chatService = ChatService();
+  }
+
+  @override
+  void dispose() {
+    _textEditingController.dispose();
+    super.dispose();
   }
 
   @override
@@ -103,28 +108,35 @@ class _MyHomePageState extends State<MyHomePage> {
                       decoration: InputDecoration(hintText: "Say Hello~"),
                     ),
                   ),
-                  IconButton(
-                    onPressed: () async {
-                      if (_textEditingController.text.isEmpty) return;
-                      final message = _textEditingController.text;
-                      _chatService
-                          .chat(message)
-                          .listen(
-                            (event) {
-                              setState(() {
-                                currentMessage += event ?? "";
-                              });
-                            },
-                            onDone: () {
-                              setState(() {
-                                messages.add(currentMessage);
-                                currentMessage = "";
-                              });
-                              _textEditingController.clear();
-                            },
-                          );
-                    },
-                    icon: Icon(Icons.arrow_upward_rounded),
+                  ValueListenableBuilder(
+                    valueListenable: _chatService.isLoading,
+                    builder: (context, loading, child) => IconButton(
+                      onPressed: () async {
+                        if (_textEditingController.text.isEmpty || loading) {
+                          return;
+                        }
+                        final message = _textEditingController.text;
+                        _chatService
+                            .chat(message)
+                            .listen(
+                              (event) {
+                                setState(() {
+                                  currentMessage += event ?? "";
+                                });
+                              },
+                              onDone: () {
+                                setState(() {
+                                  messages.add(currentMessage);
+                                  currentMessage = "";
+                                });
+                                _textEditingController.clear();
+                              },
+                            );
+                      },
+                      icon: loading
+                          ? CircularProgressIndicator()
+                          : Icon(Icons.arrow_upward_rounded),
+                    ),
                   ),
                 ],
               ),

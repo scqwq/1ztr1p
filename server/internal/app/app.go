@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/aimmetal-tech/1ztrip/internal/agent"
-	"github.com/aimmetal-tech/1ztrip/internal/api"
-	"github.com/aimmetal-tech/1ztrip/internal/config"
-	"github.com/aimmetal-tech/1ztrip/internal/logging"
+	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
+	"github.com/aimmetal-tech/1ztrip/server/internal/api"
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/logging"
 )
 
 func Main() {

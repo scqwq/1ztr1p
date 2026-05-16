@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/aimmetal-tech/1ztrip/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	einoopenai "github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/adk"
+	"github.com/cloudwego/eino/components/tool"
+	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
 )
 
@@ -16,8 +19,17 @@ type ChatResult struct {
 	Content string
 }
 
+type ChunkType string
+
+const (
+	ChunkTypeText ChunkType = "text"
+	ChunkTypeTool ChunkType = "tool"
+)
+
 type ChatChunk struct {
-	Content string
+	Type     ChunkType `json:"type"`
+	Content  string    `json:"content"`
+	ToolName string    `json:"tool_name,omitempty"`
 }
 
 type ChatStream struct {
@@ -45,11 +57,31 @@ func NewEinoChatService(ctx context.Context, cfg config.OpenAIConfig) (*EinoChat
 		return nil, fmt.Errorf("create openai chat model: %w", err)
 	}
 
+	citySearchTool, err := tools.NewCityInfoTool()
+	if err != nil {
+		return nil, fmt.Errorf("create city search tool: %w", err)
+	}
+
+	weatherTool, err := tools.NewGetWeatherTool()
+	if err != nil {
+		return nil, fmt.Errorf("create weather tool: %w", err)
+	}
+
+	weatherForecastTool, err := tools.NewWeatherForecastTool()
+	if err != nil {
+		return nil, fmt.Errorf("create weather forecast tool: %w", err)
+	}
+
 	chatAgent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
 		Name:        "travel_chat_demo",
 		Description: "A minimal 1zTrip assistant demo that can chat and understand image inputs.",
-		Instruction: "You are 1zTrip's travel assistant. Answer concisely and help with travel questions. When images are provided, describe relevant travel details.",
+		Instruction: "You are 1zTrip's travel assistant. Answer concisely and help with travel questions. When asked about city, use 'city-search' tool to get city Location ID first.",
 		Model:       chatModel,
+		ToolsConfig: adk.ToolsConfig{
+			ToolsNodeConfig: compose.ToolsNodeConfig{
+				Tools: []tool.BaseTool{citySearchTool, weatherTool, weatherForecastTool},
+			},
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create chat model agent: %w", err)
@@ -109,8 +141,20 @@ func (s *EinoChatService) Stream(ctx context.Context, messages []*schema.Message
 
 			output := event.Output.MessageOutput
 			if !output.IsStreaming {
-				if output.Message != nil && output.Message.Content != "" {
-					chunks <- ChatChunk{Content: output.Message.Content}
+				if output.Message != nil {
+					if output.Message.Role == schema.Assistant && len(output.Message.ToolCalls) > 0 {
+						for _, tc := range output.Message.ToolCalls {
+							chunks <- ChatChunk{
+								Type:     ChunkTypeTool,
+								Content:  fmt.Sprintf("\n\n**<正在调用工具: %s>**\n\n", tc.Function.Name),
+								ToolName: tc.Function.Name,
+							}
+						}
+					}
+				}
+
+				if output.Message.Role == schema.Assistant && len(output.Message.ToolCalls) == 0 && output.Message.Content != "" {
+					chunks <- ChatChunk{Type: ChunkTypeText, Content: output.Message.Content}
 				}
 				continue
 			}
@@ -124,8 +168,22 @@ func (s *EinoChatService) Stream(ctx context.Context, messages []*schema.Message
 					errs <- err
 					return
 				}
-				if msg != nil && msg.Content != "" {
-					chunks <- ChatChunk{Content: msg.Content}
+				if msg != nil {
+					if msg.Role == schema.Assistant && len(msg.ToolCalls) > 0 {
+						for _, tc := range msg.ToolCalls {
+							if tc.Function.Name != "" {
+								chunks <- ChatChunk{
+									Type:     ChunkTypeTool,
+									Content:  fmt.Sprintf("\n\n**<正在调用工具: %s...>**\n\n", tc.Function.Name),
+									ToolName: tc.Function.Name,
+								}
+							}
+						}
+					}
+					// 正常文本流
+					if msg.Role == schema.Assistant && len(msg.ToolCalls) == 0 && msg.Content != "" {
+						chunks <- ChatChunk{Type: ChunkTypeText, Content: msg.Content}
+					}
 				}
 			}
 		}
