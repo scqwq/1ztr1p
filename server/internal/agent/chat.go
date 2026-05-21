@@ -33,17 +33,19 @@ type ChatChunk struct {
 }
 
 type ChatStream struct {
-	Chunks <-chan ChatChunk
-	Errors <-chan error
+	Chunks <-chan ChatChunk // 流式的聊天响应块, 只读的通道, 用于流式传输ChatChunk
+	Errors <-chan error     // 流式过程中可能出现的错误
 }
 
 type ChatService interface {
 	Chat(ctx context.Context, messages []*schema.Message) (ChatResult, error)
 	Stream(ctx context.Context, messages []*schema.Message) ChatStream
+	Close() error
 }
 
 type EinoChatService struct {
-	agent *adk.ChatModelAgent
+	agent   *adk.ChatModelAgent
+	cleanup func()
 }
 
 func NewEinoChatService(ctx context.Context, cfg config.OpenAIConfig) (*EinoChatService, error) {
@@ -72,6 +74,14 @@ func NewEinoChatService(ctx context.Context, cfg config.OpenAIConfig) (*EinoChat
 		return nil, fmt.Errorf("create weather forecast tool: %w", err)
 	}
 
+	mcpTools, cleanup, err := tools.NewSTDIOMCPTools(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	allTools := []tool.BaseTool{citySearchTool, weatherTool, weatherForecastTool}
+	allTools = append(allTools, mcpTools...)
+
 	chatAgent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
 		Name:        "travel_chat_demo",
 		Description: "A minimal 1zTrip assistant demo that can chat and understand image inputs.",
@@ -79,7 +89,7 @@ func NewEinoChatService(ctx context.Context, cfg config.OpenAIConfig) (*EinoChat
 		Model:       chatModel,
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: compose.ToolsNodeConfig{
-				Tools: []tool.BaseTool{citySearchTool, weatherTool, weatherForecastTool},
+				Tools: allTools,
 			},
 		},
 	})
@@ -87,7 +97,15 @@ func NewEinoChatService(ctx context.Context, cfg config.OpenAIConfig) (*EinoChat
 		return nil, fmt.Errorf("create chat model agent: %w", err)
 	}
 
-	return &EinoChatService{agent: chatAgent}, nil
+	return &EinoChatService{agent: chatAgent, cleanup: cleanup}, nil
+}
+
+func (s *EinoChatService) Close() error {
+	if s.cleanup != nil {
+		s.cleanup()
+		s.cleanup = nil
+	}
+	return nil
 }
 
 func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) (ChatResult, error) {

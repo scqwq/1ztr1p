@@ -45,6 +45,11 @@ func Main() {
 		logger.Error("create chat agent failed", slog.Any("error", err))
 		os.Exit(1)
 	}
+	defer func() {
+		if err := chatAgent.Close(); err != nil {
+			logger.Error("close chat agent failed", slog.Any("error", err))
+		}
+	}()
 
 	router := api.NewRouter(chatAgent, logger)
 	server := &http.Server{

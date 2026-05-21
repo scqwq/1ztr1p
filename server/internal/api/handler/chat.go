@@ -13,7 +13,7 @@ import (
 )
 
 type ChatHandler struct {
-	chatService agent.ChatService
+	chatService agent.ChatService // api层依赖的agent内部chat服务
 	now         func() time.Time
 	id          func() string
 }
@@ -28,13 +28,16 @@ func NewChatHandler(chatService agent.ChatService) *ChatHandler {
 	}
 }
 
+// CreateCompletion 处理/v1/chat/completions接口的请求
+//
+// 支持普通和流式
 func (h *ChatHandler) CreateCompletion(c *gin.Context) {
 	req, messages, err := h.parseCompletionRequest(c)
 	if err != nil {
 		writeError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
-
+	// 如果请求中stream为true，使用流式接口
 	if req.Stream {
 		h.streamCompletion(c, req, messages)
 		return
@@ -65,6 +68,9 @@ func (h *ChatHandler) CreateCompletion(c *gin.Context) {
 	})
 }
 
+// 解析请求体
+//
+// 分为普通JSON和Multipart两种格式
 func (h *ChatHandler) parseCompletionRequest(c *gin.Context) (model.ChatRequest, []*schema.Message, error) {
 	if isMultipart(c.GetHeader("Content-Type")) {
 		return parseMultipartCompletionRequest(c)
@@ -82,6 +88,9 @@ func (h *ChatHandler) parseCompletionRequest(c *gin.Context) (model.ChatRequest,
 	return req, messages, nil
 }
 
+// 调用agent层的chatService.Stream方法
+//
+// 将用户请求传入agent层并获得响应输出
 func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, messages []*schema.Message) {
 	stream := h.chatService.Stream(c.Request.Context(), messages)
 	id := h.id()

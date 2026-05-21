@@ -34,3 +34,8 @@ logs/
 *.pdf
 
 *.pem
+
+# Agent Workspace files
+.kiro/
+.codex/
+.claude/

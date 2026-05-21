@@ -20,7 +20,7 @@ func NewRouter(chatService agent.ChatService, logger *slog.Logger) *gin.Engine {
 	router.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
-
+	// 注册chatHandler
 	chatHandler := handler.NewChatHandler(chatService)
 	router.POST("/v1/chat/completions", chatHandler.CreateCompletion)
 
