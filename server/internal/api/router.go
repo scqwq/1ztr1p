@@ -32,8 +32,13 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	authGroup.POST("/register", authHandler.Register)
 	authGroup.POST("/login", authHandler.Login)
 
-	// 注册chatHandler并创建agent路由组
+	// 注册chatHandler
 	chatHandler := handler.NewChatHandler(chatService)
+
+	// 保留OpenAI Compatible接口
+	router.POST("/v1/chat/completions", middleware.AuthMiddleware(authService), chatHandler.CreateCompletion)
+
+	// 创建agent路由组
 	agentGroup := router.Group("/agent")
 	// 添加认证中间件
 	agentGroup.Use(middleware.AuthMiddleware(authService))
