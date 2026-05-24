@@ -16,7 +16,9 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	"github.com/aimmetal-tech/1ztrip/server/internal/api"
+	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/aimmetal-tech/1ztrip/server/internal/logging"
 )
 
@@ -51,7 +53,24 @@ func Main() {
 		}
 	}()
 
-	router := api.NewRouter(chatAgent, logger)
+	db, err := database.OpenPostgres(cfg.Database.PostgresDSN)
+	if err != nil {
+		logger.Error("open database failed", slog.Any("error", err))
+		os.Exit(1)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		logger.Error("get database handle failed", slog.Any("error", err))
+		os.Exit(1)
+	}
+	defer func() {
+		if err := sqlDB.Close(); err != nil {
+			logger.Error("close database failed", slog.Any("error", err))
+		}
+	}()
+
+	authService := auth.NewService(db, cfg.Auth)
+	router := api.NewRouter(chatAgent, authService, logger)
 	server := &http.Server{
 		Addr:    cfg.ServerAddr,
 		Handler: router,

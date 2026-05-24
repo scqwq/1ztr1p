@@ -1,0 +1,148 @@
+package auth
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
+	"github.com/golang-jwt/jwt"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+)
+
+var (
+	ErrDuplicateUsername  = errors.New("username already exists")
+	ErrInvalidCredentials = errors.New("invalid username or password")
+	ErrInvalidRequest     = errors.New("username and password are required")
+)
+
+type Service struct {
+	db      *gorm.DB
+	secret  []byte
+	expires time.Duration
+	now     func() time.Time
+}
+
+type Claims struct {
+	Username string `json:"username"`
+	jwt.StandardClaims
+}
+
+func NewService(db *gorm.DB, cfg config.AuthConfig) *Service {
+	return &Service{
+		db:      db,
+		secret:  []byte(cfg.JWTSecret),
+		expires: time.Duration(cfg.JWTExpiresHours) * time.Hour,
+		now:     time.Now,
+	}
+}
+
+// Register creates a new user and returns a signed JWT for that user.
+func (s *Service) Register(username, password string) (model.AuthResponse, error) {
+	username = strings.TrimSpace(username)
+	if username == "" || password == "" {
+		return model.AuthResponse{}, ErrInvalidRequest
+	}
+
+	var existing model.User
+	err := s.db.Where("username = ?", username).First(&existing).Error
+	if err == nil {
+		return model.AuthResponse{}, ErrDuplicateUsername
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return model.AuthResponse{}, err
+	}
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return model.AuthResponse{}, fmt.Errorf("hash password: %w", err)
+	}
+
+	user := model.User{
+		Username:     username,
+		PasswordHash: string(passwordHash),
+	}
+	if err := s.db.Create(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return model.AuthResponse{}, ErrDuplicateUsername
+		}
+		return model.AuthResponse{}, err
+	}
+
+	return s.authResponse(user)
+}
+
+// Login verifies credentials and returns a signed JWT for the user.
+func (s *Service) Login(username, password string) (model.AuthResponse, error) {
+	username = strings.TrimSpace(username)
+	if username == "" || password == "" {
+		return model.AuthResponse{}, ErrInvalidRequest
+	}
+
+	var user model.User
+	if err := s.db.Where("username = ?", username).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.AuthResponse{}, ErrInvalidCredentials
+		}
+		return model.AuthResponse{}, err
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+		return model.AuthResponse{}, ErrInvalidCredentials
+	}
+
+	return s.authResponse(user)
+}
+
+func (s *Service) ValidateToken(tokenString string) (*Claims, error) {
+	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (any, error) {
+		return s.secret, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	claims, ok := token.Claims.(*Claims)
+	if !ok || !token.Valid {
+		return nil, errors.New("invalid token")
+	}
+
+	return claims, nil
+}
+
+func (s *Service) authResponse(user model.User) (model.AuthResponse, error) {
+	token, err := s.generateToken(user)
+	if err != nil {
+		return model.AuthResponse{}, err
+	}
+	return model.AuthResponse{
+		Token: token,
+		User: model.AuthUserInfo{
+			ID:       user.ID,
+			Username: user.Username,
+		},
+	}, nil
+}
+
+// generateToken signs the JWT used by authenticated clients.
+func (s *Service) generateToken(user model.User) (string, error) {
+	now := s.now()
+	claims := Claims{
+		Username: user.Username,
+		StandardClaims: jwt.StandardClaims{
+			Subject:   strconv.FormatUint(uint64(user.ID), 10),
+			IssuedAt:  now.Unix(),
+			ExpiresAt: now.Add(s.expires).Unix(),
+		},
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := token.SignedString(s.secret)
+	if err != nil {
+		return "", fmt.Errorf("sign jwt: %w", err)
+	}
+	return signed, nil
+}

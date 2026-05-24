@@ -12,6 +12,8 @@ type Config struct {
 	ServerAddr string
 	OpenAI     OpenAIConfig
 	Logging    LoggingConfig
+	Database   DatabaseConfig
+	Auth       AuthConfig
 }
 
 type OpenAIConfig struct {
@@ -28,6 +30,15 @@ type LoggingConfig struct {
 	MaxBackups int
 	MaxAgeDays int
 	Compress   bool
+}
+
+type DatabaseConfig struct {
+	PostgresDSN string
+}
+
+type AuthConfig struct {
+	JWTSecret       string
+	JWTExpiresHours int
 }
 
 func Load() (Config, error) {
@@ -56,10 +67,23 @@ func Load() (Config, error) {
 			MaxAgeDays: envIntOrDefault("LOG_MAX_AGE_DAYS", 30),
 			Compress:   envBoolOrDefault("LOG_COMPRESS", true),
 		},
+		Database: DatabaseConfig{
+			PostgresDSN: os.Getenv("POSTGRES_DSN"),
+		},
+		Auth: AuthConfig{
+			JWTSecret:       os.Getenv("JWT_SECRET"),
+			JWTExpiresHours: envIntOrDefault("JWT_EXPIRES_IN_HOURS", 24),
+		},
 	}
 
 	if cfg.OpenAI.APIKey == "" {
 		return Config{}, errors.New("OPENAI_API_KEY is required")
+	}
+	if cfg.Database.PostgresDSN == "" {
+		return Config{}, errors.New("POSTGRES_DSN is required")
+	}
+	if cfg.Auth.JWTSecret == "" {
+		return Config{}, errors.New("JWT_SECRET is required")
 	}
 
 	return cfg, nil

@@ -7,22 +7,37 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	"github.com/aimmetal-tech/1ztrip/server/internal/api/handler"
+	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/gin-gonic/gin"
 )
 
-func NewRouter(chatService agent.ChatService, logger *slog.Logger) *gin.Engine {
-	if os.Getenv(gin.EnvGinMode) == "" {
+func NewRouter(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger) *gin.Engine {
+	if os.Getenv(gin.EnvGinMode) == "Release" {
 		gin.SetMode(gin.ReleaseMode)
+	} else {
+		gin.SetMode(gin.DebugMode)
 	}
-	router := gin.New()
-	router.Use(middleware.Recovery(logger), middleware.RequestLogger(logger))
+	router := gin.Default()
+	// router.Use(middleware.Recovery(logger), middleware.RequestLogger(logger))
+
+	// 健康检查接口
 	router.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
-	// 注册chatHandler
+
+	// 注册authHandler并创建auth认证路由组
+	authHandler := handler.NewAuthHandler(authService)
+	authGroup := router.Group("/auth")
+	authGroup.POST("/register", authHandler.Register)
+	authGroup.POST("/login", authHandler.Login)
+
+	// 注册chatHandler并创建agent路由组
 	chatHandler := handler.NewChatHandler(chatService)
-	router.POST("/v1/chat/completions", chatHandler.CreateCompletion)
+	agentGroup := router.Group("/agent")
+	// 添加认证中间件
+	agentGroup.Use(middleware.AuthMiddleware(authService))
+	agentGroup.POST("/v1/chat/completions", chatHandler.CreateCompletion)
 
 	return router
 }

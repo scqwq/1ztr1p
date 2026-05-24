@@ -34,6 +34,15 @@ cd server/
 go run .
 ```
 
+## Database Rules
+
+Instead of using SQL use **gorm** in the server directory
+
+**CRITICAL(NEVER DO THINGS BELOW)**
+
+- DO NOT USE RAW SQL IN HANDLERS
+- DO NOT USE `database/sql` DIRECTLY FOR CRUD OPERATIONS
+
 ## Git Rules
 
 When Change Files that can be recognized as a checkpoint, you need to commit.
