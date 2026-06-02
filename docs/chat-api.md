@@ -3,6 +3,7 @@
 ## Create a chat completion
 
 `POST /v1/chat/completions` accepts either `application/json` or `multipart/form-data`.
+`POST /agent/v1/chat/completions` is the same interface and uses the same handler, authentication, request format, and streaming behavior.
 
 ### JSON
 
@@ -39,3 +40,5 @@ curl http://localhost:8080/v1/chat/completions \
   -F 'messages=[{"role":"user","content":"Describe this place briefly"}]' \
   -F 'images=@./photo.jpg;type=image/jpeg'
 ```
+
+Streaming responses are OpenAI-compatible SSE streams. The server sends heartbeat comments while waiting on slow Agent or tool output, reports upstream errors as JSON error payloads, and finishes successful streams with a final chunk followed by `data: [DONE]`.

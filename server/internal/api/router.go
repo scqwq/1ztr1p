@@ -7,7 +7,9 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	"github.com/aimmetal-tech/1ztrip/server/internal/api/handler"
+	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
+	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/gin-gonic/gin"
 )
@@ -18,12 +20,15 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	} else {
 		gin.SetMode(gin.DebugMode)
 	}
-	router := gin.Default()
-	// router.Use(middleware.Recovery(logger), middleware.RequestLogger(logger))
+	router := gin.New()
+	router.Use(middleware.Recovery(logger), middleware.RequestLogger(logger))
 
 	// 健康检查接口
 	router.GET("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+		apiresponse.Success(c, http.StatusOK, gin.H{"status": "ok"})
+	})
+	router.GET("/errcode", func(c *gin.Context) {
+		apiresponse.Success(c, http.StatusOK, constants.ErrCodeCatalogData())
 	})
 
 	// 注册authHandler并创建auth认证路由组

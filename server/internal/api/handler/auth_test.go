@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -46,5 +47,55 @@ func TestAuthHandlerRegisterRejectsMalformedJSON(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+
+	var body struct {
+		ErrCode int `json:"errcode"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("response is not JSON: %v", err)
+	}
+	if body.ErrCode != 30003 {
+		t.Fatalf("errcode = %d, want %d; body = %s", body.ErrCode, 30003, rec.Body.String())
+	}
+}
+
+func TestAuthHandlerLoginWrapsSuccess(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := newTestAuthHandler(t)
+	router := gin.New()
+	router.POST("/auth/register", handler.Register)
+	router.POST("/auth/login", handler.Login)
+
+	registerReq := httptest.NewRequest(http.MethodPost, "/auth/register", strings.NewReader(`{"username":"alice","password":"password123"}`))
+	registerReq.Header.Set("Content-Type", "application/json")
+	registerRec := httptest.NewRecorder()
+	router.ServeHTTP(registerRec, registerReq)
+	if registerRec.Code != http.StatusCreated {
+		t.Fatalf("register status = %d, want %d; body = %s", registerRec.Code, http.StatusCreated, registerRec.Body.String())
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(`{"username":"alice","password":"password123"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var body struct {
+		ErrCode int `json:"errcode"`
+		Data    struct {
+			Token string `json:"token"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("response is not JSON: %v", err)
+	}
+	if body.ErrCode != 0 {
+		t.Fatalf("errcode = %d, want 0; body = %s", body.ErrCode, rec.Body.String())
+	}
+	if body.Data.Token == "" {
+		t.Fatalf("wrapped data is missing token: %s", rec.Body.String())
 	}
 }

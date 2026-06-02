@@ -6,6 +6,8 @@ import (
 	"runtime/debug"
 	"time"
 
+	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
+	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/gin-gonic/gin"
 )
 
@@ -47,12 +49,7 @@ func Recovery(logger *slog.Logger) gin.HandlerFunc {
 					slog.String("client_ip", c.ClientIP()),
 					slog.String("stack", string(debug.Stack())),
 				)
-				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
-					"error": gin.H{
-						"type":    "internal_server_error",
-						"message": "internal server error",
-					},
-				})
+				apiresponse.Abort(c, constants.CodeInternalServerError)
 			}
 		}()
 

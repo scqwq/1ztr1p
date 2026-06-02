@@ -1,0 +1,218 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
+	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
+	"github.com/cloudwego/eino/schema"
+	"github.com/gin-gonic/gin"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
+
+type routerFakeChatService struct{}
+
+func (routerFakeChatService) Chat(context.Context, []*schema.Message) (agent.ChatResult, error) {
+	return agent.ChatResult{Content: "route ok"}, nil
+}
+
+func (routerFakeChatService) Stream(context.Context, []*schema.Message) agent.ChatStream {
+	chunks := make(chan agent.ChatChunk)
+	errs := make(chan error)
+	close(chunks)
+	close(errs)
+	return agent.ChatStream{Chunks: chunks, Errors: errs}
+}
+
+func (routerFakeChatService) Close() error {
+	return nil
+}
+
+func TestChatCompletionRoutesShareAuthenticatedHandler(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	authService := newRouterTestAuthService(t)
+	token := registerRouterTestUser(t, authService)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	for _, path := range []string{"/v1/chat/completions", "/agent/v1/chat/completions"} {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), `"content":"route ok"`) {
+				t.Fatalf("body missing chat content:\n%s", rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestErrCodeRouteReturnsCatalog(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	authService := newRouterTestAuthService(t)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodGet, "/errcode", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var body struct {
+		ErrCode int `json:"errcode"`
+		Data    struct {
+			Version    string `json:"version"`
+			Total      int    `json:"total"`
+			Categories []struct {
+				Name     string `json:"name"`
+				ErrCodes []struct {
+					ErrCode int `json:"errcode"`
+				} `json:"errcodes"`
+			} `json:"categories"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("response is not JSON: %v", err)
+	}
+	if body.ErrCode != 0 {
+		t.Fatalf("errcode = %d, want 0; body = %s", body.ErrCode, rec.Body.String())
+	}
+	if body.Data.Version != "1.0.0" || body.Data.Total != 41 {
+		t.Fatalf("unexpected catalog metadata: %+v", body.Data)
+	}
+	if len(body.Data.Categories) == 0 || body.Data.Categories[0].ErrCodes[0].ErrCode != 0 {
+		t.Fatalf("catalog is missing success errcode: %+v", body.Data.Categories)
+	}
+}
+
+func TestChatCompletionRoutesRequireAuth(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	authService := newRouterTestAuthService(t)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	for _, path := range []string{"/v1/chat/completions", "/agent/v1/chat/completions"} {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+			}
+			var body struct {
+				ErrCode int `json:"errcode"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("response is not JSON: %v", err)
+			}
+			if body.ErrCode != 20000 {
+				t.Fatalf("errcode = %d, want %d; body = %s", body.ErrCode, 20000, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestChatCompletionRoutesRejectInvalidToken(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	authService := newRouterTestAuthService(t)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer invalid-token")
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+	var body struct {
+		ErrCode int `json:"errcode"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("response is not JSON: %v", err)
+	}
+	if body.ErrCode != 20001 {
+		t.Fatalf("errcode = %d, want %d; body = %s", body.ErrCode, 20001, rec.Body.String())
+	}
+}
+
+func TestRouterRecoversHandlerPanic(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	authService := newRouterTestAuthService(t)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	router.GET("/panic", func(*gin.Context) {
+		panic("handler exploded")
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/panic", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+
+	var body struct {
+		ErrCode int `json:"errcode"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("response is not JSON: %v", err)
+	}
+	if body.ErrCode != 50000 {
+		t.Fatalf("errcode = %d, want %d; body = %s", body.ErrCode, 50000, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "handler exploded") {
+		t.Fatalf("panic detail leaked in response: %s", rec.Body.String())
+	}
+}
+
+func newRouterTestAuthService(t *testing.T) *auth.Service {
+	t.Helper()
+
+	dbName := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
+	db, err := gorm.Open(sqlite.Open("file:"+dbName+"?mode=memory&cache=shared"), &gorm.Config{TranslateError: true})
+	if err != nil {
+		t.Fatalf("open test db: %v", err)
+	}
+	if err := db.AutoMigrate(&model.User{}); err != nil {
+		t.Fatalf("migrate test db: %v", err)
+	}
+
+	return auth.NewService(db, config.AuthConfig{
+		JWTSecret:       "test-secret",
+		JWTExpiresHours: 1,
+	})
+}
+
+func registerRouterTestUser(t *testing.T, authService *auth.Service) string {
+	t.Helper()
+
+	resp, err := authService.Register("route-user-"+strings.NewReplacer("/", "-", " ", "-").Replace(t.Name()), "password123")
+	if err != nil {
+		t.Fatalf("register test user: %v", err)
+	}
+	return resp.Token
+}

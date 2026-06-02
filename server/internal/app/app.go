@@ -42,7 +42,7 @@ func Main() {
 		os.Exit(1)
 	}
 	// create chat agent with the config
-	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI)
+	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, logger)
 	if err != nil {
 		logger.Error("create chat agent failed", slog.Any("error", err))
 		os.Exit(1)

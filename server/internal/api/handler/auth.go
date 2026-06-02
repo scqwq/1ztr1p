@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
+	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/gin-gonic/gin"
 )
@@ -22,7 +23,7 @@ func NewAuthHandler(authService *auth.Service) *AuthHandler {
 func (h *AuthHandler) Register(c *gin.Context) {
 	var req model.AuthRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "invalid_request_error", "invalid JSON body")
+		writeCodeError(c, constants.CodeInvalidJSONBody)
 		return
 	}
 
@@ -32,14 +33,14 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, resp)
+	writeSuccess(c, http.StatusCreated, resp)
 }
 
 // Login handles POST /auth/login requests.
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req model.AuthRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, http.StatusBadRequest, "invalid_request_error", "invalid JSON body")
+		writeCodeError(c, constants.CodeInvalidJSONBody)
 		return
 	}
 
@@ -49,18 +50,18 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	writeSuccess(c, http.StatusOK, resp)
 }
 
 func (h *AuthHandler) writeAuthError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, auth.ErrInvalidRequest):
-		writeError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		writeCodeError(c, constants.CodeMissingRequiredParameter)
 	case errors.Is(err, auth.ErrDuplicateUsername):
-		writeError(c, http.StatusConflict, "conflict_error", err.Error())
+		writeCodeErrorMessage(c, constants.CodeBusinessError, err.Error())
 	case errors.Is(err, auth.ErrInvalidCredentials):
-		writeError(c, http.StatusUnauthorized, "authentication_error", err.Error())
+		writeCodeError(c, constants.CodeInvalidUsernameOrPassword)
 	default:
-		writeError(c, http.StatusInternalServerError, "internal_error", "authentication failed")
+		writeCodeError(c, constants.CodeInternalServerError)
 	}
 }

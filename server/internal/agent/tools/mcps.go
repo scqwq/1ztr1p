@@ -10,7 +10,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-func NewSTDIOMCPTools(ctx context.Context) ([]tool.BaseTool, func(), error) {
+func New12306MCPTools(ctx context.Context) ([]tool.BaseTool, func(), error) {
 	cli, err := client.NewStdioMCPClient("npx", nil, "-y", "12306-mcp")
 	if err != nil {
 		return nil, nil, fmt.Errorf("create stdio mcp client: %w", err)
