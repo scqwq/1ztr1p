@@ -11,13 +11,16 @@ import (
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
+	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
+	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
 )
 
 type fakeChatService struct {
-	chatFunc   func(context.Context, []*schema.Message) (agent.ChatResult, error)
-	streamFunc func(context.Context, []*schema.Message) agent.ChatStream
+	chatFunc    func(context.Context, []*schema.Message) (agent.ChatResult, error)
+	streamFunc  func(context.Context, []*schema.Message) agent.ChatStream
+	prepareFunc func(context.Context, []*schema.Message) ([]*schema.Message, *agentmemory.Session, error)
 }
 
 func (f fakeChatService) Chat(ctx context.Context, messages []*schema.Message) (agent.ChatResult, error) {
@@ -40,6 +43,13 @@ func (f fakeChatService) Stream(ctx context.Context, messages []*schema.Message)
 
 func (f fakeChatService) Close() error {
 	return nil
+}
+
+func (f fakeChatService) Prepare(ctx context.Context, messages []*schema.Message) ([]*schema.Message, *agentmemory.Session, error) {
+	if f.prepareFunc != nil {
+		return f.prepareFunc(ctx, messages)
+	}
+	return messages, nil, nil
 }
 
 func TestStreamCompletionWritesOpenAICompatibleChunks(t *testing.T) {
@@ -184,6 +194,10 @@ func TestCreateCompletionSuccessRemainsOpenAICompatible(t *testing.T) {
 
 func serveChatRequest(h *ChatHandler, body string) *httptest.ResponseRecorder {
 	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(middleware.ContextUserIDKey, "1")
+		c.Next()
+	})
 	router.POST("/v1/chat/completions", h.CreateCompletion)
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))

@@ -8,6 +8,7 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/cloudwego/eino/schema"
+	"github.com/google/uuid"
 	"github.com/gin-gonic/gin"
 )
 
@@ -40,6 +41,13 @@ func parseMultipartCompletionRequest(c *gin.Context) (model.ChatRequest, []*sche
 		Model:  c.PostForm("model"),
 		Stream: stream,
 	}
+	if convID := c.PostForm("conversation_id"); convID != "" {
+		req.ConversationID = &convID
+		if _, err := uuid.Parse(convID); err != nil {
+			return model.ChatRequest{}, nil, errors.New("invalid conversation_id")
+		}
+	}
+	// conversation_id 为空时 req.ConversationID 保持 nil，触发创建新会话
 	if err := json.Unmarshal([]byte(messagesValue), &req.Messages); err != nil {
 		return model.ChatRequest{}, nil, errors.New("messages must be valid JSON")
 	}

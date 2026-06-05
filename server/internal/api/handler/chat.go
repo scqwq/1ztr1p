@@ -5,14 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
+	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
+	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type ChatHandler struct {
@@ -24,6 +28,7 @@ type ChatHandler struct {
 	streamLimit chan struct{}
 }
 
+// NewChatHandler 创建ChatHandler实例
 func NewChatHandler(chatService agent.ChatService) *ChatHandler {
 	return &ChatHandler{
 		chatService: chatService,
@@ -46,26 +51,56 @@ func (h *ChatHandler) CreateCompletion(c *gin.Context) {
 		writeCompletionRequestError(c, err)
 		return
 	}
+
+	userID, err := parseAuthenticatedUserID(c)
+	if err != nil {
+		writeCodeError(c, constants.CodeUnauthorized)
+		return
+	}
 	// 如果请求中stream为true，使用流式接口
 	if req.Stream {
-		h.streamCompletion(c, req, messages)
+		h.streamCompletion(c, req, messages, userID)
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), h.timeout)
 	defer cancel()
 
-	result, err := h.chatService.Chat(ctx, messages)
+	// 将用户ID和对话id存到ctx
+	ctx = agentmemory.WithChatRequestMeta(ctx, agentmemory.ChatRequestMeta{
+		UserID:         userID,
+		ConversationID: req.ConversationID,
+	})
+
+	// 预调用 Prepare 获取 session（含新创建的 conversation_id）
+	preparedMessages, session, err := h.chatService.Prepare(ctx, messages)
 	if err != nil {
-		writeCodeError(c, constants.CodeLLMServiceError)
+		writeCompletionServiceError(c, err)
+		return
+	}
+	// 将 session 存入 ctx，Chat 内部 prepareMessages 会复用
+	if session != nil {
+		ctx = agentmemory.WithSession(ctx, session)
+	}
+
+	result, err := h.chatService.Chat(ctx, preparedMessages)
+	if err != nil {
+		writeCompletionServiceError(c, err)
 		return
 	}
 
+	var convID *string
+	if session != nil {
+		id := session.ID.String()
+		convID = &id
+	}
+
 	c.JSON(http.StatusOK, model.ChatCompletionResponse{
-		ID:      h.id(),
-		Object:  "chat.completion",
-		Created: h.now().Unix(),
-		Model:   responseModel(req.Model),
+		ID:             h.id(),
+		Object:         "chat.completion",
+		Created:        h.now().Unix(),
+		Model:          responseModel(req.Model),
+		ConversationID: convID,
 		Choices: []model.ChatCompletionChoice{
 			{
 				Index: 0,
@@ -92,6 +127,11 @@ func (h *ChatHandler) parseCompletionRequest(c *gin.Context) (model.ChatRequest,
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return model.ChatRequest{}, nil, errors.New("invalid JSON body")
 	}
+	if req.ConversationID != nil {
+		if _, err := uuid.Parse(*req.ConversationID); err != nil {
+			return model.ChatRequest{}, nil, errors.New("invalid conversation_id")
+		}
+	}
 
 	messages, err := convertMessages(req.Messages)
 	if err != nil {
@@ -103,33 +143,61 @@ func (h *ChatHandler) parseCompletionRequest(c *gin.Context) (model.ChatRequest,
 // 调用agent层的chatService.Stream方法
 //
 // 将用户请求传入agent层并获得响应输出
-func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, messages []*schema.Message) {
+func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, messages []*schema.Message, userID uint) {
 	if !h.acquireStreamSlot() {
 		writeCodeError(c, constants.CodeTooManyRequests)
 		return
 	}
 	defer h.releaseStreamSlot()
 
+	//check timeout
 	ctx, cancel := context.WithTimeout(c.Request.Context(), h.timeout)
 	defer cancel()
+	ctx = agentmemory.WithChatRequestMeta(ctx, agentmemory.ChatRequestMeta{
+		UserID:         userID,
+		ConversationID: req.ConversationID,
+	})
 
-	stream := h.chatService.Stream(ctx, messages)
+	// 预调用 Prepare 获取 session（含新创建的 conversation_id）
+	preparedMessages, session, err := h.chatService.Prepare(ctx, messages)
+	if err != nil {
+		writeCompletionServiceError(c, err)
+		return
+	}
+	// 将 session 存入 ctx，Stream 内部 prepareMessages 会复用
+	if session != nil {
+		ctx = agentmemory.WithSession(ctx, session)
+	}
+
+	//stream response
+	stream := h.chatService.Stream(ctx, preparedMessages)
 	id := h.id()
 	created := h.now().Unix()
 	responseModelName := responseModel(req.Model)
 	finishReason := "stop"
 
+	// 提取 conversation_id 用于第一个 SSE 事件
+	var convID *string
+	if session != nil {
+		id := session.ID.String()
+		convID = &id
+	}
+
+	X_Conversation_Id := session.ID.String()
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")
 	c.Header("X-Accel-Buffering", "no")
+	c.Header("X-Conversation-Id", X_Conversation_Id)
 	c.Status(http.StatusOK)
 
+	// 第一个事件：携带 role 和 conversation_id
 	if err := writeSSE(c, model.ChatCompletionChunk{
-		ID:      id,
-		Object:  "chat.completion.chunk",
-		Created: created,
-		Model:   responseModelName,
+		ID:             id,
+		Object:         "chat.completion.chunk",
+		Created:        created,
+		Model:          responseModelName,
+		ConversationID: convID,
 		Choices: []model.ChatCompletionChunkChoice{
 			{Index: 0, Delta: model.ChatCompletionChunkDelta{Role: "assistant"}},
 		},
@@ -167,7 +235,7 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 				continue
 			}
 			if err != nil {
-				_ = writeStreamError(c, constants.CodeLLMServiceError, "")
+				_ = writeStreamServiceError(c, err)
 				return
 			}
 		}
@@ -192,7 +260,51 @@ func writeCompletionRequestError(c *gin.Context, err error) {
 		writeCodeError(c, constants.CodeInvalidJSONBody)
 		return
 	}
+	if err.Error() == "invalid conversation_id" {
+		writeCodeErrorMessage(c, constants.CodeInvalidUUID, err.Error())
+		return
+	}
 	writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, err.Error())
+}
+
+func writeCompletionServiceError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, agentmemory.ErrConversationNotFound):
+		writeCodeError(c, constants.CodeConversationNotFound)
+	case errors.Is(err, agentmemory.ErrConversationAccessDenied):
+		writeCodeError(c, constants.CodeConversationAccessDenied)
+	default:
+		writeCodeError(c, constants.CodeLLMServiceError)
+	}
+}
+
+func writeStreamServiceError(c *gin.Context, err error) error {
+	switch {
+	case errors.Is(err, agentmemory.ErrConversationNotFound):
+		return writeStreamError(c, constants.CodeConversationNotFound, "")
+	case errors.Is(err, agentmemory.ErrConversationAccessDenied):
+		return writeStreamError(c, constants.CodeConversationAccessDenied, "")
+	default:
+		return writeStreamError(c, constants.CodeLLMServiceError, "")
+	}
+}
+
+func parseAuthenticatedUserID(c *gin.Context) (uint, error) {
+	raw, ok := c.Get(middleware.ContextUserIDKey)
+	if !ok {
+		return 0, errors.New("user id missing in context")
+	}
+
+	value, ok := raw.(string)
+	if !ok || value == "" {
+		return 0, errors.New("user id is invalid")
+	}
+
+	userID, err := strconv.ParseUint(value, 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	return uint(userID), nil
 }
 
 func (h *ChatHandler) acquireStreamSlot() bool {

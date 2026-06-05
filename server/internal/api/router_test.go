@@ -11,13 +11,13 @@ import (
 	"testing"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
+	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
+	"github.com/aimmetal-tech/1ztrip/server/internal/testutil"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
 )
 
 type routerFakeChatService struct{}
@@ -36,6 +36,10 @@ func (routerFakeChatService) Stream(context.Context, []*schema.Message) agent.Ch
 
 func (routerFakeChatService) Close() error {
 	return nil
+}
+
+func (routerFakeChatService) Prepare(_ context.Context, messages []*schema.Message) ([]*schema.Message, *agentmemory.Session, error) {
+	return messages, nil, nil
 }
 
 func TestChatCompletionRoutesShareAuthenticatedHandler(t *testing.T) {
@@ -192,14 +196,7 @@ func TestRouterRecoversHandlerPanic(t *testing.T) {
 func newRouterTestAuthService(t *testing.T) *auth.Service {
 	t.Helper()
 
-	dbName := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
-	db, err := gorm.Open(sqlite.Open("file:"+dbName+"?mode=memory&cache=shared"), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open test db: %v", err)
-	}
-	if err := db.AutoMigrate(&model.User{}); err != nil {
-		t.Fatalf("migrate test db: %v", err)
-	}
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
 
 	return auth.NewService(db, config.AuthConfig{
 		JWTSecret:       "test-secret",

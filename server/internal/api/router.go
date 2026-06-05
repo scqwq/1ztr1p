@@ -12,9 +12,10 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
-func NewRouter(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger) *gin.Engine {
+func NewRouter(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB) *gin.Engine {
 	if os.Getenv(gin.EnvGinMode) == "Release" {
 		gin.SetMode(gin.ReleaseMode)
 	} else {
@@ -48,6 +49,13 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	// 添加认证中间件
 	agentGroup.Use(middleware.AuthMiddleware(authService))
 	agentGroup.POST("/v1/chat/completions", chatHandler.CreateCompletion)
+
+	// 注册 ConversationHandler 负责处理将会话记录返回给前端的部分
+	convHandler := handler.NewConversationHandler(chatService, db)
+	// id为空返回用户对应的会话表
+	agentGroup.GET("/conversations", convHandler.ListConversations())
+	// id不为空返回对应会话的消息记录
+	agentGroup.GET("/conversations/:conversation_id", convHandler.FindHistory())
 
 	return router
 }

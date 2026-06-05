@@ -114,6 +114,36 @@ func (s *Service) ValidateToken(tokenString string) (*Claims, error) {
 	return claims, nil
 }
 
+func (s *Service) ConversationIDsByToken(token string) ([]string, error) {
+	claims, err := s.ValidateToken(token)
+	if err != nil {
+		return nil, err
+	}
+
+	userID, err := parseUserID(claims.Subject)
+	if err != nil {
+		return nil, err
+	}
+	return s.ConversationIDs(userID)
+}
+
+func (s *Service) ConversationIDs(userID uint) ([]string, error) {
+	var conversations []model.Conversation
+	if err := s.db.
+		Select("conversation_id").
+		Where("user_id = ?", userID).
+		Order("updated_at DESC").
+		Find(&conversations).Error; err != nil {
+		return nil, err
+	}
+
+	uuids := make([]string, 0, len(conversations))
+	for _, conversation := range conversations {
+		uuids = append(uuids, conversation.ConversationID.String())
+	}
+	return uuids, nil
+}
+
 func (s *Service) authResponse(user model.User) (model.AuthResponse, error) {
 	token, err := s.generateToken(user)
 	if err != nil {
@@ -145,4 +175,12 @@ func (s *Service) generateToken(user model.User) (string, error) {
 		return "", fmt.Errorf("sign jwt: %w", err)
 	}
 	return signed, nil
+}
+
+func parseUserID(raw string) (uint, error) {
+	parsed, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse user id from token: %w", err)
+	}
+	return uint(parsed), nil
 }

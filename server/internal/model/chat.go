@@ -3,9 +3,10 @@ package model
 import "encoding/json"
 
 type ChatRequest struct {
-	Model    string        `json:"model"`
-	Messages []ChatMessage `json:"messages"`
-	Stream   bool          `json:"stream"`
+	Model          string        `json:"model"`
+	Messages       []ChatMessage `json:"messages"`
+	Stream         bool          `json:"stream"`
+	ConversationID *string       `json:"conversation_id"` // NULL 表示创建新会话
 }
 
 type ChatMessage struct {
@@ -24,13 +25,15 @@ type ImageURLPart struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// 返回的时候会返回ConversationID
 type ChatCompletionResponse struct {
-	ID      string                 `json:"id"`
-	Object  string                 `json:"object"`
-	Created int64                  `json:"created"`
-	Model   string                 `json:"model"`
-	Choices []ChatCompletionChoice `json:"choices"`
-	Usage   ChatCompletionUsage    `json:"usage"`
+	ID             string                 `json:"id"`
+	Object         string                 `json:"object"`
+	Created        int64                  `json:"created"`
+	Model          string                 `json:"model"`
+	Choices        []ChatCompletionChoice `json:"choices"`
+	Usage          ChatCompletionUsage    `json:"usage"`
+	ConversationID *string                `json:"conversation_id,omitempty"`
 }
 
 type ChatCompletionChoice struct {
@@ -50,12 +53,14 @@ type ChatCompletionUsage struct {
 	TotalTokens      int `json:"total_tokens"`
 }
 
+// 返回的时候会返回ConversationID
 type ChatCompletionChunk struct {
-	ID      string                      `json:"id"`
-	Object  string                      `json:"object"`
-	Created int64                       `json:"created"`
-	Model   string                      `json:"model"`
-	Choices []ChatCompletionChunkChoice `json:"choices"`
+	ID             string                      `json:"id"`
+	Object         string                      `json:"object"`
+	Created        int64                       `json:"created"`
+	Model          string                      `json:"model"`
+	Choices        []ChatCompletionChunkChoice `json:"choices"`
+	ConversationID *string                     `json:"conversation_id,omitempty"`
 }
 
 type ChatCompletionChunkChoice struct {
