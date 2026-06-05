@@ -43,13 +43,14 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		writeCodeError(c, constants.CodeInvalidJSONBody)
 		return
 	}
-
+	//返回Authresponse，有token信息
 	resp, err := h.authService.Login(req.Username, req.Password)
 	if err != nil {
 		h.writeAuthError(c, err)
 		return
 	}
 
+	// conversation IDs will be fetched by the dedicated conversation endpoint
 	writeSuccess(c, http.StatusOK, resp)
 }
 

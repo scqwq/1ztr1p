@@ -2,26 +2,17 @@ package auth
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
+	"github.com/aimmetal-tech/1ztrip/server/internal/testutil"
 )
 
 func newTestService(t *testing.T) *Service {
 	t.Helper()
 
-	dbName := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
-	db, err := gorm.Open(sqlite.Open("file:"+dbName+"?mode=memory&cache=shared"), &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("open test db: %v", err)
-	}
-	if err := db.AutoMigrate(&model.User{}); err != nil {
-		t.Fatalf("migrate test db: %v", err)
-	}
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
 
 	return NewService(db, config.AuthConfig{
 		JWTSecret:       "test-secret",

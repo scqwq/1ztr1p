@@ -9,6 +9,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// 消息格式转换，可将API请求中的消息格式转换为 eino 框架内部使用的格式。
 func convertMessages(messages []model.ChatMessage) ([]*schema.Message, error) {
 	if len(messages) == 0 {
 		return nil, errors.New("messages is required")

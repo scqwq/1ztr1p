@@ -42,22 +42,15 @@ func Main() {
 		os.Exit(1)
 	}
 	// create chat agent with the config
-	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, logger)
-	if err != nil {
-		logger.Error("create chat agent failed", slog.Any("error", err))
-		os.Exit(1)
-	}
-	defer func() {
-		if err := chatAgent.Close(); err != nil {
-			logger.Error("close chat agent failed", slog.Any("error", err))
-		}
-	}()
-
+	// connect to database and run migrations
 	db, err := database.OpenPostgres(cfg.Database.PostgresDSN)
 	if err != nil {
 		logger.Error("open database failed", slog.Any("error", err))
 		os.Exit(1)
 	}
+
+	// 业务代码用 *gorm.DB，配置/底层操作才用 *sql.DB
+	// 配置连接池参数 健康检查 传给第三方库时才需要DB
 	sqlDB, err := db.DB()
 	if err != nil {
 		logger.Error("get database handle failed", slog.Any("error", err))
@@ -69,8 +62,19 @@ func Main() {
 		}
 	}()
 
+	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, db, logger)
+	if err != nil {
+		logger.Error("create chat agent failed", slog.Any("error", err))
+		os.Exit(1)
+	}
+	defer func() {
+		if err := chatAgent.Close(); err != nil {
+			logger.Error("close chat agent failed", slog.Any("error", err))
+		}
+	}()
+
 	authService := auth.NewService(db, cfg.Auth)
-	router := api.NewRouter(chatAgent, authService, logger)
+	router := api.NewRouter(chatAgent, authService, logger, db)
 	server := &http.Server{
 		Addr:    cfg.ServerAddr,
 		Handler: router,
