@@ -23,5 +23,8 @@ func OpenPostgres(dsn string) (*gorm.DB, error) {
 	if err := db.AutoMigrate(&model.Message{}); err != nil {
 		return nil, fmt.Errorf("migrate postgres: %w", err)
 	}
+	if err := db.AutoMigrate(&model.ToolCall{}); err != nil {
+		return nil, fmt.Errorf("migrate postgres: %w", err)
+	}
 	return db, nil
 }

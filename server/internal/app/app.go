@@ -49,6 +49,17 @@ func Main() {
 		os.Exit(1)
 	}
 
+	redisClient, err := database.OpenRedis(ctx, database.RedisOptions{
+		Host:     cfg.Database.RedisHost,
+		Port:     cfg.Database.RedisPort,
+		Username: cfg.Database.RedisUsername,
+		Password: cfg.Database.RedisPassword,
+		DB:       cfg.Database.RedisDB,
+	})
+	if err != nil {
+		logger.Warn("open redis failed, continue without cache", slog.Any("error", err))
+	}
+
 	// 业务代码用 *gorm.DB，配置/底层操作才用 *sql.DB
 	// 配置连接池参数 健康检查 传给第三方库时才需要DB
 	sqlDB, err := db.DB()
@@ -61,8 +72,15 @@ func Main() {
 			logger.Error("close database failed", slog.Any("error", err))
 		}
 	}()
+	defer func() {
+		if redisClient != nil {
+			if err := redisClient.Close(); err != nil {
+				logger.Error("close redis failed", slog.Any("error", err))
+			}
+		}
+	}()
 
-	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, db, logger)
+	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, db, redisClient, logger)
 	if err != nil {
 		logger.Error("create chat agent failed", slog.Any("error", err))
 		os.Exit(1)
@@ -74,7 +92,8 @@ func Main() {
 	}()
 
 	authService := auth.NewService(db, cfg.Auth)
-	router := api.NewRouter(chatAgent, authService, logger, db)
+	rateLimiter := database.NewRedisFixedWindowRateLimiter(redisClient)
+	router := api.NewRouter(chatAgent, authService, logger, db, rateLimiter)
 	server := &http.Server{
 		Addr:    cfg.ServerAddr,
 		Handler: router,

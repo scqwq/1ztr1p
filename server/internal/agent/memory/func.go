@@ -3,20 +3,25 @@ package memory
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
-func NewStore(db *gorm.DB) (*Store, error) {
+func NewStore(db *gorm.DB, historyCache database.ConversationHistoryCache, cacheMaxEntries int) (*Store, error) {
 	if db == nil {
 		return nil, errors.New("db is nil")
 	}
-	return &Store{db: db}, nil
+	if cacheMaxEntries <= 0 {
+		cacheMaxEntries = 20
+	}
+	return &Store{db: db, historyCache: historyCache, cacheMaxEntries: cacheMaxEntries}, nil
 }
 
 // 会话信息存到ctx，供后续agent层使用
@@ -42,8 +47,8 @@ func SessionFromContext(ctx context.Context) (*Session, bool) {
 }
 
 // 创建新的会话实例
-func NewConversationMemory(db *gorm.DB) (*ConversationMemory, error) {
-	store, err := NewStore(db)
+func NewConversationMemory(db *gorm.DB, historyCache database.ConversationHistoryCache, cacheMaxEntries int) (*ConversationMemory, error) {
+	store, err := NewStore(db, historyCache, cacheMaxEntries)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +128,7 @@ func (m *ConversationMemory) Prepare(ctx context.Context, current []*schema.Mess
 		}
 		historyMessages := make([]*schema.Message, 0, len(history))
 		for _, msg := range history {
-			historyMessages = append(historyMessages, localMessageToSchema(msg))
+			historyMessages = append(historyMessages, historyMessageToSchemaMessages(msg)...)
 		}
 		systemMessages, otherMessages := splitSystemMessages(current)
 		combined := make([]*schema.Message, 0, len(systemMessages)+len(historyMessages)+len(otherMessages))
@@ -150,7 +155,7 @@ func (m *ConversationMemory) Prepare(ctx context.Context, current []*schema.Mess
 
 	historyMessages := make([]*schema.Message, 0, len(history))
 	for _, msg := range history {
-		historyMessages = append(historyMessages, localMessageToSchema(msg))
+		historyMessages = append(historyMessages, historyMessageToSchemaMessages(msg)...)
 	}
 
 	systemMessages, otherMessages := splitSystemMessages(current)
@@ -162,17 +167,40 @@ func (m *ConversationMemory) Prepare(ctx context.Context, current []*schema.Mess
 }
 
 // 保存消息
-func (m *ConversationMemory) SaveCompletion(session *Session, current []*schema.Message, reply string) error {
+func (m *ConversationMemory) SaveCompletion(session *Session, current []*schema.Message, generated []*schema.Message, reply string) error {
 	if m == nil || session == nil {
 		return nil
 	}
 
 	for _, msg := range current {
-		if msg == nil || msg.Role != schema.User {
+		if msg == nil {
+			continue
+		}
+
+		if msg.Role != schema.User {
 			continue
 		}
 		if err := session.Append(schemaMessageToLocal(msg)); err != nil {
 			return err
+		}
+	}
+
+	for _, msg := range generated {
+		if msg == nil {
+			continue
+		}
+
+		switch msg.Role {
+		case schema.Assistant:
+			for _, toolCall := range msg.ToolCalls {
+				if err := session.AppendToolCall(toolCall); err != nil {
+					return err
+				}
+			}
+		case schema.Tool:
+			if err := session.AppendTool(schemaMessageToLocal(msg)); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -185,6 +213,30 @@ func (m *ConversationMemory) SaveCompletion(session *Session, current []*schema.
 		Role:    string(schema.Assistant),
 		Content: reply,
 	})
+}
+
+func (sess *Session) nextSeq() (int64, error) {
+	var messageSeq int64
+	if err := sess.store.db.
+		Model(&model.Message{}).
+		Where("conversation_id = ?", sess.ID).
+		Select("COALESCE(MAX(seq), 0)").
+		Scan(&messageSeq).Error; err != nil {
+		return 0, err
+	}
+	var toolSeq int64
+	if err := sess.store.db.
+		Model(&model.ToolCall{}).
+		Where("conversation_id = ?", sess.ID).
+		Select("COALESCE(MAX(seq), 0)").
+		Scan(&toolSeq).Error; err != nil {
+		return 0, err
+	}
+
+	if toolSeq > messageSeq {
+		messageSeq = toolSeq
+	}
+	return messageSeq + 1, nil
 }
 
 func (s *Store) newSession(conversation model.Conversation) *Session {
@@ -206,9 +258,17 @@ func (sess *Session) Append(msg *LocalMessage) error {
 	if msg.CreatedAt.IsZero() {
 		msg.CreatedAt = time.Now()
 	}
+	if msg.Seq == 0 {
+		seq, err := sess.nextSeq()
+		if err != nil {
+			return err
+		}
+		msg.Seq = seq
+	}
 
 	record := &model.Message{
 		ConversationID: sess.ID,
+		Seq:            msg.Seq,
 		Role:           msg.Role,
 		Content:        msg.Content,
 		CreatedAt:      msg.CreatedAt,
@@ -220,6 +280,154 @@ func (sess *Session) Append(msg *LocalMessage) error {
 	}
 	msg.ID = record.MessageID.String()
 	msg.ConversationID = sess.ID.String()
+	if err := sess.appendMessageToRedisCache(msg); err != nil {
+		return err
+	}
+
+	return sess.store.db.Model(&model.Conversation{}).
+		Where("conversation_id = ?", sess.ID).
+		Update("updated_at", msg.CreatedAt).Error
+}
+
+func (sess *Session) AppendToolCall(toolCall schema.ToolCall) error {
+	callID := strings.TrimSpace(toolCall.ID)
+	name := strings.TrimSpace(toolCall.Function.Name)
+	arguments := strings.TrimSpace(toolCall.Function.Arguments)
+
+	if callID == "" && name == "" && arguments == "" {
+		return nil
+	}
+
+	if callID != "" {
+		var existing model.ToolCall
+		result := sess.store.db.
+			Where("conversation_id = ? AND call_id = ?", sess.ID, callID).
+			Order("seq DESC, created_at DESC").
+			Limit(1).
+			Find(&existing)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected > 0 {
+			updates := map[string]any{}
+			if existing.Name == "" && name != "" {
+				updates["name"] = name
+			}
+			if existing.Arguments == "" && arguments != "" {
+				updates["arguments"] = arguments
+			}
+			if len(updates) > 0 {
+				if err := sess.store.db.Model(&existing).Updates(updates).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
+
+	seq, err := sess.nextSeq()
+	if err != nil {
+		return err
+	}
+
+	record := &model.ToolCall{
+		ConversationID: sess.ID,
+		Seq:            seq,
+		CallID:         callID,
+		Name:           name,
+		Arguments:      arguments,
+		CallResult:     "",
+		CreatedAt:      time.Now(),
+	}
+	if record.CallID == "" {
+		record.CallID = uuid.NewString()
+	}
+
+	if err := sess.store.db.Create(record).Error; err != nil {
+		return err
+	}
+
+	return sess.store.db.Model(&model.Conversation{}).
+		Where("conversation_id = ?", sess.ID).
+		Update("updated_at", record.CreatedAt).Error
+}
+
+func (sess *Session) AppendTool(msg *LocalMessage) error {
+	if msg == nil {
+		return errors.New("tool msg nil")
+	}
+	if msg.CreatedAt.IsZero() {
+		msg.CreatedAt = time.Now()
+	}
+	if msg.Seq == 0 {
+		seq, err := sess.nextSeq()
+		if err != nil {
+			return err
+		}
+		msg.Seq = seq
+	}
+
+	callID := strings.TrimSpace(msg.ToolCallID)
+	if callID == "" {
+		callID = strings.TrimSpace(msg.ID)
+	}
+	if callID == "" {
+		callID = uuid.NewString()
+	}
+	toolName := strings.TrimSpace(msg.ToolName)
+	if toolName == "" {
+		toolName = "tool"
+	}
+
+	var record model.ToolCall
+	result := sess.store.db.
+		Where("conversation_id = ? AND call_id = ?", sess.ID, callID).
+		Order("seq DESC, created_at DESC").
+		Limit(1).
+		Find(&record)
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		record = model.ToolCall{
+			ConversationID: sess.ID,
+			Seq:            msg.Seq,
+			CallID:         callID,
+			Name:           toolName,
+			Arguments:      strings.TrimSpace(msg.ToolArguments),
+			CallResult:     strings.TrimSpace(msg.Content),
+			CreatedAt:      msg.CreatedAt,
+		}
+		if err := sess.store.db.Create(&record).Error; err != nil {
+			return err
+		}
+	} else {
+		record.Name = toolName
+		if strings.TrimSpace(msg.ToolArguments) != "" {
+			record.Arguments = strings.TrimSpace(msg.ToolArguments)
+		}
+		record.CallResult = strings.TrimSpace(msg.Content)
+		if err := sess.store.db.Model(&record).Updates(map[string]any{
+			"name":        record.Name,
+			"arguments":   record.Arguments,
+			"call_result": record.CallResult,
+		}).Error; err != nil {
+			return err
+		}
+	}
+
+	msg.ID = record.ToolCallID.String()
+	msg.ConversationID = sess.ID.String()
+	msg.Seq = record.Seq
+	msg.ToolCallID = record.CallID
+	msg.ToolName = record.Name
+	msg.ToolArguments = record.Arguments
+	msg.Content = record.CallResult
+	msg.CallResult = record.CallResult
+	if err := sess.appendMessageToRedisCache(msg); err != nil {
+		return err
+	}
 
 	return sess.store.db.Model(&model.Conversation{}).
 		Where("conversation_id = ?", sess.ID).
@@ -228,25 +436,51 @@ func (sess *Session) Append(msg *LocalMessage) error {
 
 // 获取消息
 func (sess *Session) GetMessages() ([]*LocalMessage, error) {
-	var rows []model.Message
+	if sess.store.historyCache != nil {
+		cached, status, err := sess.store.historyCache.GetMessages(context.Background(), sess.ID.String(), sess.store.cacheMaxEntries)
+		if err == nil && status == database.ConversationHistoryCacheHit {
+			return cachedConversationMessagesToLocal(cached), nil
+		}
+	}
+
+	var messages []model.Message
 	if err := sess.store.db.
 		Where("conversation_id = ?", sess.ID).
-		Order("created_at ASC, message_id ASC").
-		Find(&rows).Error; err != nil {
+		Order("seq ASC, message_id ASC").
+		Find(&messages).Error; err != nil {
 		return nil, err
 	}
 
-	msgs := make([]*LocalMessage, 0, len(rows))
-	for _, row := range rows {
-		msgs = append(msgs, &LocalMessage{
-			ID:             row.MessageID.String(),
-			ConversationID: row.ConversationID.String(),
-			Role:           row.Role,
-			Content:        row.Content,
-			CreatedAt:      row.CreatedAt,
-			TokenUsage:     row.TokenUsage,
-		})
+	var toolCalls []model.ToolCall
+	if err := sess.store.db.
+		Where("conversation_id = ?", sess.ID).
+		Order("seq ASC, tool_call_id ASC").
+		Find(&toolCalls).Error; err != nil {
+		return nil, err
 	}
+
+	msgs := make([]*LocalMessage, 0, len(messages)+len(toolCalls))
+	for _, row := range messages {
+		msgs = append(msgs, messageRowToLocal(row))
+	}
+
+	for _, row := range toolCalls {
+		msgs = append(msgs, toolCallRowToLocal(row))
+	}
+
+	sort.SliceStable(msgs, func(i, j int) bool {
+		if msgs[i].Seq == msgs[j].Seq {
+			return msgs[i].CreatedAt.Before(msgs[j].CreatedAt)
+		}
+		return msgs[i].Seq < msgs[j].Seq
+	})
+
+	if sess.store.historyCache != nil && len(msgs) > 0 && len(msgs) <= sess.store.cacheMaxEntries {
+		if err := sess.store.historyCache.HydrateMessages(context.Background(), sess.ID.String(), localMessagesToCachedConversation(msgs)); err != nil {
+			return nil, err
+		}
+	}
+
 	return msgs, nil
 }
 
@@ -273,10 +507,64 @@ func splitSystemMessages(messages []*schema.Message) ([]*schema.Message, []*sche
 
 // 转换，可能有用
 func localMessageToSchema(msg *LocalMessage) *schema.Message {
-	return &schema.Message{
+	out := &schema.Message{
 		Role:    schema.RoleType(msg.Role),
 		Content: msg.Content,
 	}
+	if out.Role == schema.Tool {
+		out.ToolCallID = msg.ToolCallID
+		out.ToolName = msg.ToolName
+	}
+	return out
+}
+
+func historyMessageToSchemaMessages(msg *LocalMessage) []*schema.Message {
+	if msg == nil {
+		return nil
+	}
+	if msg.Role != string(schema.Tool) {
+		return []*schema.Message{localMessageToSchema(msg)}
+	}
+
+	toolCallID := strings.TrimSpace(msg.ToolCallID)
+	toolName := strings.TrimSpace(msg.ToolName)
+	toolArguments := strings.TrimSpace(msg.ToolArguments)
+	if toolCallID == "" || toolName == "" || toolArguments == "" {
+		return nil
+	}
+
+	toolMessage := localMessageToSchema(msg)
+	toolMessage.Content = compactToolResultForMemory(msg.Content)
+	return []*schema.Message{
+		{
+			Role: schema.Assistant,
+			ToolCalls: []schema.ToolCall{
+				{
+					ID:   toolCallID,
+					Type: "function",
+					Function: schema.FunctionCall{
+						Name:      toolName,
+						Arguments: toolArguments,
+					},
+				},
+			},
+		},
+		toolMessage,
+	}
+}
+
+func compactToolResultForMemory(content string) string {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return content
+	}
+
+	const maxLen = 1200
+	if len(content) <= maxLen {
+		return content
+	}
+
+	return content[:maxLen] + "\n...[tool result truncated for memory]"
 }
 
 func schemaMessageToLocal(msg *schema.Message) *LocalMessage {
@@ -284,8 +572,12 @@ func schemaMessageToLocal(msg *schema.Message) *LocalMessage {
 		return nil
 	}
 	return &LocalMessage{
-		Role:    string(msg.Role),
-		Content: schemaMessageContent(msg),
+		ID:            msg.ToolCallID,
+		Role:          string(msg.Role),
+		Content:       schemaMessageContent(msg),
+		ToolCallID:    msg.ToolCallID,
+		ToolName:      msg.ToolName,
+		ToolArguments: toolArgumentsFromSchema(msg),
 	}
 }
 
@@ -316,4 +608,99 @@ func schemaMessageContent(msg *schema.Message) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+func toolArgumentsFromSchema(msg *schema.Message) string {
+	if msg == nil || len(msg.ToolCalls) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(msg.ToolCalls))
+	for _, toolCall := range msg.ToolCalls {
+		if strings.TrimSpace(toolCall.Function.Arguments) == "" {
+			continue
+		}
+		parts = append(parts, toolCall.Function.Arguments)
+	}
+	return strings.Join(parts, "\n")
+}
+
+func messageRowToLocal(row model.Message) *LocalMessage {
+	return &LocalMessage{
+		ID:             row.MessageID.String(),
+		ConversationID: row.ConversationID.String(),
+		Role:           row.Role,
+		Content:        row.Content,
+		Seq:            row.Seq,
+		CreatedAt:      row.CreatedAt,
+		TokenUsage:     row.TokenUsage,
+	}
+}
+
+func toolCallRowToLocal(row model.ToolCall) *LocalMessage {
+	return &LocalMessage{
+		ID:             row.ToolCallID.String(),
+		ConversationID: row.ConversationID.String(),
+		Role:           string(schema.Tool),
+		Content:        row.CallResult,
+		Seq:            row.Seq,
+		CreatedAt:      row.CreatedAt,
+		ToolCallID:     row.CallID,
+		ToolName:       row.Name,
+		ToolArguments:  row.Arguments,
+		CallResult:     row.CallResult,
+	}
+}
+
+func (sess *Session) appendMessageToRedisCache(msg *LocalMessage) error {
+	if sess == nil || msg == nil || sess.store.historyCache == nil {
+		return nil
+	}
+	return sess.store.historyCache.AppendMessage(context.Background(), cachedConversationMessageFromLocal(msg))
+}
+
+func cachedConversationMessageFromLocal(msg *LocalMessage) database.CachedConversationMessage {
+	return database.CachedConversationMessage{
+		ID:             msg.ID,
+		ConversationID: msg.ConversationID,
+		Role:           msg.Role,
+		Content:        msg.Content,
+		Seq:            msg.Seq,
+		CreatedAt:      msg.CreatedAt,
+		TokenUsage:     msg.TokenUsage,
+		ToolCallID:     msg.ToolCallID,
+		ToolName:       msg.ToolName,
+		ToolArguments:  msg.ToolArguments,
+		CallResult:     msg.CallResult,
+	}
+}
+
+func cachedConversationMessagesToLocal(messages []database.CachedConversationMessage) []*LocalMessage {
+	locals := make([]*LocalMessage, 0, len(messages))
+	for _, msg := range messages {
+		locals = append(locals, &LocalMessage{
+			ID:             msg.ID,
+			ConversationID: msg.ConversationID,
+			Role:           msg.Role,
+			Content:        msg.Content,
+			Seq:            msg.Seq,
+			CreatedAt:      msg.CreatedAt,
+			TokenUsage:     msg.TokenUsage,
+			ToolCallID:     msg.ToolCallID,
+			ToolName:       msg.ToolName,
+			ToolArguments:  msg.ToolArguments,
+			CallResult:     msg.CallResult,
+		})
+	}
+	return locals
+}
+
+func localMessagesToCachedConversation(messages []*LocalMessage) []database.CachedConversationMessage {
+	cached := make([]database.CachedConversationMessage, 0, len(messages))
+	for _, msg := range messages {
+		if msg == nil {
+			continue
+		}
+		cached = append(cached, cachedConversationMessageFromLocal(msg))
+	}
+	return cached
 }

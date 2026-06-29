@@ -33,7 +33,15 @@ type LoggingConfig struct {
 }
 
 type DatabaseConfig struct {
-	PostgresDSN string
+	PostgresDSN                      string
+	RedisHost                        string
+	RedisPort                        int
+	RedisUsername                    string
+	RedisPassword                    string
+	RedisDB                          int
+	RedisToolResultTTLMinutes        int
+	RedisConversationCacheTTLMinutes int
+	RedisConversationCacheMaxEntries int
 }
 
 type AuthConfig struct {
@@ -68,7 +76,15 @@ func Load() (Config, error) {
 			Compress:   envBoolOrDefault("LOG_COMPRESS", true),
 		},
 		Database: DatabaseConfig{
-			PostgresDSN: os.Getenv("POSTGRES_DSN"),
+			PostgresDSN:                      os.Getenv("POSTGRES_DSN"),
+			RedisHost:                        envOrDefault("REDIS_HOST", "127.0.0.1"),
+			RedisPort:                        envIntOrDefault("REDIS_PORT", 6379),
+			RedisUsername:                    os.Getenv("REDIS_USERNAME"),
+			RedisPassword:                    os.Getenv("REDIS_PASSWORD"),
+			RedisDB:                          envIntAllowZeroOrDefault("REDIS_DB", 0),
+			RedisToolResultTTLMinutes:        envIntOrDefault("REDIS_TOOL_RESULT_TTL_MINUTES", 20),
+			RedisConversationCacheTTLMinutes: envIntOrDefault("REDIS_CONVERSATION_CACHE_TTL_MINUTES", 20),
+			RedisConversationCacheMaxEntries: envIntOrDefault("REDIS_CONVERSATION_CACHE_MAX_ENTRIES", 20),
 		},
 		Auth: AuthConfig{
 			JWTSecret:       os.Getenv("JWT_SECRET"),
@@ -116,6 +132,18 @@ func envBoolOrDefault(key string, fallback bool) bool {
 	}
 	parsed, err := strconv.ParseBool(value)
 	if err != nil {
+		return fallback
+	}
+	return parsed
+}
+
+func envIntAllowZeroOrDefault(key string, fallback int) int {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed < 0 {
 		return fallback
 	}
 	return parsed

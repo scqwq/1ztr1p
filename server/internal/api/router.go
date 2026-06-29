@@ -4,18 +4,20 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	"github.com/aimmetal-tech/1ztrip/server/internal/api/handler"
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
+	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
-func NewRouter(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB) *gin.Engine {
+func NewRouter(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB, rateLimiter database.RateLimiter) *gin.Engine {
 	if os.Getenv(gin.EnvGinMode) == "Release" {
 		gin.SetMode(gin.ReleaseMode)
 	} else {
@@ -40,14 +42,15 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 
 	// 注册chatHandler
 	chatHandler := handler.NewChatHandler(chatService)
+	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 10, time.Minute, logger)
 
 	// 保留OpenAI Compatible接口
-	router.POST("/v1/chat/completions", middleware.AuthMiddleware(authService), chatHandler.CreateCompletion)
+	router.POST("/v1/chat/completions", middleware.AuthMiddleware(authService), userRateLimiter, chatHandler.CreateCompletion)
 
 	// 创建agent路由组
 	agentGroup := router.Group("/agent")
 	// 添加认证中间件
-	agentGroup.Use(middleware.AuthMiddleware(authService))
+	agentGroup.Use(middleware.AuthMiddleware(authService), userRateLimiter)
 	agentGroup.POST("/v1/chat/completions", chatHandler.CreateCompletion)
 
 	// 注册 ConversationHandler 负责处理将会话记录返回给前端的部分

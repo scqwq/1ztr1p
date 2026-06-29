@@ -74,7 +74,7 @@ func TestToolsCatalogFallsBackWhenMCPFails(t *testing.T) {
 		new12306MCPTools = original
 	}()
 
-	catalog, cleanup, err := ToolsCatalog(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	catalog, cleanup, err := ToolsCatalog(nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("ToolsCatalog() error = %v", err)
 	}

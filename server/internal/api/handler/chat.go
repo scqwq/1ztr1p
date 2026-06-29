@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -73,8 +74,9 @@ func (h *ChatHandler) CreateCompletion(c *gin.Context) {
 	})
 
 	// 预调用 Prepare 获取 session（含新创建的 conversation_id）
-	preparedMessages, session, err := h.chatService.Prepare(ctx, messages)
+	_, session, err := h.chatService.Prepare(ctx, messages)
 	if err != nil {
+		logCompletionDebugError("prepare_completion_failed", err, req.ConversationID, req.Stream)
 		writeCompletionServiceError(c, err)
 		return
 	}
@@ -83,8 +85,9 @@ func (h *ChatHandler) CreateCompletion(c *gin.Context) {
 		ctx = agentmemory.WithSession(ctx, session)
 	}
 
-	result, err := h.chatService.Chat(ctx, preparedMessages)
+	result, err := h.chatService.Chat(ctx, messages)
 	if err != nil {
+		logCompletionDebugError("chat_completion_failed", err, req.ConversationID, req.Stream)
 		writeCompletionServiceError(c, err)
 		return
 	}
@@ -159,8 +162,9 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 	})
 
 	// 预调用 Prepare 获取 session（含新创建的 conversation_id）
-	preparedMessages, session, err := h.chatService.Prepare(ctx, messages)
+	_, session, err := h.chatService.Prepare(ctx, messages)
 	if err != nil {
+		logCompletionDebugError("prepare_stream_completion_failed", err, req.ConversationID, req.Stream)
 		writeCompletionServiceError(c, err)
 		return
 	}
@@ -170,7 +174,7 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 	}
 
 	//stream response
-	stream := h.chatService.Stream(ctx, preparedMessages)
+	stream := h.chatService.Stream(ctx, messages)
 	id := h.id()
 	created := h.now().Unix()
 	responseModelName := responseModel(req.Model)
@@ -182,13 +186,13 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 		id := session.ID.String()
 		convID = &id
 	}
-
-	X_Conversation_Id := session.ID.String()
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")
 	c.Header("X-Accel-Buffering", "no")
-	c.Header("X-Conversation-Id", X_Conversation_Id)
+	if convID != nil {
+		c.Header("X-Conversation-Id", *convID)
+	}
 	c.Status(http.StatusOK)
 
 	// 第一个事件：携带 role 和 conversation_id
@@ -235,6 +239,7 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 				continue
 			}
 			if err != nil {
+				logCompletionDebugError("stream_completion_failed", err, req.ConversationID, req.Stream)
 				_ = writeStreamServiceError(c, err)
 				return
 			}
@@ -343,4 +348,19 @@ func writeCompletionChunk(c *gin.Context, id string, created int64, modelName st
 
 func writeStreamError(c *gin.Context, code constants.ErrCode, message string) error {
 	return writeSSE(c, apiresponse.SSEErrorBody(code, message))
+}
+
+// TEMP DEBUG: remove after chat error diagnosis is complete.
+func logCompletionDebugError(event string, err error, conversationID *string, stream bool) {
+	if err == nil {
+		return
+	}
+	attrs := []slog.Attr{
+		slog.Any("error", err),
+		slog.Bool("stream", stream),
+	}
+	if conversationID != nil {
+		attrs = append(attrs, slog.String("conversation_id", *conversationID))
+	}
+	slog.LogAttrs(context.Background(), slog.LevelError, event, attrs...)
 }

@@ -3,13 +3,16 @@ package tools
 import (
 	"context"
 	"log/slog"
+	"strings"
 
+	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
+	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/cloudwego/eino/components/tool"
 )
 
 var new12306MCPTools = New12306MCPTools
 
-func ToolsCatalog(logger *slog.Logger) ([]tool.BaseTool, func(), error) {
+func ToolsCatalog(cache database.ToolResultCache, logger *slog.Logger) ([]tool.BaseTool, func(), error) {
 	citySearchTool, err := NewCityInfoTool()
 	if err != nil {
 		return nil, nil, err
@@ -40,5 +43,18 @@ func ToolsCatalog(logger *slog.Logger) ([]tool.BaseTool, func(), error) {
 	toolsCatalog := make([]tool.BaseTool, 0, len(baseTools)+len(mcpTools))
 	toolsCatalog = append(toolsCatalog, baseTools...)
 	toolsCatalog = append(toolsCatalog, mcpTools...)
+	toolsCatalog = database.WrapToolResultCachedTools(toolsCatalog, cache, logger, conversationIDFromContext)
 	return wrapPanicSafeTools(toolsCatalog, logger), cleanup, nil
+}
+
+func conversationIDFromContext(ctx context.Context) (string, bool) {
+	session, ok := agentmemory.SessionFromContext(ctx)
+	if !ok || session == nil {
+		return "", false
+	}
+	conversationID := strings.TrimSpace(session.ID.String())
+	if conversationID == "" {
+		return "", false
+	}
+	return conversationID, true
 }

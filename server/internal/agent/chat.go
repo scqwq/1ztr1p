@@ -7,14 +7,18 @@ import (
 	"io"
 	"log/slog"
 	"runtime/debug"
+	"strings"
+	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	einoopenai "github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
+	redis "github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
 
@@ -56,19 +60,20 @@ type EinoChatService struct {
 	streamRunner func(context.Context, []*schema.Message, chan ChatChunk, chan error)
 }
 
-func NewEinoChatService(ctx context.Context, cfg config.OpenAIConfig, db *gorm.DB, logger *slog.Logger) (*EinoChatService, error) {
+func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
 	// 创建ChatModel，使用OpenAI Chat Completions
 	chatModel, err := einoopenai.NewChatModel(ctx, &einoopenai.ChatModelConfig{
-		APIKey:  cfg.APIKey,
-		Model:   cfg.Model,
-		BaseURL: cfg.BaseURL,
-		ByAzure: cfg.ByAzure,
+		APIKey:  openAICfg.APIKey,
+		Model:   openAICfg.Model,
+		BaseURL: openAICfg.BaseURL,
+		ByAzure: openAICfg.ByAzure,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create openai chat model: %w", err)
 	}
 	// 获取工具目录和清理函数
-	toolsCatalog, cleanup, err := tools.ToolsCatalog(logger)
+	toolResultCache := database.NewRedisToolResultCache(redisClient, time.Duration(databaseCfg.RedisToolResultTTLMinutes)*time.Minute)
+	toolsCatalog, cleanup, err := tools.ToolsCatalog(toolResultCache, logger)
 	if err != nil {
 		return nil, fmt.Errorf("create tools catalog: %w", err)
 	}
@@ -77,7 +82,7 @@ func NewEinoChatService(ctx context.Context, cfg config.OpenAIConfig, db *gorm.D
 	chatAgent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
 		Name:        "travel_chat_demo",
 		Description: "A minimal 1zTrip assistant demo that can chat and understand image inputs.",
-		Instruction: "You are 1zTrip's travel assistant. Answer concisely and help with travel questions. When asked about city, use 'city-search' tool to get city Location ID first.",
+		Instruction: strings.TrimSpace(globalPrompt),
 		Model:       chatModel,
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: compose.ToolsNodeConfig{
@@ -89,7 +94,8 @@ func NewEinoChatService(ctx context.Context, cfg config.OpenAIConfig, db *gorm.D
 		return nil, fmt.Errorf("create chat model agent: %w", err)
 	}
 	// conver...是store实例，实现对话管理
-	conversationMemory, err := memory.NewConversationMemory(db)
+	conversationHistoryCache := database.NewRedisConversationHistoryCache(redisClient, time.Duration(databaseCfg.RedisConversationCacheTTLMinutes)*time.Minute)
+	conversationMemory, err := memory.NewConversationMemory(db, conversationHistoryCache, databaseCfg.RedisConversationCacheMaxEntries)
 	if err != nil {
 		return nil, fmt.Errorf("create conversation memory: %w", err)
 	}
@@ -124,6 +130,7 @@ func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) 
 	// prepareMessages处理对话历史
 	runtimeMessages, session, err := s.prepareMessages(ctx, messages)
 	if err != nil {
+		s.logChatDebugError(ctx, "prepare_messages_failed", err)
 		return ChatResult{}, err
 	}
 
@@ -131,21 +138,27 @@ func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) 
 	iter := runner.Run(ctx, runtimeMessages)
 
 	var last string
+	generated := make([]*schema.Message, 0)
 	for {
 		event, ok := iter.Next()
 		if !ok {
 			break
 		}
-		content, err := eventContent(event)
+		msg, content, err := eventMessageAndContent(event)
 		if err != nil {
+			s.logChatDebugError(ctx, "chat_runner_event_failed", err)
 			return ChatResult{}, err
+		}
+		if msg != nil {
+			generated = append(generated, msg)
 		}
 		if content != "" {
 			last = content
 		}
 	}
 	//持久化 调用saveCompletion
-	if err := s.persistReply(session, messages, last); err != nil {
+	if err := s.persistReply(session, messages, generated, last); err != nil {
+		s.logChatDebugError(ctx, "persist_reply_failed", err)
 		return ChatResult{}, err
 	}
 
@@ -191,6 +204,7 @@ func (s *EinoChatService) runStream(ctx context.Context, messages []*schema.Mess
 	// prepareMessages处理对话历史
 	runtimeMessages, session, err := s.prepareMessages(ctx, messages)
 	if err != nil {
+		s.logChatDebugError(ctx, "prepare_messages_stream_failed", err)
 		sendError(ctx, errs, err)
 		return
 	}
@@ -204,6 +218,8 @@ func (s *EinoChatService) runStream(ctx context.Context, messages []*schema.Mess
 	// 运行Agent，获得一个AgentEvent的迭代器
 	iter := runner.Run(ctx, runtimeMessages)
 	var assistantReply string
+	generated := make([]*schema.Message, 0)
+	streamedMessages := make([]*schema.Message, 0)
 
 	// 循环处理AgentEvent，直到结束
 	for {
@@ -216,6 +232,7 @@ func (s *EinoChatService) runStream(ctx context.Context, messages []*schema.Mess
 		}
 		// 发送错误信息
 		if event.Err != nil {
+			s.logChatDebugError(ctx, "stream_runner_event_failed", event.Err)
 			sendError(ctx, errs, event.Err)
 			return
 		}
@@ -228,6 +245,9 @@ func (s *EinoChatService) runStream(ctx context.Context, messages []*schema.Mess
 		output := event.Output.MessageOutput
 		// 处理非流式输出
 		if !output.IsStreaming {
+			if output.Message != nil {
+				generated = append(generated, output.Message)
+			}
 			if !unstreamReport(ctx, output, chunks, &assistantReply) {
 				return
 			}
@@ -235,12 +255,14 @@ func (s *EinoChatService) runStream(ctx context.Context, messages []*schema.Mess
 		}
 
 		// 处理流式输出
-		if !streamReport(ctx, output.MessageStream, chunks, errs, &assistantReply) {
+		if !streamReport(ctx, output.MessageStream, chunks, errs, &assistantReply, &streamedMessages) {
 			return
 		}
 	}
+	generated = append(generated, streamedMessages...)
 	//持久化，调用saveCompletion
-	if err := s.persistReply(session, messages, assistantReply); err != nil {
+	if err := s.persistReply(session, messages, generated, assistantReply); err != nil {
+		s.logChatDebugError(ctx, "persist_stream_reply_failed", err)
 		sendError(ctx, errs, err)
 	}
 }
@@ -259,22 +281,22 @@ func (s *EinoChatService) recoverStreamPanic(ctx context.Context, errs chan erro
 	sendError(ctx, errs, errors.New("agent stream failed"))
 }
 
-func eventContent(event *adk.AgentEvent) (string, error) {
+func eventMessageAndContent(event *adk.AgentEvent) (*schema.Message, string, error) {
 	if event.Err != nil {
-		return "", event.Err
+		return nil, "", event.Err
 	}
 	if event.Output == nil || event.Output.MessageOutput == nil {
-		return "", nil
+		return nil, "", nil
 	}
 
 	msg, err := event.Output.MessageOutput.GetMessage()
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if msg == nil {
-		return "", nil
+		return nil, "", nil
 	}
-	return msg.Content, nil
+	return msg, msg.Content, nil
 }
 
 // unStreamReport处理非流式输出
@@ -307,10 +329,19 @@ func unstreamReport(ctx context.Context, output *adk.MessageVariant, chunks chan
 }
 
 // streamReport处理流式输出
-func streamReport(ctx context.Context, messageStream adk.MessageStream, chunks chan ChatChunk, errs chan error, assistantReply *string) bool {
+func streamReport(ctx context.Context, messageStream adk.MessageStream, chunks chan ChatChunk, errs chan error, assistantReply *string, generated *[]*schema.Message) bool {
+	streamChunks := make([]*schema.Message, 0)
 	for {
 		msg, err := messageStream.Recv()
 		if errors.Is(err, io.EOF) {
+			if generated != nil && len(streamChunks) > 0 {
+				merged, mergeErr := schema.ConcatMessages(streamChunks)
+				if mergeErr != nil {
+					sendError(ctx, errs, mergeErr)
+					return false
+				}
+				*generated = append(*generated, merged)
+			}
 			return true
 		}
 		if err != nil {
@@ -318,6 +349,7 @@ func streamReport(ctx context.Context, messageStream adk.MessageStream, chunks c
 			return false
 		}
 		if msg != nil {
+			streamChunks = append(streamChunks, msg)
 			if msg.Role == schema.Assistant && len(msg.ToolCalls) > 0 {
 				for _, tc := range msg.ToolCalls {
 					if tc.Function.Name != "" {
@@ -346,21 +378,22 @@ func streamReport(ctx context.Context, messageStream adk.MessageStream, chunks c
 
 // === memory ===
 func (s *EinoChatService) prepareMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, *memory.Session, error) {
+	promptedMessages := buildPromptMessages(messages)
 	if s.conversation == nil {
-		return messages, nil, nil
+		return promptedMessages, nil, nil
 	}
-	runtimeMessages, session, err := s.conversation.Prepare(ctx, messages)
+	runtimeMessages, session, err := s.conversation.Prepare(ctx, promptedMessages)
 	if err != nil {
 		return nil, nil, err
 	}
 	return runtimeMessages, session, nil
 }
 
-func (s *EinoChatService) persistReply(session *memory.Session, messages []*schema.Message, reply string) error {
+func (s *EinoChatService) persistReply(session *memory.Session, messages []*schema.Message, generated []*schema.Message, reply string) error {
 	if s.conversation == nil || session == nil {
 		return nil
 	}
-	return s.conversation.SaveCompletion(session, messages, reply)
+	return s.conversation.SaveCompletion(session, messages, generated, reply)
 }
 
 // === memory utils ===
@@ -381,4 +414,12 @@ func sendError(ctx context.Context, errs chan error, err error) bool {
 	case <-ctx.Done():
 		return false
 	}
+}
+
+// TEMP DEBUG: remove after chat error diagnosis is complete.
+func (s *EinoChatService) logChatDebugError(ctx context.Context, event string, err error) {
+	if err == nil || s == nil || s.logger == nil {
+		return
+	}
+	s.logger.ErrorContext(ctx, event, slog.Any("error", err))
 }

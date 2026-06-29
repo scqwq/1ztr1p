@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -19,12 +20,19 @@ type LocalMessage struct {
 	ConversationID string    `json:"conversation_id"`
 	Role           string    `json:"role"`
 	Content        string    `json:"content"`
+	Seq            int64     `json:"seq"`
 	CreatedAt      time.Time `json:"created_at"`
 	TokenUsage     *int      `json:"token_usage,omitempty"`
+	ToolCallID     string    `json:"tool_call_id,omitempty"`
+	ToolName       string    `json:"tool_name,omitempty"`
+	ToolArguments  string    `json:"tool_arguments,omitempty"`
+	CallResult     string    `json:"call_result,omitempty"`
 }
 
 type Store struct {
-	db *gorm.DB
+	db              *gorm.DB
+	historyCache    database.ConversationHistoryCache
+	cacheMaxEntries int
 }
 
 type chatRequestContextKey struct{}
