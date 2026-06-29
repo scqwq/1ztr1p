@@ -91,9 +91,20 @@ func Main() {
 		}
 	}()
 
+	genuiService, err := agent.NewGenuiChatService(ctx, cfg.OpenAI, db, logger)
+	if err != nil {
+		logger.Error("create genui chat service failed", slog.Any("error", err))
+		os.Exit(1)
+	}
+	defer func() {
+		if err := genuiService.Close(); err != nil {
+			logger.Error("close genui chat service failed", slog.Any("error", err))
+		}
+	}()
+
 	authService := auth.NewService(db, cfg.Auth)
 	rateLimiter := database.NewRedisFixedWindowRateLimiter(redisClient)
-	router := api.NewRouter(chatAgent, authService, logger, db, rateLimiter)
+	router := api.NewRouter(chatAgent, authService, logger, db, rateLimiter, genuiService)
 	server := &http.Server{
 		Addr:    cfg.ServerAddr,
 		Handler: router,

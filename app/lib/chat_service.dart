@@ -23,7 +23,10 @@ class ChatService {
         yield delta;
       }
     } catch (e) {
-      print(e);
+      if (kDebugMode) {
+        print(e);
+      }
+      rethrow;
     } finally {
       isLoading.value = false;
     }

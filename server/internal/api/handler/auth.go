@@ -43,15 +43,36 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		writeCodeError(c, constants.CodeInvalidJSONBody)
 		return
 	}
-	//返回Authresponse，有token信息
 	resp, err := h.authService.Login(req.Username, req.Password)
 	if err != nil {
 		h.writeAuthError(c, err)
 		return
 	}
 
-	// conversation IDs will be fetched by the dedicated conversation endpoint
 	writeSuccess(c, http.StatusOK, resp)
+}
+
+// Refresh handles POST /auth/refresh requests.
+func (h *AuthHandler) Refresh(c *gin.Context) {
+	header := c.GetHeader("Authorization")
+	if header == "" || len(header) < 8 || header[:7] != "Bearer " {
+		writeCodeError(c, constants.CodeUnauthorized)
+		return
+	}
+	token := header[7:]
+
+	resp, err := h.authService.RefreshToken(token)
+	if err != nil {
+		writeCodeError(c, constants.CodeInvalidToken)
+		return
+	}
+
+	writeSuccess(c, http.StatusOK, resp)
+}
+
+// Logout handles POST /auth/logout requests.
+func (h *AuthHandler) Logout(c *gin.Context) {
+	writeSuccess(c, http.StatusOK, gin.H{"message": "logged out"})
 }
 
 func (h *AuthHandler) writeAuthError(c *gin.Context, err error) {

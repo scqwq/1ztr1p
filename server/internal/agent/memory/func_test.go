@@ -9,7 +9,29 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/testutil"
 	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
+
+func createTestUser(t *testing.T, db *gorm.DB) model.User {
+	t.Helper()
+	user := model.User{
+		Username:     "memory-test-user-" + uuid.NewString()[:8],
+		PasswordHash: "hashed-password",
+	}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	return user
+}
+
+func createTestConversation(t *testing.T, db *gorm.DB, userID uint, title string) uuid.UUID {
+	t.Helper()
+	conv := model.Conversation{UserID: userID, Title: title}
+	if err := db.Create(&conv).Error; err != nil {
+		t.Fatalf("create conversation: %v", err)
+	}
+	return conv.ConversationID
+}
 
 func TestGetOrCreateCreatesConversationForProvidedUUID(t *testing.T) {
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.ToolCall{})
@@ -19,13 +41,7 @@ func TestGetOrCreateCreatesConversationForProvidedUUID(t *testing.T) {
 		t.Fatalf("NewStore() error = %v", err)
 	}
 
-	user := model.User{
-		Username:     "memory-test-user-" + uuid.NewString(),
-		PasswordHash: "hashed-password",
-	}
-	if err := db.Create(&user).Error; err != nil {
-		t.Fatalf("create user: %v", err)
-	}
+	user := createTestUser(t, db)
 
 	conversationID := uuid.NewString()
 	session, err := store.GetOrCreate(user.ID, &conversationID)
@@ -48,6 +64,37 @@ func TestGetOrCreateCreatesConversationForProvidedUUID(t *testing.T) {
 	}
 }
 
+func TestSessionSetTitle(t *testing.T) {
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.ToolCall{})
+	store, err := NewStore(db, nil, 20)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	user := createTestUser(t, db)
+	convID := createTestConversation(t, db, user.ID, "original title")
+
+	session, err := store.GetOrCreate(user.ID, func() *string { s := convID.String(); return &s }())
+	if err != nil {
+		t.Fatalf("GetOrCreate() error = %v", err)
+	}
+
+	if err := session.SetTitle("new title"); err != nil {
+		t.Fatalf("SetTitle() error = %v", err)
+	}
+	if session.Title() != "new title" {
+		t.Fatalf("session title = %q, want %q", session.Title(), "new title")
+	}
+
+	var conv model.Conversation
+	if err := db.Where("conversation_id = ?", convID).First(&conv).Error; err != nil {
+		t.Fatalf("query conversation: %v", err)
+	}
+	if conv.Title != "new title" {
+		t.Fatalf("db title = %q, want %q", conv.Title, "new title")
+	}
+}
+
 func TestGetMessagesMergesMessagesAndToolCallsBySeq(t *testing.T) {
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.ToolCall{})
 
@@ -56,14 +103,7 @@ func TestGetMessagesMergesMessagesAndToolCallsBySeq(t *testing.T) {
 		t.Fatalf("NewStore() error = %v", err)
 	}
 
-	user := model.User{
-		Username:     "memory-merge-user-" + uuid.NewString(),
-		PasswordHash: "hashed-password",
-	}
-	if err := db.Create(&user).Error; err != nil {
-		t.Fatalf("create user: %v", err)
-	}
-
+	user := createTestUser(t, db)
 	session, err := store.GetOrCreate(user.ID, nil)
 	if err != nil {
 		t.Fatalf("GetOrCreate() error = %v", err)
@@ -132,6 +172,137 @@ func TestGetMessagesMergesMessagesAndToolCallsBySeq(t *testing.T) {
 	}
 }
 
+func TestDeleteConversation(t *testing.T) {
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.ToolCall{})
+	store, err := NewStore(db, nil, 20)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	user := createTestUser(t, db)
+	convID := createTestConversation(t, db, user.ID, "to delete")
+
+	msg := model.Message{ConversationID: convID, Seq: 1, Role: "user", Content: "hello"}
+	if err := db.Create(&msg).Error; err != nil {
+		t.Fatalf("create message: %v", err)
+	}
+	call := model.ToolCall{ConversationID: convID, Seq: 2, CallID: "call_delete", Name: "tool", Arguments: `{}`, CallResult: `{}`}
+	if err := db.Create(&call).Error; err != nil {
+		t.Fatalf("create tool call: %v", err)
+	}
+
+	if err := store.DeleteConversation(convID, user.ID); err != nil {
+		t.Fatalf("DeleteConversation() error = %v", err)
+	}
+
+	var count int64
+	db.Model(&model.Conversation{}).Where("conversation_id = ?", convID).Count(&count)
+	if count != 0 {
+		t.Fatalf("conversation still exists after delete")
+	}
+	db.Model(&model.Message{}).Where("conversation_id = ?", convID).Count(&count)
+	if count != 0 {
+		t.Fatalf("messages still exist after delete")
+	}
+	db.Model(&model.ToolCall{}).Where("conversation_id = ?", convID).Count(&count)
+	if count != 0 {
+		t.Fatalf("tool calls still exist after delete")
+	}
+}
+
+func TestDeleteConversationAccessDenied(t *testing.T) {
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.ToolCall{})
+	store, err := NewStore(db, nil, 20)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	owner := createTestUser(t, db)
+	other := createTestUser(t, db)
+	convID := createTestConversation(t, db, owner.ID, "owner's conv")
+
+	err = store.DeleteConversation(convID, other.ID)
+	if err != ErrConversationAccessDenied {
+		t.Fatalf("DeleteConversation() error = %v, want ErrConversationAccessDenied", err)
+	}
+}
+
+func TestDeleteConversationNotFound(t *testing.T) {
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.ToolCall{})
+	store, err := NewStore(db, nil, 20)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	user := createTestUser(t, db)
+	err = store.DeleteConversation(uuid.New(), user.ID)
+	if err != ErrConversationNotFound {
+		t.Fatalf("DeleteConversation() error = %v, want ErrConversationNotFound", err)
+	}
+}
+
+func TestGetMessagesPaginatedIncludesToolCalls(t *testing.T) {
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.ToolCall{})
+	store, err := NewStore(db, nil, 20)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	user := createTestUser(t, db)
+	session, err := store.GetOrCreate(user.ID, nil)
+	if err != nil {
+		t.Fatalf("GetOrCreate() error = %v", err)
+	}
+
+	if err := session.Append(&LocalMessage{Role: string(schema.User), Content: "hello"}); err != nil {
+		t.Fatalf("append user message: %v", err)
+	}
+	if err := session.AppendToolCall(schema.ToolCall{
+		ID:   "call_weather",
+		Type: "function",
+		Function: schema.FunctionCall{
+			Name:      "get-weather",
+			Arguments: `{"city":"beijing"}`,
+		},
+	}); err != nil {
+		t.Fatalf("append tool call: %v", err)
+	}
+	if err := session.AppendTool(&LocalMessage{
+		Role:          string(schema.Tool),
+		Content:       `{"temp":"31"}`,
+		ToolCallID:    "call_weather",
+		ToolName:      "get-weather",
+		ToolArguments: `{"city":"beijing"}`,
+	}); err != nil {
+		t.Fatalf("append tool result: %v", err)
+	}
+	if err := session.Append(&LocalMessage{Role: string(schema.Assistant), Content: "done"}); err != nil {
+		t.Fatalf("append assistant message: %v", err)
+	}
+
+	msgs, total, err := session.GetMessagesPaginated(1, 1)
+	if err != nil {
+		t.Fatalf("GetMessagesPaginated() error = %v", err)
+	}
+	if total != 3 {
+		t.Fatalf("total = %d, want 3", total)
+	}
+	if len(msgs) != 1 {
+		t.Fatalf("page count = %d, want 1", len(msgs))
+	}
+	if msgs[0].Role != string(schema.Tool) || msgs[0].ToolCallID != "call_weather" {
+		t.Fatalf("page message = %+v, want tool call history", msgs[0])
+	}
+
+	last, _, err := session.GetMessagesPaginated(2, 3)
+	if err != nil {
+		t.Fatalf("GetMessagesPaginated() last page error = %v", err)
+	}
+	if len(last) != 1 || last[0].Role != string(schema.Assistant) {
+		t.Fatalf("last page = %+v, want assistant message only", last)
+	}
+}
+
 func TestPrepareIncludesToolCallHistoryForAgentMemory(t *testing.T) {
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.ToolCall{})
 
@@ -140,14 +311,7 @@ func TestPrepareIncludesToolCallHistoryForAgentMemory(t *testing.T) {
 		t.Fatalf("NewStore() error = %v", err)
 	}
 
-	user := model.User{
-		Username:     "memory-tool-user-" + uuid.NewString(),
-		PasswordHash: "hashed-password",
-	}
-	if err := db.Create(&user).Error; err != nil {
-		t.Fatalf("create user: %v", err)
-	}
-
+	user := createTestUser(t, db)
 	session, err := store.GetOrCreate(user.ID, nil)
 	if err != nil {
 		t.Fatalf("GetOrCreate() error = %v", err)

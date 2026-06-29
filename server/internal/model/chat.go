@@ -70,6 +70,28 @@ type ChatCompletionChunkChoice struct {
 }
 
 type ChatCompletionChunkDelta struct {
-	Role    string `json:"role,omitempty"`
-	Content string `json:"content,omitempty"`
+	Role      string          `json:"role,omitempty"`
+	Content   string          `json:"content,omitempty"`
+	ToolCalls []ToolCallChunk `json:"tool_calls,omitempty"`
+}
+
+type ToolCallChunk struct {
+	Index    int               `json:"index"`
+	ID       string            `json:"id,omitempty"`
+	Type     string            `json:"type,omitempty"`
+	Function FunctionCallChunk `json:"function,omitempty"`
+}
+
+type FunctionCallChunk struct {
+	Name      string `json:"name,omitempty"`
+	Arguments string `json:"arguments,omitempty"`
+}
+
+type GenuiChatRequest struct {
+	Model          string        `json:"model"`
+	Messages       []ChatMessage `json:"messages"`
+	Stream         bool          `json:"stream"`
+	ConversationID *string       `json:"conversation_id"`
+	SystemPrompt   string        `json:"system_prompt"`
+	UseTools       bool          `json:"use_tools"`
 }

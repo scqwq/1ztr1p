@@ -55,6 +55,11 @@ func NewConversationMemory(db *gorm.DB, historyCache database.ConversationHistor
 	return &ConversationMemory{store: store}, nil
 }
 
+// Store exposes the underlying Store for direct operations.
+func (m *ConversationMemory) Store() *Store {
+	return m.store
+}
+
 // 让login返回uuid数组的 TODO
 func (s *Store) ListConversationIDs(userID uint) ([]string, error) {
 	var conversations []model.Conversation
@@ -209,10 +214,40 @@ func (m *ConversationMemory) SaveCompletion(session *Session, current []*schema.
 		return nil
 	}
 
-	return session.Append(&LocalMessage{
+	if err := session.Append(&LocalMessage{
 		Role:    string(schema.Assistant),
 		Content: reply,
-	})
+	}); err != nil {
+		return err
+	}
+
+	if session.title == "" {
+		title := generateTitle(current, reply)
+		if title != "" {
+			_ = session.SetTitle(title)
+		}
+	}
+
+	return nil
+}
+
+func generateTitle(messages []*schema.Message, reply string) string {
+	for _, msg := range messages {
+		if msg == nil || msg.Role != schema.User {
+			continue
+		}
+		content := schemaMessageContent(msg)
+		content = strings.TrimSpace(content)
+		if content == "" {
+			continue
+		}
+		runes := []rune(content)
+		if len(runes) > 50 {
+			return string(runes[:50]) + "..."
+		}
+		return content
+	}
+	return ""
 }
 
 func (sess *Session) nextSeq() (int64, error) {
@@ -434,7 +469,7 @@ func (sess *Session) AppendTool(msg *LocalMessage) error {
 		Update("updated_at", msg.CreatedAt).Error
 }
 
-// 获取消息
+// GetMessages returns all messages in the session ordered by time.
 func (sess *Session) GetMessages() ([]*LocalMessage, error) {
 	if sess.store.historyCache != nil {
 		cached, status, err := sess.store.historyCache.GetMessages(context.Background(), sess.ID.String(), sess.store.cacheMaxEntries)
@@ -443,6 +478,46 @@ func (sess *Session) GetMessages() ([]*LocalMessage, error) {
 		}
 	}
 
+	msgs, err := sess.loadMessagesIncludingToolCalls()
+	if err != nil {
+		return nil, err
+	}
+
+	if sess.store.historyCache != nil && len(msgs) > 0 && len(msgs) <= sess.store.cacheMaxEntries {
+		if err := sess.store.historyCache.HydrateMessages(context.Background(), sess.ID.String(), localMessagesToCachedConversation(msgs)); err != nil {
+			return nil, err
+		}
+	}
+
+	return msgs, nil
+}
+
+// GetMessagesPaginated returns a page of messages and the total count.
+func (sess *Session) GetMessagesPaginated(offset, limit int) ([]*LocalMessage, int64, error) {
+	msgs, err := sess.loadMessagesIncludingToolCalls()
+	if err != nil {
+		return nil, 0, err
+	}
+
+	total := int64(len(msgs))
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 {
+		return []*LocalMessage{}, total, nil
+	}
+	if offset >= len(msgs) {
+		return []*LocalMessage{}, total, nil
+	}
+
+	end := offset + limit
+	if end > len(msgs) {
+		end = len(msgs)
+	}
+	return msgs[offset:end], total, nil
+}
+
+func (sess *Session) loadMessagesIncludingToolCalls() ([]*LocalMessage, error) {
 	var messages []model.Message
 	if err := sess.store.db.
 		Where("conversation_id = ?", sess.ID).
@@ -475,17 +550,44 @@ func (sess *Session) GetMessages() ([]*LocalMessage, error) {
 		return msgs[i].Seq < msgs[j].Seq
 	})
 
-	if sess.store.historyCache != nil && len(msgs) > 0 && len(msgs) <= sess.store.cacheMaxEntries {
-		if err := sess.store.historyCache.HydrateMessages(context.Background(), sess.ID.String(), localMessagesToCachedConversation(msgs)); err != nil {
-			return nil, err
-		}
-	}
-
 	return msgs, nil
 }
 
 func (sess *Session) Title() string {
 	return sess.title
+}
+
+// SetTitle updates the conversation title.
+func (sess *Session) SetTitle(title string) error {
+	if err := sess.store.db.Model(&model.Conversation{}).
+		Where("conversation_id = ?", sess.ID).
+		Update("title", title).Error; err != nil {
+		return err
+	}
+	sess.title = title
+	return nil
+}
+
+// DeleteConversation deletes a conversation and its messages (cascade).
+func (s *Store) DeleteConversation(conversationID uuid.UUID, userID uint) error {
+	var conversation model.Conversation
+	if err := s.db.Where("conversation_id = ?", conversationID).First(&conversation).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrConversationNotFound
+		}
+		return err
+	}
+	if conversation.UserID != userID {
+		return ErrConversationAccessDenied
+	}
+
+	if err := s.db.Where("conversation_id = ?", conversationID).Delete(&model.ToolCall{}).Error; err != nil {
+		return err
+	}
+	if err := s.db.Where("conversation_id = ?", conversationID).Delete(&model.Message{}).Error; err != nil {
+		return err
+	}
+	return s.db.Where("conversation_id = ?", conversationID).Delete(&model.Conversation{}).Error
 }
 
 // 把消息分为系统消息和非系统消息，便于实现memory

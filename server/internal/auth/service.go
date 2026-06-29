@@ -144,6 +144,26 @@ func (s *Service) ConversationIDs(userID uint) ([]string, error) {
 	return uuids, nil
 }
 
+// RefreshToken validates the current token and issues a new one with a fresh expiry.
+func (s *Service) RefreshToken(tokenString string) (model.AuthResponse, error) {
+	claims, err := s.ValidateToken(tokenString)
+	if err != nil {
+		return model.AuthResponse{}, ErrInvalidCredentials
+	}
+
+	userID, err := parseUserID(claims.Subject)
+	if err != nil {
+		return model.AuthResponse{}, err
+	}
+
+	var user model.User
+	if err := s.db.First(&user, userID).Error; err != nil {
+		return model.AuthResponse{}, err
+	}
+
+	return s.authResponse(user)
+}
+
 func (s *Service) authResponse(user model.User) (model.AuthResponse, error) {
 	token, err := s.generateToken(user)
 	if err != nil {
