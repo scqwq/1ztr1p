@@ -1,0 +1,131 @@
+name: Deploy 1zTrip Server
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+env:
+  ACR_REGISTRY: crpi-jaurwvbawqqf7cfi.cn-beijing.personal.cr.aliyuncs.com
+  ACR_NAMESPACE: aimmetal
+  ACR_REPO: 1ztrip
+  DEPLOY_DIR: /opt/1ztrip
+  IMAGE_NAME: crpi-jaurwvbawqqf7cfi.cn-beijing.personal.cr.aliyuncs.com/aimmetal/1ztrip
+
+jobs:
+  build-and-deploy:
+    name: Build & Deploy
+    runs-on: ubuntu-latest
+    steps:
+      # 1. Checkout code
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 2. Extract version from tag (e.g. v0.0.1 -> 0.0.1)
+      - name: Extract version
+        id: version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+
+      # 3. Log in to Alibaba Cloud ACR
+      - name: Log in to ACR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ACR_REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      # 4. Build and push Docker image
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ steps.version.outputs.VERSION }}
+            ${{ env.IMAGE_NAME }}:latest
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      # 5. Deploy to server via SSH
+      - name: Prepare deploy directory
+        uses: appleboy/ssh-action@v1.2.1
+        env:
+          DEPLOY_DIR: ${{ env.DEPLOY_DIR }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          port: ${{ secrets.SERVER_PORT }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          envs: DEPLOY_DIR
+          script: |
+            set -e
+            mkdir -p "${DEPLOY_DIR}"
+
+      - name: Upload compose file
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          port: ${{ secrets.SERVER_PORT }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          source: compose.yaml
+          target: ${{ env.DEPLOY_DIR }}
+
+      - name: Deploy to server
+        uses: appleboy/ssh-action@v1.2.1
+        env:
+          ACR_REGISTRY: ${{ env.ACR_REGISTRY }}
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          DEPLOY_DIR: ${{ env.DEPLOY_DIR }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+          IMAGE_TAG: ${{ steps.version.outputs.VERSION }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          port: ${{ secrets.SERVER_PORT }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          envs: >
+            ACR_REGISTRY,ACR_USERNAME,ACR_PASSWORD,
+            DEPLOY_DIR,IMAGE_NAME,IMAGE_TAG
+          script: |
+            set -e
+
+            # Ensure deploy directory exists
+            mkdir -p "${DEPLOY_DIR}/logs"
+
+            # Write compose interpolation variables separately from application secrets.
+            cat > "${DEPLOY_DIR}/compose.env" << ENVEOF
+            IMAGE_NAME=${IMAGE_NAME}
+            IMAGE_TAG=${IMAGE_TAG}
+            HOST_PORT=18080
+            SERVER_PORT=8080
+            ENVEOF
+
+            if [ ! -f "${DEPLOY_DIR}/.env" ]; then
+              echo "Missing ${DEPLOY_DIR}/.env. Create it on the server before deploying."
+              exit 1
+            fi
+
+            # Log in to ACR on server
+            echo "${ACR_PASSWORD}" | docker login ${ACR_REGISTRY} \
+              --username "${ACR_USERNAME}" \
+              --password-stdin
+
+            # Pull and start the tagged image with Docker Compose
+            docker compose \
+              --env-file "${DEPLOY_DIR}/compose.env" \
+              -f "${DEPLOY_DIR}/compose.yaml" \
+              pull
+
+            docker compose \
+              --env-file "${DEPLOY_DIR}/compose.env" \
+              -f "${DEPLOY_DIR}/compose.yaml" \
+              up -d
+
+            # Clean up old images
+            docker image prune -f
+
+            echo "Deployment complete."

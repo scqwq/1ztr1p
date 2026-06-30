@@ -49,13 +49,7 @@ func Main() {
 		os.Exit(1)
 	}
 
-	redisClient, err := database.OpenRedis(ctx, database.RedisOptions{
-		Host:     cfg.Database.RedisHost,
-		Port:     cfg.Database.RedisPort,
-		Username: cfg.Database.RedisUsername,
-		Password: cfg.Database.RedisPassword,
-		DB:       cfg.Database.RedisDB,
-	})
+	redisClient, err := database.OpenRedis(ctx, cfg.Database.RedisURL)
 	if err != nil {
 		logger.Warn("open redis failed, continue without cache", slog.Any("error", err))
 	}

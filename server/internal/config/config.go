@@ -34,11 +34,7 @@ type LoggingConfig struct {
 
 type DatabaseConfig struct {
 	PostgresDSN                      string
-	RedisHost                        string
-	RedisPort                        int
-	RedisUsername                    string
-	RedisPassword                    string
-	RedisDB                          int
+	RedisURL                         string
 	RedisToolResultTTLMinutes        int
 	RedisConversationCacheTTLMinutes int
 	RedisConversationCacheMaxEntries int
@@ -77,11 +73,7 @@ func Load() (Config, error) {
 		},
 		Database: DatabaseConfig{
 			PostgresDSN:                      os.Getenv("POSTGRES_DSN"),
-			RedisHost:                        envOrDefault("REDIS_HOST", "127.0.0.1"),
-			RedisPort:                        envIntOrDefault("REDIS_PORT", 6379),
-			RedisUsername:                    os.Getenv("REDIS_USERNAME"),
-			RedisPassword:                    os.Getenv("REDIS_PASSWORD"),
-			RedisDB:                          envIntAllowZeroOrDefault("REDIS_DB", 0),
+			RedisURL:                         envOrDefault("REDIS_URL", "redis://127.0.0.1:6379/0"),
 			RedisToolResultTTLMinutes:        envIntOrDefault("REDIS_TOOL_RESULT_TTL_MINUTES", 20),
 			RedisConversationCacheTTLMinutes: envIntOrDefault("REDIS_CONVERSATION_CACHE_TTL_MINUTES", 20),
 			RedisConversationCacheMaxEntries: envIntOrDefault("REDIS_CONVERSATION_CACHE_MAX_ENTRIES", 20),
