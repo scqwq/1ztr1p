@@ -61,7 +61,12 @@ jobs:
           envs: DEPLOY_DIR
           script: |
             set -e
-            mkdir -p "${DEPLOY_DIR}"
+            mkdir -p "${DEPLOY_DIR}/logs"
+            if [ ! -w "${DEPLOY_DIR}" ]; then
+              echo "${DEPLOY_DIR} is not writable by the SSH user. Fix ownership or permissions before deploying."
+              exit 1
+            fi
+            rm -f "${DEPLOY_DIR}/compose.yaml"
 
       - name: Upload compose file
         uses: appleboy/scp-action@v0.1.7
@@ -93,21 +98,27 @@ jobs:
           script: |
             set -e
 
-            # Ensure deploy directory exists
-            mkdir -p "${DEPLOY_DIR}/logs"
-
             # Write compose interpolation variables separately from application secrets.
             cat > "${DEPLOY_DIR}/compose.env" << ENVEOF
             IMAGE_NAME=${IMAGE_NAME}
             IMAGE_TAG=${IMAGE_TAG}
             HOST_PORT=18080
             SERVER_PORT=8080
+            APP_NETWORK=1ztrip-net
             ENVEOF
 
             if [ ! -f "${DEPLOY_DIR}/.env" ]; then
               echo "Missing ${DEPLOY_DIR}/.env. Create it on the server before deploying."
               exit 1
             fi
+
+            APP_NETWORK=1ztrip-net
+            docker network inspect "${APP_NETWORK}" >/dev/null 2>&1 || docker network create "${APP_NETWORK}"
+            for container in my-postgres redis; do
+              if docker ps -a --format '{{.Names}}' | grep -qx "${container}"; then
+                docker network connect "${APP_NETWORK}" "${container}" 2>/dev/null || true
+              fi
+            done
 
             # Log in to ACR on server
             echo "${ACR_PASSWORD}" | docker login ${ACR_REGISTRY} \

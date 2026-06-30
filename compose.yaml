@@ -8,3 +8,10 @@ services:
     volumes:
       - ./.env:/app/.env:ro
       - ./logs:/app/logs
+    networks:
+      - 1ztrip-net
+
+networks:
+  1ztrip-net:
+    name: ${APP_NETWORK:-1ztrip-net}
+    external: true
