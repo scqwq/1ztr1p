@@ -103,7 +103,7 @@ jobs:
             IMAGE_NAME=${IMAGE_NAME}
             IMAGE_TAG=${IMAGE_TAG}
             HOST_PORT=18080
-            SERVER_PORT=8080
+            CONTAINER_PORT=18080
             APP_NETWORK=1ztrip-net
             ENVEOF
 

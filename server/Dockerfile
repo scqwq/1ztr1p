@@ -16,7 +16,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /build/server .
 # ============ Runtime Stage ============
 FROM alpine:latest
 
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata nodejs npm
 
 WORKDIR /app
 
@@ -26,6 +26,6 @@ COPY --from=builder /build/server .
 # Copy .env.example as a reference (real .env should be mounted at runtime)
 COPY .env.example .
 
-EXPOSE 8080
+EXPOSE 18080
 
 ENTRYPOINT ["./server"]
