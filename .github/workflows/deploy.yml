@@ -104,12 +104,21 @@ jobs:
             IMAGE_TAG=${IMAGE_TAG}
             HOST_PORT=18080
             SERVER_PORT=8080
+            APP_NETWORK=1ztrip-net
             ENVEOF
 
             if [ ! -f "${DEPLOY_DIR}/.env" ]; then
               echo "Missing ${DEPLOY_DIR}/.env. Create it on the server before deploying."
               exit 1
             fi
+
+            APP_NETWORK=1ztrip-net
+            docker network inspect "${APP_NETWORK}" >/dev/null 2>&1 || docker network create "${APP_NETWORK}"
+            for container in my-postgres redis; do
+              if docker ps -a --format '{{.Names}}' | grep -qx "${container}"; then
+                docker network connect "${APP_NETWORK}" "${container}" 2>/dev/null || true
+              fi
+            done
 
             # Log in to ACR on server
             echo "${ACR_PASSWORD}" | docker login ${ACR_REGISTRY} \
