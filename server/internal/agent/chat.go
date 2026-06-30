@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
+	agentskill "github.com/aimmetal-tech/1ztrip/server/internal/agent/skill"
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
@@ -57,6 +58,8 @@ type EinoChatService struct {
 	cleanup      func()
 	logger       *slog.Logger
 	conversation *memory.ConversationMemory
+	router       *agentskill.Router
+	executor     *agentskill.Executor
 	streamRunner func(context.Context, []*schema.Message, chan ChatChunk, chan error)
 }
 
@@ -82,7 +85,7 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 	chatAgent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
 		Name:        "travel_chat_demo",
 		Description: "A minimal 1zTrip assistant demo that can chat and understand image inputs.",
-		Instruction: strings.TrimSpace(globalPrompt),
+		Instruction: strings.TrimSpace(baseAgentInstruction),
 		Model:       chatModel,
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: compose.ToolsNodeConfig{
@@ -106,6 +109,8 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 		cleanup:      cleanup,
 		logger:       logger,
 		conversation: conversationMemory,
+		router:       agentskill.NewRouter(chatModel, logger),
+		executor:     agentskill.NewExecutor(),
 	}, nil
 }
 
@@ -378,7 +383,10 @@ func streamReport(ctx context.Context, messageStream adk.MessageStream, chunks c
 
 // === memory ===
 func (s *EinoChatService) prepareMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, *memory.Session, error) {
-	promptedMessages := buildPromptMessages(messages)
+	promptedMessages, err := s.prepareSkillPromptMessages(ctx, messages)
+	if err != nil {
+		return nil, nil, err
+	}
 	if s.conversation == nil {
 		return promptedMessages, nil, nil
 	}
@@ -387,6 +395,27 @@ func (s *EinoChatService) prepareMessages(ctx context.Context, messages []*schem
 		return nil, nil, err
 	}
 	return runtimeMessages, session, nil
+}
+
+func (s *EinoChatService) prepareSkillPromptMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, error) {
+	if s.executor == nil {
+		return messages, nil
+	}
+
+	route := agentskill.RouteResult{
+		PrimarySkill: agentskill.NormalChatSkill,
+		Source:       "default",
+		Confidence:   1,
+		Reason:       "executor_without_router",
+	}
+	if s.router != nil {
+		resolved, err := s.router.Route(ctx, messages)
+		if err != nil {
+			return nil, err
+		}
+		route = resolved
+	}
+	return s.executor.BuildPromptMessages(messages, route), nil
 }
 
 func (s *EinoChatService) persistReply(session *memory.Session, messages []*schema.Message, generated []*schema.Message, reply string) error {
