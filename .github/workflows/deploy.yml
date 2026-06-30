@@ -61,7 +61,12 @@ jobs:
           envs: DEPLOY_DIR
           script: |
             set -e
-            mkdir -p "${DEPLOY_DIR}"
+            mkdir -p "${DEPLOY_DIR}/logs"
+            if [ ! -w "${DEPLOY_DIR}" ]; then
+              echo "${DEPLOY_DIR} is not writable by the SSH user. Fix ownership or permissions before deploying."
+              exit 1
+            fi
+            rm -f "${DEPLOY_DIR}/compose.yaml"
 
       - name: Upload compose file
         uses: appleboy/scp-action@v0.1.7
@@ -92,9 +97,6 @@ jobs:
             DEPLOY_DIR,IMAGE_NAME,IMAGE_TAG
           script: |
             set -e
-
-            # Ensure deploy directory exists
-            mkdir -p "${DEPLOY_DIR}/logs"
 
             # Write compose interpolation variables separately from application secrets.
             cat > "${DEPLOY_DIR}/compose.env" << ENVEOF
