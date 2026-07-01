@@ -10,6 +10,11 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+/*
+相比 conversation 没有从 SQL 读取再回填的逻辑
+失效后，不会去sql找结果，而是重新执行，之后直到 TTL 过期前，都可以复用这条缓存
+*/
+
 type ConversationIDLookup func(ctx context.Context) (string, bool)
 
 func WrapToolResultCachedTools(in []tool.BaseTool, cache ToolResultCache, logger *slog.Logger, lookup ConversationIDLookup) []tool.BaseTool {

@@ -217,27 +217,6 @@ func (e *Executor) buildExecutionPlan(primaries []string, addons []string) Execu
 	}
 }
 
-// dedupeStrings 在保持原顺序的前提下去重，避免提示词里出现重复句子。
-func dedupeStrings(items []string) []string {
-	if len(items) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(items))
-	seen := make(map[string]struct{}, len(items))
-	for _, item := range items {
-		item = strings.TrimSpace(item)
-		if item == "" {
-			continue
-		}
-		if _, ok := seen[item]; ok {
-			continue
-		}
-		seen[item] = struct{}{}
-		out = append(out, item)
-	}
-	return out
-}
-
 // buildPrimaryCompositionGuidance 用来告诉模型：
 // 多个主技能出现时，应该如何把它们融合成一个连贯回答，而不是拆成彼此割裂的小节。
 func (e *Executor) buildPrimaryCompositionGuidance(primaries []string) string {
