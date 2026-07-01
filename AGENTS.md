@@ -2,41 +2,119 @@
 
 ## Overview
 
-1zTrip, Chinese name 简旅, is a travel project.
+1zTrip, Chinese name 简旅, is an AI-assisted travel planning project. The repository is a monorepo with a Flutter Android client, a Go Gin backend, and Eino-based agent capabilities.
 
-## Technology Stack
+## Current Technology Stack
 
-- Frontend & Client: Flutter-Android
-- Backend & Server: Go-Gin
-- Agent Framework: Eino
+- Frontend & Client: Flutter Android in `app/`
+- Backend & Server: Go 1.25.5, Gin, GORM, PostgreSQL, Redis in `server/`
+- Agent Framework: CloudWeGo Eino and Eino MCP tooling
+- API Documentation: Swagger generated under `server/docs/swagger/`
+- External tools: QWeather, optional 12306 MCP, optional ModelScope MCP services
 
 ## Project Structure
 
-This repository uses a monorepo schema:
-
 ```text
-app/        # Frontend & Client: Flutter-Android
-server/     # Backend & Server: Go-Gin
-scripts/    # Setup environment
-docs/       # Project documentation
+app/                    # Flutter Android client
+server/                 # Go Gin backend and Eino agent service
+server/cmd/server/      # Server entrypoint
+server/internal/        # Server application code
+server/docs/swagger/    # Generated Swagger artifacts
+scripts/                # Repository setup scripts
+docs/                   # Project documentation maintained by hand
+images/                 # Shared image assets
+compose.yaml            # Server deployment compose file
 ```
+
+Do not hand-edit generated Swagger artifacts in `server/docs/swagger/`. Update Swagger annotations in server code and regenerate them with the server Swagger script.
+
+## Current Product and Engineering State
+
+The backend currently supports:
+
+- JWT registration, login, refresh, and logout.
+- OpenAI-compatible chat at `/v1/chat/completions` and `/agent/v1/chat/completions`.
+- Multipart image upload for chat requests.
+- Conversation memory backed by PostgreSQL and Redis cache helpers.
+- Conversation listing, history lookup, deletion, and rename APIs under `/agent/conversations`.
+- Async chat/planning tasks at `/async` and `/agent/v1/chat/completions/async`, including task snapshots and planning graph data.
+- GenUI/A2UI streaming chat at `/agent/v1/chat/completions/genui`.
+- Redis-backed fixed-window user rate limiting, with graceful degradation when Redis is unavailable.
+- Swagger UI when enabled or when Gin is not in release mode.
+- Agent tools for city search, weather, weather forecast, ticket planning, MCP tools, tool-result caching, panic safety, and tool error observations.
+
+The Flutter client currently supports:
+
+- Login and guarded routing with token persistence.
+- Trip home, destination search, chat, async planning, message center, notification settings, profile, and explore map screens.
+- MiSans typography and current 简旅 branding.
+- Streaming chat consumption with `conversation_id` handling.
+- Async planning task submission, polling, graph rendering, local drawer task management, and local notification/message center recording.
+- Real map tiles through `flutter_map`, geolocation fallback handling, and local mock travel content.
+
+Some app surfaces still use mock or local-session data. See `docs/current-progress.md` before presenting a feature as fully backend-persisted.
 
 ## Quick Start
 
 For the server:
 
 ```bash
-cd server/
+cd server
+go mod tidy
 go run .
+```
+
+The server reads `.env` from the repository root or current directory. Required values include `OPENAI_API_KEY`, `POSTGRES_DSN`, and `JWT_SECRET`. `REDIS_URL` is optional for cache and rate limiting. `SERVER_PORT` defaults from configuration and can also be overridden with `go run . -port 18080`.
+
+For the Flutter client:
+
+```bash
+cd app
+flutter pub get
+flutter run
+```
+
+The app defaults `API_BASE_URL` to `http://10.0.2.2:18080` for Android emulator use. Override it with `--dart-define=API_BASE_URL=...` when needed.
+
+## Common Validation Commands
+
+Run focused checks for the area you changed:
+
+```bash
+cd server
+go test ./...
+```
+
+```bash
+cd app
+flutter analyze
+flutter test
+```
+
+Regenerate Swagger after changing API annotations:
+
+```powershell
+cd server
+.\scripts\swagger.ps1
 ```
 
 ## Backend Rules
 
-- Use Go-Gin for HTTP APIs in `server/`.
+- Use Go Gin for HTTP APIs in `server/`.
 - Use GORM for database CRUD in `server/`.
 - Do not use raw SQL in handlers.
-- Do not use `database/sql` directly for CRUD operations.
+- Do not use `database/sql` directly for CRUD operations. It is acceptable only for low-level configuration or connection lifecycle work behind the database package.
 - Keep newly written code comments in English. Existing Chinese comments may remain.
+- Keep handler-facing JSON APIs inside the custom response envelope unless the endpoint is explicitly OpenAI-compatible chat success output.
+- Preserve graceful degradation for optional Redis and optional MCP integrations.
+- Do not make Agent tools invent live travel inventory. When live data is missing, stale, or inconsistent, expose uncertainty in the answer.
+
+## Frontend Rules
+
+- Keep Flutter UI consistent with the current 简旅 brand, MiSans font, and existing route structure.
+- Prefer existing providers, services, route helpers, toast/error helpers, and widgets before adding new patterns.
+- Keep user-facing errors short and understandable; log detailed diagnostics through the existing app error path.
+- Treat current mock travel content and local async-task drawer state as temporary product state unless a backend API exists.
 
 ## API Response Envelope
 
@@ -60,7 +138,7 @@ Error responses must use the same envelope and set `data` to `null`:
 }
 ```
 
-OpenAI-compatible chat success responses are the exception. Successful responses from `/v1/chat/completions` and `/agent/v1/chat/completions`, including successful SSE streams, must keep the OpenAI-compatible shape. Chat errors still use the custom `errcode` envelope; stream errors are sent as SSE JSON payloads containing `errcode`, `errmsg`, and `data`.
+OpenAI-compatible chat success responses are the exception. Successful responses from `/v1/chat/completions`, `/agent/v1/chat/completions`, and successful SSE streams must keep the OpenAI-compatible shape. Chat errors still use the custom `errcode` envelope. Stream errors are sent as SSE JSON payloads containing `errcode`, `errmsg`, and `data`.
 
 ## API Custom ErrCode
 
@@ -109,6 +187,8 @@ Current version: `1.0.0`, updated at `2026-05-21T10:30:00+08:00`.
 | 60000 | third party service error | 第三方服务错误 | 502 |
 | 60001 | llm service error | 大模型服务错误 | 502 |
 | 60002 | llm service timeout | 大模型服务超时 | 504 |
+
+The live catalog is also exposed by `GET /errcode`.
 
 ## Git Rules
 

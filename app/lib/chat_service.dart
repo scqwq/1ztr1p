@@ -24,7 +24,7 @@ class ChatService {
       }
     } catch (e) {
       if (kDebugMode) {
-        print(e);
+        debugPrint('$e');
       }
       rethrow;
     } finally {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:f_1ztrip/errors/app_error.dart';
+import 'package:f_1ztrip/widgets/app_toast.dart';
 import 'package:f_1ztrip/widgets/travel_ui.dart';
 import 'package:gap/gap.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
@@ -17,7 +18,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _passwordController = TextEditingController();
   bool _isLogin = true;
   bool _loading = false;
-  String? _error;
 
   @override
   void dispose() {
@@ -30,14 +30,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
     if (username.isEmpty || password.isEmpty) {
-      setState(() => _error = '请输入用户名和密码');
+      showErrorMessageToast(context, '请输入用户名和密码');
       return;
     }
 
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    setState(() => _loading = true);
 
     try {
       final auth = ref.read(authStateProvider.notifier);
@@ -55,7 +52,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         fallbackMessage: _isLogin ? '登录没有成功，请检查账号信息后重试。' : '注册没有成功，请稍后重试。',
       );
       logAppError(error);
-      setState(() => _error = error.displayMessage);
+      if (mounted) {
+        showErrorToast(context, error);
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -136,17 +135,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 textInputAction: TextInputAction.done,
                                 onSubmitted: (_) => _submit(),
                               ),
-                              if (_error != null) ...[
-                                const Gap(12),
-                                Text(
-                                  _error!,
-                                  style: TextStyle(color: colorScheme.error),
-                                ),
-                              ],
                               const Gap(20),
                               SizedBox(
                                 width: double.infinity,
                                 child: FilledButton(
+                                  key: const Key('auth_submit_button'),
                                   onPressed: _loading ? null : _submit,
                                   child: _loading
                                       ? const SizedBox(
@@ -166,7 +159,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       ? null
                                       : () => setState(() {
                                           _isLogin = !_isLogin;
-                                          _error = null;
                                         }),
                                   child: Text(_isLogin ? '创建新账号' : '已有账号，去登录'),
                                 ),

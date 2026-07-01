@@ -25,13 +25,15 @@ import (
 type ChatResult struct {
 	Content        string
 	ConversationID *string
+	GenUIChunks    []ChatChunk
 }
 
 type ChunkType string
 
 const (
-	ChunkTypeText ChunkType = "text"
-	ChunkTypeTool ChunkType = "tool"
+	ChunkTypeText  ChunkType = "text"
+	ChunkTypeTool  ChunkType = "tool"
+	ChunkTypeGenUI ChunkType = "genui"
 )
 
 type ChatChunk struct {
@@ -60,7 +62,7 @@ type EinoChatService struct {
 	streamRunner func(context.Context, []*schema.Message, chan ChatChunk, chan error)
 }
 
-func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
+func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, modelScopeCfg config.ModelScopeConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
 	// 创建ChatModel，使用OpenAI Chat Completions
 	chatModel, err := einoopenai.NewChatModel(ctx, &einoopenai.ChatModelConfig{
 		APIKey:  openAICfg.APIKey,
@@ -73,7 +75,7 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 	}
 	// 获取工具目录和清理函数
 	toolResultCache := database.NewRedisToolResultCache(redisClient, time.Duration(databaseCfg.RedisToolResultTTLMinutes)*time.Minute)
-	toolsCatalog, cleanup, err := tools.ToolsCatalog(toolResultCache, logger)
+	toolsCatalog, cleanup, err := tools.ToolsCatalog(toolResultCache, modelScopeCfg, logger)
 	if err != nil {
 		return nil, fmt.Errorf("create tools catalog: %w", err)
 	}
@@ -139,6 +141,7 @@ func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) 
 
 	var last string
 	generated := make([]*schema.Message, 0)
+	genUIChunks := make([]ChatChunk, 0)
 	for {
 		event, ok := iter.Next()
 		if !ok {
@@ -151,6 +154,7 @@ func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) 
 		}
 		if msg != nil {
 			generated = append(generated, msg)
+			genUIChunks = append(genUIChunks, genUIChunksFromMessage(msg)...)
 		}
 		if content != "" {
 			last = content
@@ -168,7 +172,7 @@ func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) 
 		convID = &id
 	}
 
-	return ChatResult{Content: last, ConversationID: convID}, nil
+	return ChatResult{Content: last, ConversationID: convID, GenUIChunks: genUIChunks}, nil
 }
 
 // Stream 开始一个流式聊天处理。
@@ -307,6 +311,16 @@ func unstreamReport(ctx context.Context, output *adk.MessageVariant, chunks chan
 
 	if output.Message.Role == schema.Assistant && len(output.Message.ToolCalls) > 0 {
 		for _, tc := range output.Message.ToolCalls {
+			if tc.Function.Name == tools.GenUIToolName {
+				if !sendChunk(ctx, chunks, ChatChunk{
+					Type:     ChunkTypeGenUI,
+					Content:  tc.Function.Arguments,
+					ToolName: tc.Function.Name,
+				}) {
+					return false
+				}
+				continue
+			}
 			if !sendChunk(ctx, chunks, ChatChunk{
 				Type:     ChunkTypeTool,
 				Content:  fmt.Sprintf("\n\n**<正在调用工具: %s>**\n\n", tc.Function.Name),
@@ -353,6 +367,16 @@ func streamReport(ctx context.Context, messageStream adk.MessageStream, chunks c
 			if msg.Role == schema.Assistant && len(msg.ToolCalls) > 0 {
 				for _, tc := range msg.ToolCalls {
 					if tc.Function.Name != "" {
+						if tc.Function.Name == tools.GenUIToolName {
+							if !sendChunk(ctx, chunks, ChatChunk{
+								Type:     ChunkTypeGenUI,
+								Content:  tc.Function.Arguments,
+								ToolName: tc.Function.Name,
+							}) {
+								return false
+							}
+							continue
+						}
 						if !sendChunk(ctx, chunks, ChatChunk{
 							Type:     ChunkTypeTool,
 							Content:  fmt.Sprintf("\n\n**<正在调用工具: %s...>**\n\n", tc.Function.Name),
@@ -374,6 +398,24 @@ func streamReport(ctx context.Context, messageStream adk.MessageStream, chunks c
 			}
 		}
 	}
+}
+
+func genUIChunksFromMessage(msg *schema.Message) []ChatChunk {
+	if msg == nil || msg.Role != schema.Assistant || len(msg.ToolCalls) == 0 {
+		return nil
+	}
+	chunks := make([]ChatChunk, 0, len(msg.ToolCalls))
+	for _, tc := range msg.ToolCalls {
+		if tc.Function.Name != tools.GenUIToolName {
+			continue
+		}
+		chunks = append(chunks, ChatChunk{
+			Type:     ChunkTypeGenUI,
+			Content:  tc.Function.Arguments,
+			ToolName: tc.Function.Name,
+		})
+	}
+	return chunks
 }
 
 // === memory ===

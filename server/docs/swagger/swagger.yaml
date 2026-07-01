@@ -1,0 +1,1387 @@
+basePath: /
+definitions:
+  agent.ChatChunk:
+    properties:
+      content:
+        type: string
+      tool_name:
+        type: string
+      type:
+        $ref: '#/definitions/agent.ChunkType'
+    type: object
+  agent.ChunkType:
+    enum:
+    - text
+    - tool
+    - genui
+    type: string
+    x-enum-varnames:
+    - ChunkTypeText
+    - ChunkTypeTool
+    - ChunkTypeGenUI
+  apidoc.AsyncSnapshot:
+    properties:
+      async_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      chunks:
+        items:
+          $ref: '#/definitions/agent.ChatChunk'
+        type: array
+      completed_at:
+        type: string
+      conversation_id:
+        example: 550e8400-e29b-41d4-a716-446655440001
+        type: string
+      created_at:
+        type: string
+      error:
+        $ref: '#/definitions/asyncjob.TaskError'
+      graph:
+        $ref: '#/definitions/asyncjob.AsyncGraph'
+      presentation:
+        $ref: '#/definitions/asyncjob.AsyncPlanPresentation'
+      result:
+        example: Trip plan content
+        type: string
+      started_at:
+        type: string
+      status:
+        allOf:
+        - $ref: '#/definitions/asyncjob.Status'
+        example: running
+      updated_at:
+        type: string
+    type: object
+  apidoc.AsyncSnapshotResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.AsyncSnapshot'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.AuthResponse:
+    properties:
+      data:
+        $ref: '#/definitions/model.AuthResponse'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.Conversation:
+    properties:
+      conversation_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      created_at:
+        type: string
+      metadata:
+        type: object
+      title:
+        example: Shanghai weekend trip
+        type: string
+      updated_at:
+        type: string
+      user_id:
+        example: 1
+        type: integer
+    type: object
+  apidoc.ConversationHistoryData:
+    properties:
+      conversation_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      messages:
+        items:
+          $ref: '#/definitions/apidoc.Message'
+        type: array
+      pagination:
+        $ref: '#/definitions/apidoc.PaginationMeta'
+    type: object
+  apidoc.ConversationHistoryResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.ConversationHistoryData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.ConversationIDData:
+    properties:
+      conversation_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+    type: object
+  apidoc.ConversationIDResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.ConversationIDData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.ConversationListData:
+    properties:
+      conversations:
+        items:
+          $ref: '#/definitions/apidoc.Conversation'
+        type: array
+      pagination:
+        $ref: '#/definitions/apidoc.PaginationMeta'
+    type: object
+  apidoc.ConversationListResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.ConversationListData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.ErrCodeCatalogResponse:
+    properties:
+      data:
+        $ref: '#/definitions/constants.ErrCodeCatalog'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.ErrorResponse:
+    properties:
+      data:
+        type: object
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 30003
+      errmsg:
+        example: invalid json body
+        type: string
+    type: object
+  apidoc.HealthData:
+    properties:
+      status:
+        example: ok
+        type: string
+    type: object
+  apidoc.HealthResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.HealthData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.LogoutData:
+    properties:
+      message:
+        example: logged out
+        type: string
+    type: object
+  apidoc.LogoutResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.LogoutData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.Message:
+    properties:
+      content:
+        example: Plan a trip to Hangzhou
+        type: string
+      conversation_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      created_at:
+        type: string
+      message_id:
+        example: 550e8400-e29b-41d4-a716-446655440002
+        type: string
+      role:
+        example: user
+        type: string
+      seq:
+        example: 1
+        type: integer
+      token_usage:
+        example: 128
+        type: integer
+    type: object
+  apidoc.PaginationMeta:
+    properties:
+      page:
+        example: 1
+        type: integer
+      page_size:
+        example: 20
+        type: integer
+      total:
+        example: 42
+        type: integer
+      total_pages:
+        example: 3
+        type: integer
+    type: object
+  apidoc.RenameConversationData:
+    properties:
+      conversation_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      title:
+        example: Shanghai weekend trip
+        type: string
+    type: object
+  apidoc.RenameConversationRequest:
+    properties:
+      title:
+        example: Shanghai weekend trip
+        type: string
+    required:
+    - title
+    type: object
+  apidoc.RenameConversationResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.RenameConversationData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  asyncjob.AsyncGraph:
+    properties:
+      edges:
+        items:
+          $ref: '#/definitions/asyncjob.AsyncGraphEdge'
+        type: array
+      phase_nodes:
+        items:
+          $ref: '#/definitions/asyncjob.AsyncGraphNode'
+        type: array
+      route_nodes:
+        items:
+          $ref: '#/definitions/asyncjob.AsyncGraphNode'
+        type: array
+      updated_at:
+        type: string
+      version:
+        type: string
+    type: object
+  asyncjob.AsyncGraphEdge:
+    properties:
+      from_id:
+        type: string
+      id:
+        type: string
+      to_id:
+        type: string
+      type:
+        type: string
+    type: object
+  asyncjob.AsyncGraphNode:
+    properties:
+      icon:
+        type: string
+      id:
+        type: string
+      label:
+        type: string
+      status:
+        $ref: '#/definitions/asyncjob.GraphNodeStatus'
+      subtitle:
+        type: string
+      type:
+        type: string
+    type: object
+  asyncjob.AsyncPlanPresentation:
+    properties:
+      notices:
+        items:
+          $ref: '#/definitions/asyncjob.PresentationNotice'
+        type: array
+      plan_type:
+        type: string
+      presentation_schema_version:
+        type: string
+      source_status:
+        $ref: '#/definitions/asyncjob.PresentationSourceStatus'
+      summary:
+        type: string
+      ticket_options:
+        items:
+          $ref: '#/definitions/asyncjob.PresentationTicketOption'
+        type: array
+      timeline_sections:
+        items:
+          $ref: '#/definitions/asyncjob.PresentationTimelineSection'
+        type: array
+      title:
+        type: string
+    type: object
+  asyncjob.GraphNodeStatus:
+    enum:
+    - pending
+    - running
+    - succeeded
+    - failed
+    type: string
+    x-enum-varnames:
+    - GraphNodePending
+    - GraphNodeRunning
+    - GraphNodeSucceeded
+    - GraphNodeFailed
+  asyncjob.PresentationNotice:
+    properties:
+      body:
+        type: string
+      title:
+        type: string
+      tone:
+        type: string
+    type: object
+  asyncjob.PresentationSourceStatus:
+    properties:
+      description:
+        type: string
+      live_data_available:
+        type: boolean
+      updated_at:
+        type: string
+    type: object
+  asyncjob.PresentationTicketLeg:
+    properties:
+      arrive_at:
+        type: string
+      depart_at:
+        type: string
+      from:
+        type: string
+      price:
+        type: string
+      seat:
+        type: string
+      to:
+        type: string
+      train_number:
+        type: string
+    type: object
+  asyncjob.PresentationTicketOption:
+    properties:
+      estimated_duration:
+        type: string
+      estimated_price:
+        type: string
+      id:
+        type: string
+      label:
+        type: string
+      legs:
+        items:
+          $ref: '#/definitions/asyncjob.PresentationTicketLeg'
+        type: array
+      recommendation_level:
+        type: string
+      reliability:
+        type: string
+      risks:
+        items:
+          type: string
+        type: array
+      route_summary:
+        type: string
+      transfer_count:
+        type: integer
+    type: object
+  asyncjob.PresentationTimelineItem:
+    properties:
+      icon:
+        type: string
+      subtitle:
+        type: string
+      title:
+        type: string
+    type: object
+  asyncjob.PresentationTimelineSection:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/asyncjob.PresentationTimelineItem'
+        type: array
+      subtitle:
+        type: string
+      title:
+        type: string
+    type: object
+  asyncjob.Status:
+    enum:
+    - pending
+    - running
+    - succeeded
+    - failed
+    type: string
+    x-enum-varnames:
+    - StatusPending
+    - StatusRunning
+    - StatusSucceeded
+    - StatusFailed
+  asyncjob.TaskError:
+    properties:
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
+  constants.ErrCode:
+    enum:
+    - 0
+    - 10000
+    - 10001
+    - 10002
+    - 10003
+    - 10004
+    - 10005
+    - 10006
+    - 20000
+    - 20001
+    - 20002
+    - 20003
+    - 20004
+    - 20005
+    - 20006
+    - 30000
+    - 30001
+    - 30002
+    - 30003
+    - 30004
+    - 30005
+    - 30006
+    - 40000
+    - 40001
+    - 40002
+    - 40003
+    - 40004
+    - 40005
+    - 40006
+    - 40007
+    - 40008
+    - 40009
+    - 40010
+    - 50000
+    - 50001
+    - 50002
+    - 50003
+    - 50004
+    - 60000
+    - 60001
+    - 60002
+    type: integer
+    x-enum-varnames:
+    - CodeSuccess
+    - CodeUnknown
+    - CodeRequestFailed
+    - CodeResourceNotFound
+    - CodeMethodNotAllowed
+    - CodeContentTypeNotSupported
+    - CodeTooManyRequests
+    - CodeOperationTimeout
+    - CodeUnauthorized
+    - CodeInvalidToken
+    - CodeTokenExpired
+    - CodePermissionDenied
+    - CodeInvalidUsernameOrPassword
+    - CodeAccountDisabled
+    - CodeUserNotFound
+    - CodeInvalidRequestParameter
+    - CodeMissingRequiredParameter
+    - CodeInvalidParameterFormat
+    - CodeInvalidJSONBody
+    - CodeInvalidUUID
+    - CodeInvalidPaginationParameter
+    - CodeInvalidTimeRange
+    - CodeBusinessError
+    - CodeConversationNotFound
+    - CodeConversationAccessDenied
+    - CodeMessageNotFound
+    - CodeMessageContentEmpty
+    - CodeConversationAlreadyDeleted
+    - CodeConversationTitleTooLong
+    - CodeUnsupportedMessageType
+    - CodeToolCallNotFound
+    - CodeAgentResponseFailed
+    - CodeAgentBusy
+    - CodeInternalServerError
+    - CodeDatabaseError
+    - CodeDatabaseQueryFailed
+    - CodeDatabaseInsertFailed
+    - CodeDatabaseUpdateFailed
+    - CodeThirdPartyServiceError
+    - CodeLLMServiceError
+    - CodeLLMServiceTimeout
+  constants.ErrCodeCatalog:
+    properties:
+      categories:
+        items:
+          $ref: '#/definitions/constants.ErrCodeCategory'
+        type: array
+      total:
+        type: integer
+      updated_at:
+        type: string
+      version:
+        type: string
+    type: object
+  constants.ErrCodeCategory:
+    properties:
+      code_range:
+        type: string
+      description:
+        type: string
+      errcodes:
+        items:
+          $ref: '#/definitions/constants.ErrCodeItem'
+        type: array
+      name:
+        type: string
+    type: object
+  constants.ErrCodeItem:
+    properties:
+      description:
+        type: string
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+      http_status:
+        type: integer
+    type: object
+  model.AuthRequest:
+    properties:
+      password:
+        type: string
+      username:
+        type: string
+    type: object
+  model.AuthResponse:
+    properties:
+      token:
+        type: string
+      user:
+        $ref: '#/definitions/model.AuthUserInfo'
+    type: object
+  model.AuthUserInfo:
+    properties:
+      id:
+        type: integer
+      username:
+        type: string
+    type: object
+  model.ChatCompletionChoice:
+    properties:
+      finish_reason:
+        type: string
+      index:
+        type: integer
+      message:
+        $ref: '#/definitions/model.ChatCompletionMessage'
+    type: object
+  model.ChatCompletionChunk:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/model.ChatCompletionChunkChoice'
+        type: array
+      conversation_id:
+        type: string
+      created:
+        type: integer
+      id:
+        type: string
+      model:
+        type: string
+      object:
+        type: string
+    type: object
+  model.ChatCompletionChunkChoice:
+    properties:
+      delta:
+        $ref: '#/definitions/model.ChatCompletionChunkDelta'
+      finish_reason:
+        type: string
+      index:
+        type: integer
+    type: object
+  model.ChatCompletionChunkDelta:
+    properties:
+      content:
+        type: string
+      role:
+        type: string
+      tool_calls:
+        items:
+          $ref: '#/definitions/model.ToolCallChunk'
+        type: array
+    type: object
+  model.ChatCompletionMessage:
+    properties:
+      content:
+        type: string
+      role:
+        type: string
+      tool_calls:
+        items:
+          $ref: '#/definitions/model.ToolCallChunk'
+        type: array
+    type: object
+  model.ChatCompletionResponse:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/model.ChatCompletionChoice'
+        type: array
+      conversation_id:
+        type: string
+      created:
+        type: integer
+      id:
+        type: string
+      model:
+        type: string
+      object:
+        type: string
+      usage:
+        $ref: '#/definitions/model.ChatCompletionUsage'
+    type: object
+  model.ChatCompletionUsage:
+    properties:
+      completion_tokens:
+        type: integer
+      prompt_tokens:
+        type: integer
+      total_tokens:
+        type: integer
+    type: object
+  model.ChatMessage:
+    properties:
+      content:
+        items:
+          type: integer
+        type: array
+      role:
+        type: string
+    type: object
+  model.ChatRequest:
+    properties:
+      conversation_id:
+        description: NULL 表示创建新会话
+        type: string
+      messages:
+        items:
+          $ref: '#/definitions/model.ChatMessage'
+        type: array
+      model:
+        type: string
+      stream:
+        type: boolean
+    type: object
+  model.FunctionCallChunk:
+    properties:
+      arguments:
+        type: string
+      name:
+        type: string
+    type: object
+  model.GenuiChatRequest:
+    properties:
+      conversation_id:
+        type: string
+      messages:
+        items:
+          $ref: '#/definitions/model.ChatMessage'
+        type: array
+      model:
+        type: string
+      stream:
+        type: boolean
+      system_prompt:
+        type: string
+      use_tools:
+        type: boolean
+    type: object
+  model.ToolCallChunk:
+    properties:
+      function:
+        $ref: '#/definitions/model.FunctionCallChunk'
+      id:
+        type: string
+      index:
+        type: integer
+      type:
+        type: string
+    type: object
+info:
+  contact: {}
+  description: API documentation for JianTrip, the 1zTrip travel backend.
+  title: 1zTrip API
+  version: 1.0.0
+paths:
+  /agent/conversations:
+    get:
+      description: Returns paginated conversations for the authenticated user.
+      parameters:
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: Page size
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.ConversationListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List conversations
+      tags:
+      - conversations
+  /agent/conversations/{conversation_id}:
+    delete:
+      description: Deletes one conversation owned by the authenticated user.
+      parameters:
+      - description: Conversation UUID
+        in: path
+        name: conversation_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.ConversationIDResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete conversation
+      tags:
+      - conversations
+    get:
+      description: Returns paginated messages for one conversation.
+      parameters:
+      - description: Conversation UUID
+        in: path
+        name: conversation_id
+        required: true
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: Page size
+        in: query
+        maximum: 100
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.ConversationHistoryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get conversation history
+      tags:
+      - conversations
+    patch:
+      consumes:
+      - application/json
+      description: Updates the title of one conversation owned by the authenticated
+        user.
+      parameters:
+      - description: Conversation UUID
+        in: path
+        name: conversation_id
+        required: true
+        type: string
+      - description: New title
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/apidoc.RenameConversationRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.RenameConversationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Rename conversation
+      tags:
+      - conversations
+  /agent/v1/chat/completions:
+    post:
+      consumes:
+      - application/json
+      - multipart/form-data
+      description: Creates an OpenAI-compatible chat completion under the agent route.
+        When request.stream is true, the response is sent as text/event-stream with
+        OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode,
+        errmsg, and data.
+      parameters:
+      - description: Chat completion request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.ChatRequest'
+      produces:
+      - application/json
+      - text/event-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.ChatCompletionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "504":
+          description: Gateway Timeout
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create agent chat completion
+      tags:
+      - agent
+  /agent/v1/chat/completions/async:
+    post:
+      consumes:
+      - application/json
+      - multipart/form-data
+      description: Starts an asynchronous chat completion task and returns its snapshot.
+      parameters:
+      - description: Chat completion request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.ChatRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/apidoc.AsyncSnapshotResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create async agent chat task
+      tags:
+      - async
+  /agent/v1/chat/completions/genui:
+    post:
+      consumes:
+      - application/json
+      description: Streams raw LLM output with A2UI tool calls as text/event-stream.
+        Stream errors are SSE JSON payloads containing errcode, errmsg, and data.
+      parameters:
+      - description: GenUI chat request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.GenuiChatRequest'
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.ChatCompletionChunk'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "504":
+          description: Gateway Timeout
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create GenUI streaming chat completion
+      tags:
+      - agent
+  /async:
+    get:
+      description: Returns an asynchronous chat task snapshot by id query parameter.
+      parameters:
+      - description: Async task UUID
+        in: query
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.AsyncSnapshotResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get async task by query
+      tags:
+      - async
+    post:
+      consumes:
+      - application/json
+      - multipart/form-data
+      description: Starts an asynchronous chat completion task and returns its snapshot.
+      parameters:
+      - description: Chat completion request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.ChatRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/apidoc.AsyncSnapshotResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create async chat task
+      tags:
+      - async
+  /async/{async_id}:
+    get:
+      description: Returns an asynchronous chat task snapshot by async_id path parameter.
+      parameters:
+      - description: Async task UUID
+        in: path
+        name: async_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.AsyncSnapshotResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get async task by path
+      tags:
+      - async
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Authenticates a user and returns a JWT token.
+      parameters:
+      - description: Login credentials
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.AuthRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.AuthResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      summary: Login user
+      tags:
+      - auth
+  /auth/logout:
+    post:
+      description: Completes the client-side logout flow.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.LogoutResponse'
+      security:
+      - BearerAuth: []
+      summary: Logout user
+      tags:
+      - auth
+  /auth/refresh:
+    post:
+      description: Refreshes the bearer token from the Authorization header.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.AuthResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Refresh token
+      tags:
+      - auth
+  /auth/register:
+    post:
+      consumes:
+      - application/json
+      description: Creates a user account and returns a JWT token.
+      parameters:
+      - description: Registration credentials
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.AuthRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/apidoc.AuthResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      summary: Register user
+      tags:
+      - auth
+  /errcode:
+    get:
+      description: Returns the current custom errcode catalog used by JSON APIs.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.ErrCodeCatalogResponse'
+      summary: Error code catalog
+      tags:
+      - system
+  /health:
+    get:
+      description: Returns a simple service health marker.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.HealthResponse'
+      summary: Health check
+      tags:
+      - system
+  /v1/chat/completions:
+    post:
+      consumes:
+      - application/json
+      - multipart/form-data
+      description: Creates an OpenAI-compatible chat completion. When request.stream
+        is true, the response is sent as text/event-stream with OpenAI-compatible
+        chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and
+        data.
+      parameters:
+      - description: Chat completion request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.ChatRequest'
+      produces:
+      - application/json
+      - text/event-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.ChatCompletionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "504":
+          description: Gateway Timeout
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create chat completion
+      tags:
+      - chat
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    description: 'Enter a JWT token with the Bearer prefix, for example: Bearer eyJhbGciOi...'
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

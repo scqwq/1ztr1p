@@ -5,7 +5,10 @@ import 'package:f_1ztrip/services/chat_sse_decoder.dart';
 
 class ApiService {
   static const _tokenKey = 'auth_token';
-  static const _baseUrl = 'http://10.0.2.2:18080';
+  static const _baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://10.0.2.2:18080',
+  );
 
   late final Dio _dio;
   String? _token;
@@ -55,8 +58,8 @@ class ApiService {
       '/auth/register',
       data: {'username': username, 'password': password},
     );
-    final data = resp.data['data'];
-    await _saveToken(data['token']);
+    final data = _envelopeDataMap(resp);
+    await _saveToken(data['token'] as String);
     return data;
   }
 
@@ -65,15 +68,15 @@ class ApiService {
       '/auth/login',
       data: {'username': username, 'password': password},
     );
-    final data = resp.data['data'];
-    await _saveToken(data['token']);
+    final data = _envelopeDataMap(resp);
+    await _saveToken(data['token'] as String);
     return data;
   }
 
   Future<void> refresh() async {
     final resp = await _dio.post('/auth/refresh');
-    final data = resp.data['data'];
-    await _saveToken(data['token']);
+    final data = _envelopeDataMap(resp);
+    await _saveToken(data['token'] as String);
   }
 
   Future<void> logout() async {
@@ -83,7 +86,7 @@ class ApiService {
     await clearToken();
   }
 
-  Future<List<dynamic>> listConversations({
+  Future<List<ConversationSummary>> listConversations({
     int page = 1,
     int pageSize = 20,
   }) async {
@@ -91,10 +94,18 @@ class ApiService {
       '/agent/conversations',
       queryParameters: {'page': page, 'page_size': pageSize},
     );
-    return resp.data['data']['conversations'] ?? [];
+    final data = _envelopeDataMap(resp);
+    final conversations = data['conversations'] as List? ?? const [];
+    return conversations
+        .whereType<Map>()
+        .map(
+          (item) =>
+              ConversationSummary.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .toList();
   }
 
-  Future<Map<String, dynamic>> getConversation(
+  Future<ConversationHistory> getConversation(
     String conversationId, {
     int page = 1,
     int pageSize = 50,
@@ -103,18 +114,52 @@ class ApiService {
       '/agent/conversations/$conversationId',
       queryParameters: {'page': page, 'page_size': pageSize},
     );
-    return resp.data['data'];
+    return ConversationHistory.fromJson(_envelopeDataMap(resp));
   }
 
   Future<void> deleteConversation(String conversationId) async {
-    await _dio.delete('/agent/conversations/$conversationId');
+    final resp = await _dio.delete('/agent/conversations/$conversationId');
+    _envelopeData(resp);
   }
 
   Future<void> renameConversation(String conversationId, String title) async {
-    await _dio.patch(
+    final resp = await _dio.patch(
       '/agent/conversations/$conversationId',
       data: {'title': title},
     );
+    _envelopeData(resp);
+  }
+
+  Future<AsyncTask> createAsyncPlan(String prompt) async {
+    final resp = await _dio.post(
+      '/async',
+      data: {
+        'model': 'step-3.6',
+        'stream': false,
+        'messages': [
+          {'role': 'user', 'content': prompt},
+        ],
+      },
+    );
+    return AsyncTask.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<AsyncTask> getAsyncTask(String asyncId) async {
+    final resp = await _dio.get('/async/$asyncId');
+    return AsyncTask.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<AsyncTaskList> listAsyncTasks({int page = 1, int pageSize = 20}) async {
+    final resp = await _dio.get(
+      '/async/tasks',
+      queryParameters: {'page': page, 'page_size': pageSize},
+    );
+    return AsyncTaskList.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<void> deleteAsyncTask(String asyncId) async {
+    final resp = await _dio.delete('/async/$asyncId');
+    _envelopeData(resp);
   }
 
   Stream<String> streamChat(
@@ -215,5 +260,447 @@ class ApiService {
         yield content;
       }
     }
+  }
+
+  Object? _envelopeData(Response<dynamic> response) {
+    final body = response.data;
+    if (body is! Map) {
+      throw const ApiEnvelopeException(
+        errcode: 10000,
+        errmsg: 'invalid response envelope',
+        data: null,
+      );
+    }
+
+    final envelope = Map<String, dynamic>.from(body);
+    final errcode = envelope['errcode'];
+    if (errcode is int && errcode != 0) {
+      throw ApiEnvelopeException(
+        errcode: errcode,
+        errmsg: envelope['errmsg'] as String? ?? 'request failed',
+        data: envelope['data'],
+      );
+    }
+    return envelope['data'];
+  }
+
+  Map<String, dynamic> _envelopeDataMap(Response<dynamic> response) {
+    final data = _envelopeData(response);
+    if (data is Map) {
+      return Map<String, dynamic>.from(data);
+    }
+    throw const ApiEnvelopeException(
+      errcode: 10000,
+      errmsg: 'invalid response data',
+      data: null,
+    );
+  }
+}
+
+class PaginationMeta {
+  final int page;
+  final int pageSize;
+  final int total;
+  final int totalPages;
+
+  const PaginationMeta({
+    required this.page,
+    required this.pageSize,
+    required this.total,
+    required this.totalPages,
+  });
+
+  factory PaginationMeta.fromJson(Map<String, dynamic> json) {
+    return PaginationMeta(
+      page: json['page'] as int? ?? 1,
+      pageSize: json['page_size'] as int? ?? 20,
+      total: json['total'] as int? ?? 0,
+      totalPages: json['total_pages'] as int? ?? 0,
+    );
+  }
+}
+
+class ConversationSummary {
+  final String conversationId;
+  final String title;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  const ConversationSummary({
+    required this.conversationId,
+    required this.title,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  factory ConversationSummary.fromJson(Map<String, dynamic> json) {
+    return ConversationSummary(
+      conversationId: json['conversation_id'] as String? ?? '',
+      title: (json['title'] as String?)?.trim().isNotEmpty == true
+          ? (json['title'] as String).trim()
+          : '新的旅行会话',
+      createdAt: AsyncTask._parseDateTime(json['created_at']),
+      updatedAt: AsyncTask._parseDateTime(json['updated_at']),
+    );
+  }
+}
+
+class ConversationHistory {
+  final String conversationId;
+  final List<ConversationMessage> messages;
+  final PaginationMeta? pagination;
+
+  const ConversationHistory({
+    required this.conversationId,
+    required this.messages,
+    this.pagination,
+  });
+
+  factory ConversationHistory.fromJson(Map<String, dynamic> json) {
+    final messages = json['messages'] as List? ?? const [];
+    return ConversationHistory(
+      conversationId: json['conversation_id'] as String? ?? '',
+      messages: messages
+          .whereType<Map>()
+          .map(
+            (item) =>
+                ConversationMessage.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList(),
+      pagination: json['pagination'] is Map
+          ? PaginationMeta.fromJson(
+              Map<String, dynamic>.from(json['pagination'] as Map),
+            )
+          : null,
+    );
+  }
+}
+
+class ConversationMessage {
+  final String role;
+  final String content;
+  final DateTime? createdAt;
+
+  const ConversationMessage({
+    required this.role,
+    required this.content,
+    this.createdAt,
+  });
+
+  factory ConversationMessage.fromJson(Map<String, dynamic> json) {
+    return ConversationMessage(
+      role: json['role'] as String? ?? 'assistant',
+      content: json['content'] as String? ?? '',
+      createdAt: AsyncTask._parseDateTime(json['created_at']),
+    );
+  }
+}
+
+class AsyncTaskList {
+  final List<AsyncTask> tasks;
+  final PaginationMeta? pagination;
+
+  const AsyncTaskList({required this.tasks, this.pagination});
+
+  factory AsyncTaskList.fromJson(Map<String, dynamic> json) {
+    final rawTasks = json['tasks'] as List? ?? const [];
+    return AsyncTaskList(
+      tasks: rawTasks
+          .whereType<Map>()
+          .map((item) => AsyncTask.fromJson(Map<String, dynamic>.from(item)))
+          .toList(),
+      pagination: json['pagination'] is Map
+          ? PaginationMeta.fromJson(
+              Map<String, dynamic>.from(json['pagination'] as Map),
+            )
+          : null,
+    );
+  }
+}
+
+class AsyncTask {
+  final String asyncId;
+  final String status;
+  final String? conversationId;
+  final String? title;
+  final String? prompt;
+  final List<AsyncTaskChunk> chunks;
+  final String result;
+  final Map<String, dynamic>? presentation;
+  final AsyncTaskGraph graph;
+  final AsyncTaskError? error;
+  final DateTime? createdAt;
+  final DateTime? startedAt;
+  final DateTime? updatedAt;
+  final DateTime? completedAt;
+
+  const AsyncTask({
+    required this.asyncId,
+    required this.status,
+    required this.chunks,
+    required this.result,
+    this.presentation,
+    this.graph = const AsyncTaskGraph(
+      version: 'fallback',
+      phaseNodes: [],
+      routeNodes: [],
+      edges: [],
+    ),
+    this.conversationId,
+    this.title,
+    this.prompt,
+    this.error,
+    this.createdAt,
+    this.startedAt,
+    this.updatedAt,
+    this.completedAt,
+  });
+
+  bool get isRunning => status == 'pending' || status == 'running';
+
+  factory AsyncTask.fromJson(Map<String, dynamic> json) {
+    final rawChunks = json['chunks'] as List? ?? const [];
+    final chunks = rawChunks
+        .whereType<Map>()
+        .map(
+          (chunk) => AsyncTaskChunk.fromJson(Map<String, dynamic>.from(chunk)),
+        )
+        .toList();
+    final status = json['status'] as String? ?? 'pending';
+    final result = json['result'] as String? ?? '';
+    final updatedAt = _parseDateTime(json['updated_at']);
+    return AsyncTask(
+      asyncId: json['async_id'] as String? ?? '',
+      status: status,
+      conversationId: json['conversation_id'] as String?,
+      title: json['title'] as String?,
+      prompt: json['prompt'] as String?,
+      chunks: chunks,
+      result: result,
+      presentation: json['presentation'] is Map
+          ? Map<String, dynamic>.from(json['presentation'] as Map)
+          : null,
+      graph: json['graph'] is Map
+          ? AsyncTaskGraph.fromJson(Map<String, dynamic>.from(json['graph']))
+          : AsyncTaskGraph.fallback(
+              status: status,
+              chunks: chunks,
+              result: result,
+              updatedAt: updatedAt,
+            ),
+      error: json['error'] is Map
+          ? AsyncTaskError.fromJson(Map<String, dynamic>.from(json['error']))
+          : null,
+      createdAt: _parseDateTime(json['created_at']),
+      startedAt: _parseDateTime(json['started_at']),
+      updatedAt: updatedAt,
+      completedAt: _parseDateTime(json['completed_at']),
+    );
+  }
+
+  static DateTime? _parseDateTime(Object? value) {
+    if (value == null) return null;
+    return DateTime.tryParse(value.toString());
+  }
+}
+
+class AsyncTaskGraph {
+  final String version;
+  final List<AsyncGraphNode> phaseNodes;
+  final List<AsyncGraphNode> routeNodes;
+  final List<AsyncGraphEdge> edges;
+  final DateTime? updatedAt;
+
+  const AsyncTaskGraph({
+    required this.version,
+    required this.phaseNodes,
+    required this.routeNodes,
+    required this.edges,
+    this.updatedAt,
+  });
+
+  bool get isEmpty => phaseNodes.isEmpty && routeNodes.isEmpty;
+
+  factory AsyncTaskGraph.fromJson(Map<String, dynamic> json) {
+    return AsyncTaskGraph(
+      version: json['version'] as String? ?? 'v1',
+      phaseNodes: _parseNodeList(json['phase_nodes']),
+      routeNodes: _parseNodeList(json['route_nodes']),
+      edges: _parseEdgeList(json['edges']),
+      updatedAt: AsyncTask._parseDateTime(json['updated_at']),
+    );
+  }
+
+  factory AsyncTaskGraph.fallback({
+    required String status,
+    required List<AsyncTaskChunk> chunks,
+    required String result,
+    DateTime? updatedAt,
+  }) {
+    final nodes = <AsyncGraphNode>[
+      AsyncGraphNode(
+        id: 'fallback_understand',
+        label: '理解需求',
+        subtitle: '已接收规划请求',
+        type: 'phase',
+        status: _fallbackNodeStatus(status, active: chunks.isEmpty),
+        icon: 'search',
+      ),
+    ];
+
+    final seenTools = <String>{};
+    for (final chunk in chunks.where((chunk) => chunk.type == 'tool')) {
+      final name = (chunk.toolName ?? '调用工具').trim();
+      if (!seenTools.add(name)) continue;
+      nodes.add(
+        AsyncGraphNode(
+          id: 'fallback_tool_${seenTools.length}',
+          label: name.replaceAll('_', ' ').replaceAll('-', ' '),
+          subtitle: chunk.content.trim(),
+          type: 'tool',
+          status: _fallbackNodeStatus(status, active: true),
+          icon: 'build',
+        ),
+      );
+    }
+
+    nodes.add(
+      AsyncGraphNode(
+        id: 'fallback_result',
+        label: '生成结果',
+        subtitle: result.trim().isEmpty ? '等待规划结果' : '规划内容已生成',
+        type: 'phase',
+        status: status == 'succeeded'
+            ? 'succeeded'
+            : status == 'failed'
+            ? 'failed'
+            : 'pending',
+        icon: 'flag',
+      ),
+    );
+
+    return AsyncTaskGraph(
+      version: 'fallback',
+      phaseNodes: nodes,
+      routeNodes: const [],
+      edges: [
+        for (var i = 1; i < nodes.length; i++)
+          AsyncGraphEdge(
+            id: 'fallback_edge_$i',
+            fromId: nodes[i - 1].id,
+            toId: nodes[i].id,
+            type: 'phase',
+          ),
+      ],
+      updatedAt: updatedAt,
+    );
+  }
+
+  static List<AsyncGraphNode> _parseNodeList(Object? value) {
+    final raw = value as List? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((item) => AsyncGraphNode.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  static List<AsyncGraphEdge> _parseEdgeList(Object? value) {
+    final raw = value as List? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((item) => AsyncGraphEdge.fromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+}
+
+class AsyncGraphNode {
+  final String id;
+  final String label;
+  final String subtitle;
+  final String type;
+  final String status;
+  final String icon;
+
+  const AsyncGraphNode({
+    required this.id,
+    required this.label,
+    required this.subtitle,
+    required this.type,
+    required this.status,
+    required this.icon,
+  });
+
+  factory AsyncGraphNode.fromJson(Map<String, dynamic> json) {
+    return AsyncGraphNode(
+      id: json['id'] as String? ?? '',
+      label: json['label'] as String? ?? '',
+      subtitle: json['subtitle'] as String? ?? '',
+      type: json['type'] as String? ?? 'phase',
+      status: json['status'] as String? ?? 'pending',
+      icon: json['icon'] as String? ?? '',
+    );
+  }
+}
+
+class AsyncGraphEdge {
+  final String id;
+  final String fromId;
+  final String toId;
+  final String type;
+
+  const AsyncGraphEdge({
+    required this.id,
+    required this.fromId,
+    required this.toId,
+    required this.type,
+  });
+
+  factory AsyncGraphEdge.fromJson(Map<String, dynamic> json) {
+    return AsyncGraphEdge(
+      id: json['id'] as String? ?? '',
+      fromId: json['from_id'] as String? ?? '',
+      toId: json['to_id'] as String? ?? '',
+      type: json['type'] as String? ?? 'phase',
+    );
+  }
+}
+
+String _fallbackNodeStatus(String status, {required bool active}) {
+  if (status == 'failed') return 'failed';
+  if (status == 'succeeded') return 'succeeded';
+  return active ? 'running' : 'pending';
+}
+
+class AsyncTaskChunk {
+  final String type;
+  final String content;
+  final String? toolName;
+
+  const AsyncTaskChunk({
+    required this.type,
+    required this.content,
+    this.toolName,
+  });
+
+  factory AsyncTaskChunk.fromJson(Map<String, dynamic> json) {
+    return AsyncTaskChunk(
+      type: json['type'] as String? ?? 'text',
+      content: json['content'] as String? ?? '',
+      toolName: json['tool_name'] as String?,
+    );
+  }
+}
+
+class AsyncTaskError {
+  final int errcode;
+  final String errmsg;
+
+  const AsyncTaskError({required this.errcode, required this.errmsg});
+
+  factory AsyncTaskError.fromJson(Map<String, dynamic> json) {
+    return AsyncTaskError(
+      errcode: json['errcode'] as int? ?? 10000,
+      errmsg: json['errmsg'] as String? ?? 'unknown error',
+    );
   }
 }

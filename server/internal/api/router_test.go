@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -107,6 +108,103 @@ func TestErrCodeRouteReturnsCatalog(t *testing.T) {
 	if len(body.Data.Categories) == 0 || body.Data.Categories[0].ErrCodes[0].ErrCode != 0 {
 		t.Fatalf("catalog is missing success errcode: %+v", body.Data.Categories)
 	}
+}
+
+func TestSwaggerUIAvailabilityFollowsMode(t *testing.T) {
+	t.Setenv("ENABLE_SWAGGER", "")
+	authService := newRouterTestAuthService(t)
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
+
+	t.Run("debug mode exposes swagger", func(t *testing.T) {
+		gin.SetMode(gin.DebugMode)
+		router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/swagger/index.html", nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+		}
+	})
+
+	t.Run("release mode hides swagger by default", func(t *testing.T) {
+		gin.SetMode(gin.ReleaseMode)
+		router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/swagger/index.html", nil))
+
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+		}
+	})
+
+	t.Run("release mode exposes swagger when enabled", func(t *testing.T) {
+		t.Setenv("ENABLE_SWAGGER", "true")
+		gin.SetMode(gin.ReleaseMode)
+		router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/swagger/index.html", nil))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+		}
+	})
+}
+
+func TestPublicRoutesAreDocumentedInSwagger(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("ENABLE_SWAGGER", "true")
+	authService := newRouterTestAuthService(t)
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+
+	spec := readSwaggerSpec(t)
+	for _, route := range router.Routes() {
+		if strings.HasPrefix(route.Path, "/swagger/") {
+			continue
+		}
+		docPath := ginPathToSwaggerPath(route.Path)
+		methods, ok := spec.Paths[docPath]
+		if !ok {
+			t.Fatalf("route %s %s is missing from swagger paths", route.Method, route.Path)
+		}
+		if _, ok := methods[strings.ToLower(route.Method)]; !ok {
+			t.Fatalf("route %s %s is missing from swagger path %s", route.Method, route.Path, docPath)
+		}
+	}
+}
+
+type swaggerSpec struct {
+	Paths map[string]map[string]json.RawMessage `json:"paths"`
+}
+
+func readSwaggerSpec(t *testing.T) swaggerSpec {
+	t.Helper()
+
+	data, err := os.ReadFile("../../docs/swagger/swagger.json")
+	if err != nil {
+		t.Fatalf("read swagger spec: %v", err)
+	}
+	var spec swaggerSpec
+	if err := json.Unmarshal(data, &spec); err != nil {
+		t.Fatalf("parse swagger spec: %v", err)
+	}
+	if len(spec.Paths) == 0 {
+		t.Fatal("swagger spec contains no paths")
+	}
+	return spec
+}
+
+func ginPathToSwaggerPath(path string) string {
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		if strings.HasPrefix(part, ":") {
+			parts[i] = "{" + strings.TrimPrefix(part, ":") + "}"
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 func TestChatCompletionRoutesRequireAuth(t *testing.T) {

@@ -1,14 +1,84 @@
-# 简旅 1zTrip
+# ✈️ 简旅 1zTrip
+
+<div align="center">
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-![Go](https://img.shields.io/badge/Go-blue?logo=go&logoColor=white)
-![Flutter](https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white)
-![Gin](https://img.shields.io/badge/Gin-008ECF?logo=gin&logoColor=white)
+[![Go](https://img.shields.io/badge/Go-1.22+-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-3.41+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
+[![Gin](https://img.shields.io/badge/Gin-008ECF?logoColor=white)](https://gin-gonic.com)
+[![Eino](https://img.shields.io/badge/Eino-Agent-FF6B6B?logoColor=white)](https://github.com/cloudwego/eino)
 
-## 配置开发环境
+**AI 驱动的智能旅行规划助手** —— 让每一次出行都轻松从容
 
-配置Git Hook
+</div>
 
+---
+
+### 📖 项目简介
+
+**简旅（1zTrip）** 是一款基于 AI Agent 技术的智能旅行规划应用。只需描述你的出行需求，AI 就能为你推荐目的地、规划行程、查询天气，让旅行规划变得简单高效。
+
+### ✨ 核心功能
+
+- 🗺️ **智能目的地推荐** — 基于 AI 对话推荐旅行目的地
+- 🌤️ **实时天气查询** — 获取目的地当前天气
+- 📅 **天气预报** — 查看未来多天天气趋势
+- 💬 **多轮对话记忆** — 支持上下文连续对话
+- 🖼️ **图片理解** — 支持上传图片进行智能分析
+
+### 🚀 快速开始
+
+#### 环境依赖
+
+| 依赖    | 版本要求 | 下载地址                                                                     |
+| ------- | -------- | ---------------------------------------------------------------------------- |
+| Go      | 1.25.5+  | [go.dev/dl](https://go.dev/dl)                                               |
+| Flutter | 3.41+    | [docs.flutter.dev/get-started](https://docs.flutter.dev/get-started/install) |
+
+#### 第一步：克隆项目
+
+```bash
+git clone git@github.com:aimmetal-tech/1ztrip.git
+cd 1ztrip
+
+# 配置环境变量
+cp .env.example .env
 ```
-./scripts/install-hooks.bat
+
+#### 第二步：启动后端服务
+
+```bash
+cd server
+
+# 安装依赖
+go mod tidy
+
+# 启动服务（默认端口 8080）
+go run .
 ```
+
+服务启动后，API 地址为：`http://localhost:8080`
+
+#### 第三步：启动 Flutter 客户端
+
+```bash
+cd app
+
+# 安装依赖
+flutter pub get
+
+# 启动调试模式
+flutter run
+```
+
+### 🤝 贡献指南
+
+1. Fork 本仓库
+2. 创建功能分支：`git checkout -b feature/your-feature`
+3. 提交变更：`git commit -m "feat: add new feature"`
+4. 推送分支：`git push origin feature/your-feature`
+5. 提交 Pull Request
+
+### 📄 许可证
+
+本项目基于 [Apache License 2.0](LICENSE) 开源协议。

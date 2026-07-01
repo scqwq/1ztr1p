@@ -2,10 +2,15 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 )
+
+const GenUIToolName = "genui_tool"
 
 type a2uiNoopTool struct {
 	name   string
@@ -23,6 +28,82 @@ func (t *a2uiNoopTool) Info(_ context.Context) (*schema.ToolInfo, error) {
 
 func (t *a2uiNoopTool) Run(_ context.Context, _ string, _ ...tool.Option) (string, error) {
 	return `{"status":"ok"}`, nil
+}
+
+type genUITool struct{}
+
+func NewGenUITool() (tool.InvokableTool, error) {
+	return &genUITool{}, nil
+}
+
+func (t *genUITool) Info(_ context.Context) (*schema.ToolInfo, error) {
+	return &schema.ToolInfo{
+		Name: GenUIToolName,
+		Desc: "Render A2UI v0.9 generative UI for travel responses. Use this for rich plans, route maps, tickets, weather cards, and interactive UI. Always include a concise Markdown text fallback in the final assistant answer.",
+		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
+			"version": {
+				Type:     schema.String,
+				Desc:     `A2UI protocol version. Must be "v0.9".`,
+				Required: true,
+			},
+			"createSurface": {
+				Type:     schema.Object,
+				Desc:     "Create a UI surface. Include surfaceId, catalogId, and optional sendDataModel.",
+				Required: false,
+			},
+			"updateComponents": {
+				Type:     schema.Object,
+				Desc:     "Update components on a surface. Include surfaceId and components. Components may include WeatherCard, TicketCard, TripSearchForm, or RouteMapCard.",
+				Required: false,
+			},
+			"updateDataModel": {
+				Type:     schema.Object,
+				Desc:     "Update the data model for a surface.",
+				Required: false,
+			},
+			"deleteSurface": {
+				Type:     schema.Object,
+				Desc:     "Delete a UI surface by surfaceId.",
+				Required: false,
+			},
+		}),
+	}, nil
+}
+
+func (t *genUITool) InvokableRun(_ context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
+	normalized, err := NormalizeGenUIToolArguments(argumentsInJSON)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(`{"ok":true,"rendered":true,"message":%s}`, normalized), nil
+}
+
+func NormalizeGenUIToolArguments(argumentsInJSON string) (string, error) {
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(argumentsInJSON), &payload); err != nil {
+		return "", fmt.Errorf("genui_tool arguments must be JSON: %w", err)
+	}
+	if wrapped, ok := payload["message"].(map[string]any); ok {
+		payload = wrapped
+	}
+	version, _ := payload["version"].(string)
+	if version != "v0.9" {
+		return "", fmt.Errorf(`genui_tool version must be "v0.9"`)
+	}
+	actionCount := 0
+	for _, key := range []string{"createSurface", "updateComponents", "updateDataModel", "deleteSurface"} {
+		if _, ok := payload[key]; ok {
+			actionCount++
+		}
+	}
+	if actionCount != 1 {
+		return "", fmt.Errorf("genui_tool requires exactly one A2UI action")
+	}
+	normalized, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("marshal genui_tool payload: %w", err)
+	}
+	return strings.TrimSpace(string(normalized)), nil
 }
 
 func A2UITools() ([]tool.BaseTool, error) {

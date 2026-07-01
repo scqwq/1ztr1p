@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:json_schema_builder/json_schema_builder.dart';
 import 'package:genui/genui.dart';
+import 'package:latlong2/latlong.dart';
 
 final _ticketCardSchema = ObjectSchema(
   properties: {
@@ -440,11 +442,399 @@ final tripSearchForm = CatalogItem(
       onPassengersChanged: (value) {
         context.dataContext.update(DataPath('passengers'), value);
       },
+      onSubmit: (value) {
+        context.dispatchEvent(
+          UserActionEvent(
+            name: 'submit_trip_search',
+            sourceComponentId: context.id,
+            context: value,
+          ),
+        );
+      },
     );
   },
 );
 
-class TripSearchFormView extends StatelessWidget {
+final _routePointSchema = Schema.object(
+  properties: {
+    'id': Schema.string(description: 'Stable point ID'),
+    'name': Schema.string(description: 'Place or station name'),
+    'subtitle': Schema.string(description: 'Short note, time, or day label'),
+    'lat': Schema.number(description: 'Latitude from trusted tool data'),
+    'lng': Schema.number(description: 'Longitude from trusted tool data'),
+    'status': Schema.string(description: 'pending, running, or succeeded'),
+    'sequence': Schema.integer(description: 'Display sequence'),
+  },
+  required: ['id', 'name'],
+);
+
+final _routeMapCardSchema = ObjectSchema(
+  properties: {
+    'title': Schema.string(description: 'Route map title'),
+    'summary': Schema.string(description: 'Short route summary'),
+    'activeIndex': Schema.integer(description: 'Currently active route point'),
+    'points': Schema.list(
+      description: 'Ordered route points. Include lat/lng only when known.',
+      items: _routePointSchema,
+    ),
+  },
+  required: ['title', 'points'],
+);
+
+final routeMapCard = CatalogItem(
+  name: 'RouteMapCard',
+  dataSchema: _routeMapCardSchema,
+  widgetBuilder: (context) {
+    final data = context.data as Map<String, Object?>;
+    final points = (data['points'] as List? ?? const [])
+        .whereType<Map>()
+        .map((item) => RouteMapPoint.fromJson(Map<String, Object?>.from(item)))
+        .toList();
+
+    return TravelRouteMap(
+      title: data['title'] as String? ?? '路线地图',
+      summary: data['summary'] as String? ?? '',
+      activeIndex: _intValue(data['activeIndex']),
+      points: points,
+    );
+  },
+);
+
+class RouteMapPoint {
+  final String id;
+  final String name;
+  final String subtitle;
+  final double? lat;
+  final double? lng;
+  final String status;
+  final int? sequence;
+
+  const RouteMapPoint({
+    required this.id,
+    required this.name,
+    this.subtitle = '',
+    this.lat,
+    this.lng,
+    this.status = 'pending',
+    this.sequence,
+  });
+
+  factory RouteMapPoint.fromJson(Map<String, Object?> json) {
+    return RouteMapPoint(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      subtitle: json['subtitle'] as String? ?? '',
+      lat: _doubleValue(json['lat']),
+      lng: _doubleValue(json['lng']),
+      status: json['status'] as String? ?? 'pending',
+      sequence: _intValue(json['sequence']),
+    );
+  }
+
+  bool get hasCoordinate => lat != null && lng != null;
+  LatLng get coordinate => LatLng(lat!, lng!);
+}
+
+class TravelRouteMap extends StatelessWidget {
+  final String title;
+  final String summary;
+  final int? activeIndex;
+  final List<RouteMapPoint> points;
+
+  const TravelRouteMap({
+    super.key,
+    required this.title,
+    required this.points,
+    this.summary = '',
+    this.activeIndex,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final coordinatePoints = points
+        .where((point) => point.hasCoordinate)
+        .toList();
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.route_rounded, color: colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (summary.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                summary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            if (coordinatePoints.isEmpty)
+              _RouteTimeline(points: points, activeIndex: activeIndex)
+            else ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  height: 220,
+                  child: _RouteFlutterMap(
+                    points: coordinatePoints,
+                    activeIndex: activeIndex,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              _RouteTimeline(points: points, activeIndex: activeIndex),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RouteFlutterMap extends StatelessWidget {
+  final List<RouteMapPoint> points;
+  final int? activeIndex;
+
+  const _RouteFlutterMap({required this.points, required this.activeIndex});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final visibleCount = activeIndex == null
+        ? points.length
+        : (activeIndex! + 1).clamp(1, points.length);
+    final visiblePoints = points.take(visibleCount).toList();
+    final center = _routeCenter(visiblePoints);
+    return FlutterMap(
+      options: MapOptions(initialCenter: center, initialZoom: 12.4),
+      children: [
+        TileLayer(
+          urlTemplate:
+              'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+          retinaMode: MediaQuery.devicePixelRatioOf(context) > 1,
+          maxZoom: 20,
+          maxNativeZoom: 20,
+          userAgentPackageName: 'com.aimmetal.f_1ztrip',
+          tileDisplay: const TileDisplay.instantaneous(),
+        ),
+        if (visiblePoints.length >= 2)
+          PolylineLayer(
+            polylines: [
+              Polyline(
+                points: visiblePoints.map((point) => point.coordinate).toList(),
+                color: colorScheme.primary,
+                strokeWidth: 4,
+              ),
+            ],
+          ),
+        MarkerLayer(
+          markers: [
+            for (var i = 0; i < visiblePoints.length; i++)
+              Marker(
+                point: visiblePoints[i].coordinate,
+                width: 44,
+                height: 44,
+                child: _RouteMarker(
+                  label: '${visiblePoints[i].sequence ?? i + 1}',
+                  active: i == visiblePoints.length - 1,
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _RouteMarker extends StatelessWidget {
+  final String label;
+  final bool active;
+
+  const _RouteMarker({required this.label, required this.active});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.86, end: active ? 1.0 : 0.92),
+      duration: const Duration(milliseconds: 360),
+      curve: Curves.easeOutBack,
+      builder: (context, scale, child) {
+        return Transform.scale(scale: scale, child: child);
+      },
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: active ? colorScheme.primary : colorScheme.surface,
+          shape: BoxShape.circle,
+          border: Border.all(color: colorScheme.primary, width: 2),
+          boxShadow: [
+            BoxShadow(
+              color: colorScheme.primary.withValues(alpha: 0.18),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: active ? colorScheme.onPrimary : colorScheme.primary,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RouteTimeline extends StatelessWidget {
+  final List<RouteMapPoint> points;
+  final int? activeIndex;
+
+  const _RouteTimeline({required this.points, required this.activeIndex});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    if (points.isEmpty) {
+      return Text(
+        '路线节点待生成',
+        style: Theme.of(
+          context,
+        ).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+      );
+    }
+    return Column(
+      children: [
+        for (var i = 0; i < points.length; i++)
+          _RouteTimelineRow(
+            point: points[i],
+            index: i,
+            active: activeIndex == null
+                ? i == points.length - 1
+                : i == activeIndex,
+            completed: activeIndex == null ? true : i < activeIndex!,
+          ),
+      ],
+    );
+  }
+}
+
+class _RouteTimelineRow extends StatelessWidget {
+  final RouteMapPoint point;
+  final int index;
+  final bool active;
+  final bool completed;
+
+  const _RouteTimelineRow({
+    required this.point,
+    required this.index,
+    required this.active,
+    required this.completed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final dotColor = active || completed
+        ? colorScheme.primary
+        : colorScheme.outline;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 13,
+            backgroundColor: active
+                ? colorScheme.primary
+                : colorScheme.primaryContainer.withValues(alpha: 0.7),
+            foregroundColor: active ? colorScheme.onPrimary : dotColor,
+            child: Text(
+              '${point.sequence ?? index + 1}',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  point.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                  ),
+                ),
+                if (point.subtitle.trim().isNotEmpty)
+                  Text(
+                    point.subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+LatLng _routeCenter(List<RouteMapPoint> points) {
+  if (points.isEmpty) {
+    return const LatLng(30.2460, 120.1406);
+  }
+  final lat =
+      points.map((point) => point.lat!).reduce((a, b) => a + b) / points.length;
+  final lng =
+      points.map((point) => point.lng!).reduce((a, b) => a + b) / points.length;
+  return LatLng(lat, lng);
+}
+
+double? _doubleValue(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value);
+  return null;
+}
+
+int? _intValue(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
+}
+
+class TripSearchFormView extends StatefulWidget {
   final String fromCity;
   final String toCity;
   final String date;
@@ -453,6 +843,7 @@ class TripSearchFormView extends StatelessWidget {
   final ValueChanged<String>? onToCityChanged;
   final ValueChanged<String>? onDateChanged;
   final ValueChanged<String>? onPassengersChanged;
+  final ValueChanged<Map<String, Object?>>? onSubmit;
 
   const TripSearchFormView({
     super.key,
@@ -464,7 +855,47 @@ class TripSearchFormView extends StatelessWidget {
     this.onToCityChanged,
     this.onDateChanged,
     this.onPassengersChanged,
+    this.onSubmit,
   });
+
+  @override
+  State<TripSearchFormView> createState() => _TripSearchFormViewState();
+}
+
+class _TripSearchFormViewState extends State<TripSearchFormView> {
+  late String _fromCity;
+  late String _toCity;
+  late String _date;
+  late String _passengers;
+
+  @override
+  void initState() {
+    super.initState();
+    _fromCity = widget.fromCity;
+    _toCity = widget.toCity;
+    _date = widget.date;
+    _passengers = widget.passengers;
+  }
+
+  @override
+  void didUpdateWidget(covariant TripSearchFormView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.fromCity != widget.fromCity) _fromCity = widget.fromCity;
+    if (oldWidget.toCity != widget.toCity) _toCity = widget.toCity;
+    if (oldWidget.date != widget.date) _date = widget.date;
+    if (oldWidget.passengers != widget.passengers) {
+      _passengers = widget.passengers;
+    }
+  }
+
+  void _submit() {
+    widget.onSubmit?.call({
+      'fromCity': _fromCity.trim(),
+      'toCity': _toCity.trim(),
+      'date': _date.trim(),
+      'passengers': _passengers.trim(),
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -496,32 +927,44 @@ class TripSearchFormView extends StatelessWidget {
                   return Column(
                     children: [
                       _TripTextField(
-                        initialValue: fromCity,
+                        initialValue: _fromCity,
                         label: '出发地',
                         icon: Icons.trip_origin_rounded,
-                        onChanged: onFromCityChanged,
+                        onChanged: (value) {
+                          _fromCity = value;
+                          widget.onFromCityChanged?.call(value);
+                        },
                       ),
                       const SizedBox(height: 10),
                       _TripTextField(
-                        initialValue: toCity,
+                        initialValue: _toCity,
                         label: '目的地',
                         icon: Icons.place_rounded,
-                        onChanged: onToCityChanged,
+                        onChanged: (value) {
+                          _toCity = value;
+                          widget.onToCityChanged?.call(value);
+                        },
                       ),
                       const SizedBox(height: 10),
                       _TripTextField(
-                        initialValue: date,
+                        initialValue: _date,
                         label: '日期',
                         icon: Icons.calendar_today_rounded,
-                        onChanged: onDateChanged,
+                        onChanged: (value) {
+                          _date = value;
+                          widget.onDateChanged?.call(value);
+                        },
                       ),
                       const SizedBox(height: 10),
                       _TripTextField(
-                        initialValue: passengers,
+                        initialValue: _passengers,
                         label: '人数',
                         icon: Icons.people_alt_rounded,
                         keyboardType: TextInputType.number,
-                        onChanged: onPassengersChanged,
+                        onChanged: (value) {
+                          _passengers = value;
+                          widget.onPassengersChanged?.call(value);
+                        },
                       ),
                     ],
                   );
@@ -533,10 +976,13 @@ class TripSearchFormView extends StatelessWidget {
                       children: [
                         Expanded(
                           child: _TripTextField(
-                            initialValue: fromCity,
+                            initialValue: _fromCity,
                             label: '出发地',
                             icon: Icons.trip_origin_rounded,
-                            onChanged: onFromCityChanged,
+                            onChanged: (value) {
+                              _fromCity = value;
+                              widget.onFromCityChanged?.call(value);
+                            },
                           ),
                         ),
                         const Padding(
@@ -545,10 +991,13 @@ class TripSearchFormView extends StatelessWidget {
                         ),
                         Expanded(
                           child: _TripTextField(
-                            initialValue: toCity,
+                            initialValue: _toCity,
                             label: '目的地',
                             icon: Icons.place_rounded,
-                            onChanged: onToCityChanged,
+                            onChanged: (value) {
+                              _toCity = value;
+                              widget.onToCityChanged?.call(value);
+                            },
                           ),
                         ),
                       ],
@@ -558,20 +1007,26 @@ class TripSearchFormView extends StatelessWidget {
                       children: [
                         Expanded(
                           child: _TripTextField(
-                            initialValue: date,
+                            initialValue: _date,
                             label: '日期',
                             icon: Icons.calendar_today_rounded,
-                            onChanged: onDateChanged,
+                            onChanged: (value) {
+                              _date = value;
+                              widget.onDateChanged?.call(value);
+                            },
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: _TripTextField(
-                            initialValue: passengers,
+                            initialValue: _passengers,
                             label: '人数',
                             icon: Icons.people_alt_rounded,
                             keyboardType: TextInputType.number,
-                            onChanged: onPassengersChanged,
+                            onChanged: (value) {
+                              _passengers = value;
+                              widget.onPassengersChanged?.call(value);
+                            },
                           ),
                         ),
                       ],
@@ -579,6 +1034,16 @@ class TripSearchFormView extends StatelessWidget {
                   ],
                 );
               },
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('trip_search_submit_button'),
+                onPressed: widget.onSubmit == null ? null : _submit,
+                icon: const Icon(Icons.send_rounded),
+                label: const Text('提交给简旅'),
+              ),
             ),
           ],
         ),
@@ -620,12 +1085,13 @@ class _TripTextField extends StatelessWidget {
 Catalog travelCatalog() {
   return BasicCatalogItems.asCatalog().copyWith(
     catalogId: 'com.1ztrip.travel_catalog',
-    newItems: [ticketCard, weatherCard, tripSearchForm],
+    newItems: [ticketCard, weatherCard, tripSearchForm, routeMapCard],
     systemPromptFragments: [
       'You are a travel assistant for 1zTrip. Help users with train tickets, weather inquiries, and trip planning.',
       'When users ask about trains or tickets, generate a TicketCard with the relevant information.',
       'When users ask about weather, generate a WeatherCard with the weather details.',
       'When users want to plan a trip, generate a TripSearchForm for them to fill in.',
+      'When showing an itinerary route with trusted coordinates, generate a RouteMapCard. If coordinates are unavailable, omit lat/lng and let the card render a timeline.',
     ],
   );
 }

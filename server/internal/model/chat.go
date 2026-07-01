@@ -43,8 +43,9 @@ type ChatCompletionChoice struct {
 }
 
 type ChatCompletionMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role      string          `json:"role"`
+	Content   string          `json:"content"`
+	ToolCalls []ToolCallChunk `json:"tool_calls,omitempty"`
 }
 
 type ChatCompletionUsage struct {

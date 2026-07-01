@@ -1,5 +1,7 @@
 import "package:flutter/material.dart";
 
+const _miSansFontFamily = 'MiSans';
+
 class MaterialTheme {
   final TextTheme textTheme;
 
@@ -339,7 +341,9 @@ class MaterialTheme {
     useMaterial3: true,
     brightness: colorScheme.brightness,
     colorScheme: colorScheme,
+    fontFamily: _miSansFontFamily,
     textTheme: textTheme.apply(
+      fontFamily: _miSansFontFamily,
       bodyColor: colorScheme.onSurface,
       displayColor: colorScheme.onSurface,
     ),

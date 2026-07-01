@@ -108,8 +108,9 @@ func (h *ChatHandler) CreateCompletion(c *gin.Context) {
 			{
 				Index: 0,
 				Message: model.ChatCompletionMessage{
-					Role:    "assistant",
-					Content: result.Content,
+					Role:      "assistant",
+					Content:   result.Content,
+					ToolCalls: genUIToolCallChunks(result.GenUIChunks),
 				},
 				FinishReason: "stop",
 			},
@@ -230,7 +231,7 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 				chunks = nil
 				continue
 			}
-			if err := writeCompletionChunk(c, id, created, responseModelName, chunk.Content); err != nil {
+			if err := writeCompletionAgentChunk(c, id, created, responseModelName, chunk); err != nil {
 				return
 			}
 		case err, ok := <-errs:
@@ -344,6 +345,45 @@ func writeCompletionChunk(c *gin.Context, id string, created int64, modelName st
 			{Index: 0, Delta: model.ChatCompletionChunkDelta{Content: content}},
 		},
 	})
+}
+
+func writeCompletionAgentChunk(c *gin.Context, id string, created int64, modelName string, chunk agent.ChatChunk) error {
+	if chunk.Type == agent.ChunkTypeGenUI {
+		return writeSSE(c, model.ChatCompletionChunk{
+			ID:      id,
+			Object:  "chat.completion.chunk",
+			Created: created,
+			Model:   modelName,
+			Choices: []model.ChatCompletionChunkChoice{
+				{Index: 0, Delta: model.ChatCompletionChunkDelta{
+					ToolCalls: genUIToolCallChunks([]agent.ChatChunk{chunk}),
+				}},
+			},
+		})
+	}
+	return writeCompletionChunk(c, id, created, modelName, chunk.Content)
+}
+
+func genUIToolCallChunks(chunks []agent.ChatChunk) []model.ToolCallChunk {
+	if len(chunks) == 0 {
+		return nil
+	}
+	out := make([]model.ToolCallChunk, 0, len(chunks))
+	for _, chunk := range chunks {
+		if chunk.Type != agent.ChunkTypeGenUI {
+			continue
+		}
+		out = append(out, model.ToolCallChunk{
+			Index: len(out),
+			ID:    fmt.Sprintf("call_genui_%d", len(out)),
+			Type:  "function",
+			Function: model.FunctionCallChunk{
+				Name:      chunk.ToolName,
+				Arguments: chunk.Content,
+			},
+		})
+	}
+	return out
 }
 
 func writeStreamError(c *gin.Context, code constants.ErrCode, message string) error {

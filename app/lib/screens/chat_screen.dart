@@ -1,15 +1,16 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:f_1ztrip/errors/app_error.dart';
+import 'package:f_1ztrip/genui/a2ui_helpers.dart';
 import 'package:f_1ztrip/genui/catalog_items.dart';
 import 'package:f_1ztrip/genui/genui_transport.dart';
+import 'package:f_1ztrip/widgets/app_markdown.dart';
+import 'package:f_1ztrip/widgets/app_toast.dart';
 import 'package:f_1ztrip/widgets/travel_ui.dart';
 import 'package:gap/gap.dart';
 import 'package:genui/genui.dart' as genui;
-import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
@@ -109,16 +110,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         fallbackMessage: '助手返回的内容暂时无法处理，请稍后重试。',
       );
       logAppError(error);
+      showErrorToast(context, error);
       setState(() {
         _activeAssistantEntryIndex = null;
         _isLoading = false;
-        _entries.add(
-          _ChatEntry.message(
-            _ChatMessage(role: 'assistant', content: error.displayMessage),
-          ),
-        );
       });
-      _scrollToBottom();
     }
   }
 
@@ -132,34 +128,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       fallbackMessage: '助手返回的内容暂时无法处理，请稍后重试。',
     );
     logAppError(appError);
+    showErrorToast(context, appError);
     setState(() {
       _activeAssistantEntryIndex = null;
       _isLoading = false;
-      _entries.add(
-        _ChatEntry.message(
-          _ChatMessage(role: 'assistant', content: appError.displayMessage),
-        ),
-      );
     });
-    _scrollToBottom();
   }
 
   Future<void> _loadHistory() async {
     if (_conversationId == null) return;
     try {
       final api = ref.read(apiServiceProvider);
-      final data = await api.getConversation(_conversationId!);
-      final msgs = data['messages'] as List? ?? [];
+      final history = await api.getConversation(_conversationId!);
       if (!mounted) return;
       setState(() {
         _entries.clear();
         _activeAssistantEntryIndex = null;
-        for (final msg in msgs) {
-          final role = msg['role'] as String;
-          final content = _stripA2uiJsonBlocks(msg['content'] as String);
+        for (final msg in history.messages) {
+          final content = stripA2uiJsonBlocks(msg.content);
           if (content.trim().isEmpty) continue;
           _entries.add(
-            _ChatEntry.message(_ChatMessage(role: role, content: content)),
+            _ChatEntry.message(_ChatMessage(role: msg.role, content: content)),
           );
         }
       });
@@ -173,47 +162,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         fallbackMessage: '暂时无法加载这段会话的历史记录。',
       );
       logAppError(error);
-    }
-  }
-
-  String _stripA2uiJsonBlocks(String content) {
-    var sanitized = content;
-    final fencedJsonPattern = RegExp(
-      r'```(?:json)?\s*([\s\S]*?)\s*```',
-      caseSensitive: false,
-    );
-
-    sanitized = sanitized.replaceAllMapped(fencedJsonPattern, (match) {
-      final jsonText = match.group(1)?.trim() ?? '';
-      return _isA2uiJson(jsonText) ? '' : match.group(0)!;
-    });
-
-    return sanitized.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
-  }
-
-  bool _isA2uiJson(String value) {
-    try {
-      final decoded = jsonDecode(value);
-      if (decoded is Map<String, dynamic>) {
-        return _isA2uiJsonMap(decoded);
+      if (mounted) {
+        showErrorToast(context, error);
       }
-      if (decoded is List) {
-        return decoded.any((item) {
-          return item is Map<String, dynamic> && _isA2uiJsonMap(item);
-        });
-      }
-    } catch (_) {
-      return false;
     }
-    return false;
-  }
-
-  bool _isA2uiJsonMap(Map<String, dynamic> json) {
-    return json['version'] == 'v0.9' &&
-        (json.containsKey('createSurface') ||
-            json.containsKey('updateComponents') ||
-            json.containsKey('updateDataModel') ||
-            json.containsKey('deleteSurface'));
   }
 
   void _scrollToBottom() {
@@ -283,16 +235,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
       logAppError(error);
       if (mounted) {
+        showErrorToast(context, error);
         setState(() {
           _activeAssistantEntryIndex = null;
-          _entries.add(
-            _ChatEntry.message(
-              _ChatMessage(role: 'assistant', content: error.displayMessage),
-            ),
-          );
           _isLoading = false;
         });
-        _scrollToBottom();
       }
     }
   }
@@ -407,7 +354,7 @@ class _MessageBubble extends StatelessWidget {
             color: isUser ? colorScheme.onPrimary : colorScheme.onSurface,
             height: 1.45,
           ),
-          child: GptMarkdown(message.content),
+          child: AppMarkdown(message.content),
         ),
       ),
     );

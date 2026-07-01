@@ -16,6 +16,17 @@ class AuthNotifier extends AsyncNotifier<bool> {
     try {
       final api = ref.read(apiServiceProvider);
       await api.loadToken();
+      if (api.isAuthenticated) {
+        try {
+          await api.refresh();
+        } catch (e, stackTrace) {
+          await api.clearToken();
+          logAppError(
+            AppError.from(e, area: 'AUTH-REFRESH', stackTrace: stackTrace),
+          );
+          return false;
+        }
+      }
       return api.isAuthenticated;
     } catch (e, stackTrace) {
       logAppError(AppError.from(e, area: 'AUTH-GATE', stackTrace: stackTrace));
@@ -43,13 +54,13 @@ class AuthNotifier extends AsyncNotifier<bool> {
 }
 
 final conversationsProvider =
-    AsyncNotifierProvider<ConversationsNotifier, List<dynamic>>(() {
+    AsyncNotifierProvider<ConversationsNotifier, List<ConversationSummary>>(() {
       return ConversationsNotifier();
     });
 
-class ConversationsNotifier extends AsyncNotifier<List<dynamic>> {
+class ConversationsNotifier extends AsyncNotifier<List<ConversationSummary>> {
   @override
-  Future<List<dynamic>> build() async {
+  Future<List<ConversationSummary>> build() async {
     try {
       final api = ref.read(apiServiceProvider);
       return api.listConversations();
