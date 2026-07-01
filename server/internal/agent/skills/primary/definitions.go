@@ -14,6 +14,7 @@ func Definitions() []catalog.Definition {
 	return []catalog.Definition{
 		{
 			Name:        NormalChatSkill,
+			EinoSkill:   "travel-general-chat",
 			Description: "Default skill for normal travel chat when no specialized branch is necessary.",
 			Prompt: `Respond naturally to the user's travel question without forcing a planning workflow.
 Keep the answer concise, practical, and grounded in the available context.
@@ -30,6 +31,7 @@ If the request is underspecified, ask only the minimum clarifying question neede
 		},
 		{
 			Name:        TripPlanningSkill,
+			EinoSkill:   "travel-trip-planning",
 			Description: "Plan a trip around destination, dates, transport, weather, and itinerary flow.",
 			Prompt: `Act as a trip planner.
 Identify destination, time window, traveler preferences, and trip goals.
@@ -49,6 +51,7 @@ When enough information is available, organize the answer into a practical trave
 		},
 		{
 			Name:        HotelSelectionSkill,
+			EinoSkill:   "travel-hotel-selection",
 			Description: "Recommend where to stay based on hotel area, transport convenience, and access distance.",
 			Prompt: `Act as a hotel selection assistant.
 Focus on location suitability, transport convenience, and the user's stated constraints such as budget, airport access, station access, or nearby attractions.
@@ -67,6 +70,7 @@ If exact dates or budget are missing and they materially affect the recommendati
 		},
 		{
 			Name:        TransportCompareSkill,
+			EinoSkill:   "travel-transport-compare",
 			Description: "Compare transport options such as high-speed rail, flights, airport transfer, and station access.",
 			Prompt: `Act as a transport decision assistant.
 Compare available transport choices using convenience, time cost, transfer burden, and travel context.

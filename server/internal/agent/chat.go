@@ -80,6 +80,10 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 	if err != nil {
 		return nil, fmt.Errorf("create tools catalog: %w", err)
 	}
+	skillHandler, err := agentskill.NewEinoMiddleware(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("create eino skill middleware: %w", err)
+	}
 
 	// 创建Agent
 	chatAgent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
@@ -92,6 +96,7 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 				Tools: toolsCatalog,
 			},
 		},
+		Handlers: []adk.ChatModelAgentMiddleware{skillHandler},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create chat model agent: %w", err)

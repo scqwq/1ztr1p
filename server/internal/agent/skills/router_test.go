@@ -90,7 +90,7 @@ func TestExecutorBuildPromptIncludesPrimaryAndAddon(t *testing.T) {
 	if prompt == "" {
 		t.Fatal("BuildPrompt() returned empty prompt")
 	}
-	if !containsAllString(prompt, []string{TransportCompareSkill, HotelSelectionSkill, AirportDistanceAddonSkill, "Primary composition guidance:", "Tool strategy:", "Output requirements:"}) {
+	if !containsAllString(prompt, []string{"travel-transport-compare", "travel-hotel-selection", "travel-airport-distance", "Recommended Eino skill loading order:", "Primary composition guidance:", "Skill execution policy:"}) {
 		t.Fatalf("BuildPrompt() missing expected sections:\n%s", prompt)
 	}
 }

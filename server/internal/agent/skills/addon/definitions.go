@@ -14,6 +14,7 @@ func Definitions() []catalog.Definition {
 	return []catalog.Definition{
 		{
 			Name:        WeatherAddonSkill,
+			EinoSkill:   "travel-weather-check",
 			Description: "Add weather awareness to the answer when destination and dates are relevant.",
 			Prompt: `If destination and time information are available, consider weather as a decision factor.
 Reflect weather impact on activities, clothing, timing, or transport reliability.`,
@@ -28,6 +29,7 @@ Reflect weather impact on activities, clothing, timing, or transport reliability
 		},
 		{
 			Name:        StationDistanceAddonSkill,
+			EinoSkill:   "travel-station-distance",
 			Description: "Add railway-station distance and transfer convenience evaluation.",
 			Prompt: `When lodging or itinerary decisions involve a railway station, evaluate the commute burden to and from the station.
 Prefer recommendations that balance access convenience with overall trip quality.`,
@@ -42,6 +44,7 @@ Prefer recommendations that balance access convenience with overall trip quality
 		},
 		{
 			Name:        AirportDistanceAddonSkill,
+			EinoSkill:   "travel-airport-distance",
 			Description: "Add airport distance and airport-transfer convenience evaluation.",
 			Prompt:      `When lodging or itinerary decisions involve an airport, evaluate airport transfer convenience and likely travel burden.`,
 			ToolStrategy: []string{
@@ -55,6 +58,7 @@ Prefer recommendations that balance access convenience with overall trip quality
 		},
 		{
 			Name:        BudgetControlAddonSkill,
+			EinoSkill:   "travel-budget-control",
 			Description: "Add budget-awareness to recommendations and comparisons.",
 			Prompt: `Treat budget as a hard constraint when the user clearly states it.
 Prefer options that fit the budget while preserving core convenience requirements.`,

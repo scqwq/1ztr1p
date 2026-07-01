@@ -32,20 +32,32 @@ func NewExecutor() *Executor {
 func (e *Executor) BuildPrompt(route RouteResult) string {
 	primaries := e.normalizePrimaries(route.PrimarySkills)
 	addons := e.normalizeAddons(route.Addons)
-	leadPrimary := primaries[0]
-	leadPrimaryDef := e.registry.MustDefinition(leadPrimary)
+	plan := e.buildExecutionPlan(primaries, addons)
 
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(runtimeFrameworkPrompt))
 	b.WriteString("\n\n")
 	b.WriteString("Lead primary skill: ")
-	b.WriteString(leadPrimaryDef.Name)
+	b.WriteString(plan.LeadPrimary.BusinessName)
 	b.WriteString("\n")
 	b.WriteString("Lead primary description: ")
-	b.WriteString(leadPrimaryDef.Description)
+	b.WriteString(plan.LeadPrimary.Description)
 	b.WriteString("\n")
+	if len(plan.Skills) > 0 {
+		b.WriteString("Recommended Eino skill loading order:\n")
+		for index, planned := range plan.Skills {
+			b.WriteString(fmt.Sprintf("%d. ", index+1))
+			b.WriteString(planned.EinoName)
+			b.WriteString(" <- ")
+			b.WriteString(planned.BusinessName)
+			b.WriteString(" (")
+			b.WriteString(planned.Role)
+			b.WriteString(")")
+			b.WriteString("\n")
+		}
+	}
 	if len(primaries) > 1 {
-		b.WriteString("Active primary skill stack:\n")
+		b.WriteString("Active business primary skill stack:\n")
 		for _, primary := range primaries {
 			def := e.registry.MustDefinition(primary)
 			b.WriteString("- ")
@@ -73,16 +85,11 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 		b.WriteString("The router suggests a follow-up question may be needed before a detailed answer.\n")
 	}
 
-	// 超级拼装
-	b.WriteString("\nPrimary skill instructions:\n")
-	for _, primary := range primaries {
-		def := e.registry.MustDefinition(primary)
-		b.WriteString("- ")
-		b.WriteString(def.Name)
-		b.WriteString(": ")
-		b.WriteString(strings.TrimSpace(def.Prompt))
-		b.WriteString("\n")
-	}
+	b.WriteString("\nSkill execution policy:\n")
+	b.WriteString("- Use the Eino `skill` tool to load each recommended skill before drafting the final answer.\n")
+	b.WriteString("- Read primary-role skills first, then read addon-role skills as constraints.\n")
+	b.WriteString("- Do not dump raw skill content back to the user; absorb it and answer naturally.\n")
+	b.WriteString("- If a loaded skill conflicts with the current request, explain the conflict and resolve it conservatively.\n")
 
 	composition := e.buildPrimaryCompositionGuidance(primaries)
 	if composition != "" {
@@ -92,7 +99,7 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 	}
 
 	if len(addons) > 0 {
-		b.WriteString("\nActive addon skills:\n")
+		b.WriteString("\nActive business addon skills:\n")
 		for _, addon := range addons {
 			def := e.registry.MustDefinition(addon)
 			b.WriteString("- ")
@@ -102,46 +109,6 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 			b.WriteString("\n")
 		}
 
-		b.WriteString("\nAddon instructions:\n")
-		for _, addon := range addons {
-			def := e.registry.MustDefinition(addon)
-			b.WriteString("- ")
-			b.WriteString(strings.TrimSpace(def.Prompt))
-			b.WriteString("\n")
-		}
-	}
-
-	// 把所有生效技能的策略和输出要求合并，再统一去重。
-	toolStrategy := make([]string, 0)
-	outputRequirements := make([]string, 0)
-	for _, primary := range primaries {
-		def := e.registry.MustDefinition(primary)
-		toolStrategy = dedupeStrings(append(toolStrategy, def.ToolStrategy...))
-		outputRequirements = dedupeStrings(append(outputRequirements, def.OutputRequirements...))
-	}
-
-	for _, addon := range addons {
-		def := e.registry.MustDefinition(addon)
-		toolStrategy = dedupeStrings(append(toolStrategy, def.ToolStrategy...))
-		outputRequirements = dedupeStrings(append(outputRequirements, def.OutputRequirements...))
-	}
-
-	if len(toolStrategy) > 0 {
-		b.WriteString("\nTool strategy:\n")
-		for _, item := range toolStrategy {
-			b.WriteString("- ")
-			b.WriteString(item)
-			b.WriteString("\n")
-		}
-	}
-
-	if len(outputRequirements) > 0 {
-		b.WriteString("\nOutput requirements:\n")
-		for _, item := range outputRequirements {
-			b.WriteString("- ")
-			b.WriteString(item)
-			b.WriteString("\n")
-		}
 	}
 
 	return strings.TrimSpace(b.String())
@@ -204,6 +171,50 @@ func (e *Executor) normalizeAddons(addons []string) []string {
 		out = append(out, addon)
 	}
 	return out
+}
+
+func (e *Executor) buildExecutionPlan(primaries []string, addons []string) ExecutionPlan {
+	planned := make([]PlannedSkill, 0, len(primaries)+len(addons))
+	seen := make(map[string]struct{}, len(primaries)+len(addons))
+
+	appendSkill := func(name string, role string) {
+		def := e.registry.MustDefinition(name)
+		if strings.TrimSpace(def.EinoSkill) == "" {
+			return
+		}
+		if _, ok := seen[def.EinoSkill]; ok {
+			return
+		}
+		seen[def.EinoSkill] = struct{}{}
+		planned = append(planned, PlannedSkill{
+			BusinessName: def.Name,
+			EinoName:     def.EinoSkill,
+			Role:         role,
+			Description:  def.Description,
+		})
+	}
+
+	for _, primary := range primaries {
+		appendSkill(primary, "primary")
+	}
+	for _, addon := range addons {
+		appendSkill(addon, "addon")
+	}
+
+	if len(planned) == 0 {
+		def := e.registry.MustDefinition(NormalChatSkill)
+		planned = append(planned, PlannedSkill{
+			BusinessName: def.Name,
+			EinoName:     def.EinoSkill,
+			Role:         "primary",
+			Description:  def.Description,
+		})
+	}
+
+	return ExecutionPlan{
+		LeadPrimary: planned[0],
+		Skills:      planned,
+	}
 }
 
 // dedupeStrings 在保持原顺序的前提下去重，避免提示词里出现重复句子。
