@@ -42,7 +42,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon/
-    - assets/icon/3d_clips/
     - assets/images/
   fonts:
     - family: MiSans

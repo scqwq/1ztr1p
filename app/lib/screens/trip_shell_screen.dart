@@ -1,22 +1,26 @@
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
+import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:f_1ztrip/router/app_router.dart';
 import 'package:f_1ztrip/router/navigation.dart';
 import 'package:f_1ztrip/screens/async_plan_screen.dart';
 import 'package:f_1ztrip/screens/destination_search_screen.dart';
-import 'package:f_1ztrip/screens/itinerary_list_screen.dart';
-import 'package:f_1ztrip/screens/message_center_screen.dart';
-import 'package:f_1ztrip/screens/place_detail_screen.dart';
 import 'package:f_1ztrip/screens/user_profile_screen.dart';
 import 'package:f_1ztrip/services/location_service.dart';
 import 'package:f_1ztrip/widgets/app_toast.dart';
-import 'package:f_1ztrip/widgets/jian_design.dart';
 import 'package:f_1ztrip/widgets/mock_map_canvas.dart';
-import 'package:f_1ztrip/widgets/travel_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:latlong2/latlong.dart';
+
+const _jianIconAsset = 'assets/icon/1ztrip.png';
+const _jianBlue = Color(0xff159df2);
+const _jianCyan = Color(0xff19c7df);
+const _jianTeal = Color(0xff33d7bd);
+const _jianInk = Color(0xff073f5f);
+const _jianMuted = Color(0xff6d8796);
+const _jianSurface = Color(0xfff2fbff);
 
 class TripShellScreen extends StatefulWidget {
   const TripShellScreen({super.key});
@@ -39,33 +43,32 @@ class _TripShellScreenState extends State<TripShellScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: JianPalette.canvas,
-      extendBody: true,
-      body: Stack(
+      backgroundColor: _jianSurface,
+      body: IndexedStack(
+        index: _selectedIndex,
         children: [
-          IndexedStack(
-            index: _selectedIndex,
-            children: [
-              TripHomeScreen(onCreatePlan: _openDestinationSearch),
-              const ItineraryListScreen(),
-              const ExploreMapScreen(),
-              const UserProfileScreen(showCloseButton: false),
-            ],
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                child: _TripBottomNavigation(
-                  selectedIndex: _selectedIndex,
-                  onTabSelected: (index) => setState(() => _selectedIndex = index),
-                ),
-              ),
-            ),
-          ),
+          TripHomeScreen(onCreatePlan: _openDestinationSearch),
+          const TicketPlanningTab(),
+          const ExploreMapScreen(),
         ],
+      ),
+      floatingActionButton: _selectedIndex == 0
+          ? FloatingActionButton(
+              key: const Key('trip_create_fab'),
+              tooltip: '创建计划',
+              onPressed: _openDestinationSearch,
+              backgroundColor: _jianBlue,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Icon(Icons.add_rounded, size: 34),
+            )
+          : null,
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      bottomNavigationBar: TripBottomNavigation(
+        selectedIndex: _selectedIndex,
+        onTabSelected: (index) => setState(() => _selectedIndex = index),
       ),
     );
   }
@@ -84,301 +87,1165 @@ class TripHomeScreen extends StatelessWidget {
     );
   }
 
-  void _openQuickPrompt(BuildContext context, String prompt) {
-    pushAppRoute<void>(
+  void _openPlan(BuildContext context, MockTravelPlan plan) {
+    Navigator.push(
       context,
-      AppRoutes.asyncPlan,
-      extra: AsyncPlanRouteExtra(
-        initialPrompt: prompt,
-        autoSubmit: true,
-        initialTitle: '快捷服务',
+      MaterialPageRoute(
+        builder: (_) => _FeaturePlaceholderScreen(
+          title: plan.title,
+          body: '这里会展示${plan.destination}的计划详情、地点清单和路线进度。',
+        ),
       ),
-      fallbackBuilder: (_) => AsyncPlanScreen(
-        initialPrompt: prompt,
-        autoSubmit: true,
-        initialTitle: '快捷服务',
-      ),
-    );
-  }
-
-  void _openPlace(BuildContext context, String title, String subtitle) {
-    pushAppRoute<void>(
-      context,
-      AppRoutes.placeDetail,
-      extra: PlaceDetailRouteExtra(
-        name: title,
-        subtitle: subtitle,
-        description: '$title 适合作为旅程中的重点停留点，先收藏，再交给简旅生成按天路线。',
-      ),
-      fallbackBuilder: (_) => PlaceDetailScreen(name: title, subtitle: subtitle),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final quickEntries = [
-      (
-        asset: 'assets/icon/3d_clips/map.png',
-        fallbackAsset: 'assets/icon/3d_clips/map.png',
-        label: '行程规划',
-        action: () => onCreatePlan(),
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final horizontalPadding = constraints.maxWidth >= 640 ? 32.0 : 22.0;
+          return ListView(
+            key: const Key('trip_home_scroll'),
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              24,
+              horizontalPadding,
+              40,
+            ),
+            children: [
+              _TripHomeHeader(onSearch: () => _openSearch(context)),
+              const Gap(24),
+              _HomePlanBanner(onCreatePlan: onCreatePlan),
+              const Gap(28),
+              Row(
+                children: [
+                  Text(
+                    '我的计划',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      color: _jianInk,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: () {},
+                    label: const Text('查看全部'),
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    iconAlignment: IconAlignment.end,
+                    style: TextButton.styleFrom(foregroundColor: _jianBlue),
+                  ),
+                ],
+              ),
+              const Gap(14),
+              SizedBox(
+                height: 238,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: mockTravelPlans.length,
+                  separatorBuilder: (_, _) => const Gap(16),
+                  itemBuilder: (context, index) {
+                    final plan = mockTravelPlans[index];
+                    return SizedBox(
+                      width: constraints.maxWidth >= 640 ? 360 : 284,
+                      child: _PlanCard(
+                        plan: plan,
+                        onTap: () => _openPlan(context, plan),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
       ),
-      (
-        asset: 'assets/icon/3d_clips/credit-card.png',
-        fallbackAsset: 'assets/icon/3d_clips/wallet.png',
-        label: '机票火车票',
-        action: () => _openQuickPrompt(
-          context,
-          '帮我比较下周五上海到杭州的高铁和机票，优先推荐省时省心的方案。',
-        ),
-      ),
-      (
-        asset: 'assets/icon/3d_clips/bag.png',
-        fallbackAsset: 'assets/icon/3d_clips/bag.png',
-        label: '酒店住宿',
-        action: () => _openQuickPrompt(
-          context,
-          '帮我推荐适合家庭出游、靠近西湖的酒店，预算每晚 600 元左右。',
-        ),
-      ),
-      (
-        asset: 'assets/icon/3d_clips/location.png',
-        fallbackAsset: 'assets/icon/3d_clips/location.png',
-        label: '景点门票',
-        action: () => _openPlace(context, '灵隐寺', '浙江省杭州市西湖区灵隐路法云弄1号'),
-      ),
-      (
-        asset: 'assets/icon/3d_clips/thumb.png',
-        fallbackAsset: 'assets/icon/3d_clips/thumb.png',
-        label: '更多',
-        action: () => pushAppRoute<void>(
-          context,
-          AppRoutes.profile,
-          fallbackBuilder: (_) => const UserProfileScreen(),
-        ),
-      ),
-    ];
+    );
+  }
+}
 
-    return JianGradientShell(
-      height: 325,
-      child: SafeArea(
-        child: ListView(
-          key: const Key('trip_home_scroll'),
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 120),
-          children: [
-            Row(
+class _TripHomeHeader extends StatelessWidget {
+  final VoidCallback onSearch;
+
+  const _TripHomeHeader({required this.onSearch});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const _JianTripLogo(size: 48),
+        const Gap(12),
+        Expanded(
+          child: Text(
+            '简旅',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              color: _jianInk,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+        IconButton(
+          key: const Key('trip_home_search_button'),
+          tooltip: '搜索',
+          onPressed: onSearch,
+          icon: const Icon(Icons.search_rounded),
+          color: _jianInk,
+          iconSize: 34,
+        ),
+        const Gap(10),
+        IconButton.filledTonal(
+          tooltip: '个人中心',
+          onPressed: () {
+            pushAppRoute<void>(
+              context,
+              AppRoutes.profile,
+              fallbackBuilder: (_) => const UserProfileScreen(),
+            );
+          },
+          icon: const Icon(Icons.person_outline_rounded),
+          style: IconButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: _jianMuted,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HomePlanBanner extends StatelessWidget {
+  final VoidCallback onCreatePlan;
+
+  const _HomePlanBanner({required this.onCreatePlan});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [_jianTeal, _jianCyan, _jianBlue],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: _jianBlue.withValues(alpha: 0.22),
+            blurRadius: 26,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -34,
+            top: -28,
+            child: Icon(
+              Icons.explore_rounded,
+              size: 148,
+              color: Colors.white.withValues(alpha: 0.16),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const ZTripBrandMark(size: 52),
-                const Gap(12),
-                Text(
-                  '简旅',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w900,
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    child: Text(
+                      'AI 旅行灵感台',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
                   ),
                 ),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => pushAppRoute<void>(
-                    context,
-                    AppRoutes.messages,
-                    fallbackBuilder: (_) => const MessageCenterScreen(),
-                  ),
-                  icon: const Icon(
-                    Icons.notifications_none_rounded,
+                const Gap(18),
+                Text(
+                  '把想去的地方，整理成会动的路线',
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                     color: Colors.white,
-                    size: 28,
+                    fontWeight: FontWeight.w900,
+                    height: 1.12,
+                  ),
+                ),
+                const Gap(10),
+                Text(
+                  '从一个目的地开始，简旅会帮你拆成地点、区域和可执行计划。',
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    color: Colors.white.withValues(alpha: 0.88),
+                    height: 1.45,
+                  ),
+                ),
+                const Gap(20),
+                FilledButton.icon(
+                  key: const Key('home_create_plan_button'),
+                  onPressed: onCreatePlan,
+                  icon: const Icon(Icons.add_location_alt_rounded),
+                  label: const Text('创建计划'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: _jianInk,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 14,
+                    ),
                   ),
                 ),
               ],
             ),
-            const Gap(20),
-            Text(
-              '你好，旅行者',
-              style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w900,
-              ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlanCard extends StatelessWidget {
+  final MockTravelPlan plan;
+  final VoidCallback onTap;
+
+  const _PlanCard({required this.plan, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '打开计划${plan.title}',
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(26),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: Key('plan_card_${plan.id}'),
+          onTap: onTap,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(color: _jianBlue.withValues(alpha: 0.10)),
+              borderRadius: BorderRadius.circular(26),
+              boxShadow: [
+                BoxShadow(
+                  color: _jianBlue.withValues(alpha: 0.08),
+                  blurRadius: 22,
+                  offset: const Offset(0, 10),
+                ),
+              ],
             ),
-            const Gap(8),
-            Text(
-              '为你开启美好旅程',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                color: Colors.white.withValues(alpha: 0.94),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const Gap(24),
-            JianSearchPill(
-              key: const Key('home_search_entry'),
-              hint: '搜索目的地 / 景点 / 酒店 / 攻略',
-              onTap: () => _openSearch(context),
-            ),
-            const Gap(18),
-            JianSectionCard(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  for (final entry in quickEntries)
-                    Expanded(
-                      child: Jian3dIconTile(
-                        assetPath: entry.asset.replaceAll('\\', '/'),
-                        label: entry.label,
-                        onTap: entry.action,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const Gap(18),
-            JianSectionCard(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  JianSectionHeader(
-                    title: '智能行程规划',
-                    actionLabel: '更多',
-                    onActionTap: onCreatePlan,
-                  ),
-                  const Gap(14),
                   Row(
                     children: [
-                      Expanded(
-                        flex: 11,
-                        child: SizedBox(
-                          height: 182,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(22),
-                            child: const TravelPhotoImage(
-                              photo: TravelPhotos.westLake,
-                              height: 182,
-                              borderRadius: 22,
-                            ),
-                          ),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: Image.asset(
+                          plan.assetPath,
+                          width: 72,
+                          height: 72,
+                          fit: BoxFit.cover,
+                          semanticLabel: plan.title,
                         ),
                       ),
-                      const Gap(14),
+                      const Gap(12),
                       Expanded(
-                        flex: 13,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              children: const [
-                                Expanded(
+                              children: [
+                                Flexible(
                                   child: Text(
-                                    '杭州 4 日游',
-                                    style: TextStyle(
-                                      color: JianPalette.ink,
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w900,
-                                    ),
+                                    plan.statusLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(
+                                          color: _jianBlue,
+                                          fontWeight: FontWeight.w900,
+                                        ),
                                   ),
                                 ),
-                                JianBadge(label: '热门推荐'),
+                                const Gap(6),
+                                const Icon(
+                                  Icons.trip_origin_rounded,
+                                  color: _jianTeal,
+                                  size: 14,
+                                ),
                               ],
                             ),
-                            const Gap(14),
-                            const _MetaRow(
-                              icon: Icons.calendar_month_rounded,
-                              label: '6月1日 - 6月4日',
-                            ),
-                            const Gap(8),
-                            const Text(
-                              '亮点：西湖 · 灵隐寺 · 西溪湿地 · 宋城',
-                              style: TextStyle(
-                                color: JianPalette.muted,
-                                fontSize: 15,
-                                height: 1.4,
-                              ),
-                            ),
-                            const Gap(16),
-                            JianPrimaryButton(
-                              label: '查看行程',
-                              onPressed: onCreatePlan,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 14,
-                              ),
+                            const Gap(5),
+                            Text(
+                              plan.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(
+                                    color: _jianInk,
+                                    fontWeight: FontWeight.w900,
+                                    height: 1.12,
+                                  ),
                             ),
                           ],
                         ),
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-            const Gap(18),
-            JianSectionCard(
-              child: Column(
-                children: [
-                  JianSectionHeader(title: '出行推荐', actionLabel: '更多'),
-                  const Gap(14),
+                  const Gap(10),
+                  Text(
+                    plan.summary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: _jianMuted,
+                      height: 1.35,
+                    ),
+                  ),
+                  const Spacer(),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: plan.progress,
+                      minHeight: 6,
+                      backgroundColor: const Color(0xffe5f5fb),
+                      color: _jianBlue,
+                    ),
+                  ),
+                  const Gap(8),
                   Row(
-                    children: const [
-                      Expanded(
-                        child: _TravelDealCard(
-                          title: '机票推荐',
-                          route: '上海 → 北京',
-                          date: '6月1日 周六',
-                          price: '¥620 起',
-                          imageAsset: 'assets/images/plane_window.jpg',
+                    children: [
+                      _PlanMetaChip(
+                        icon: Icons.place_rounded,
+                        label: plan.destination,
+                      ),
+                      const Gap(8),
+                      _PlanMetaChip(
+                        icon: Icons.calendar_month_rounded,
+                        label: plan.dateRange,
+                      ),
+                    ],
+                  ),
+                  const Gap(8),
+                  Row(
+                    children: [
+                      Text(
+                        '${plan.placeCount} 个地点',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: _jianInk,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
-                      Gap(12),
-                      Expanded(
-                        child: _TravelDealCard(
-                          title: '高铁推荐',
-                          route: '上海 → 杭州',
-                          date: '6月1日 周六',
-                          price: '¥73 起',
-                          imageAsset: 'assets/images/beijing_tianjin_train.jpg',
-                        ),
+                      const Spacer(),
+                      Text(
+                        plan.updatedLabel,
+                        style: Theme.of(
+                          context,
+                        ).textTheme.labelMedium?.copyWith(color: _jianMuted),
                       ),
                     ],
                   ),
                 ],
               ),
             ),
-            const Gap(18),
-            JianSectionCard(
-              child: Column(
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanMetaChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _PlanMetaChip({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Flexible(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xffeffaff),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: _jianBlue, size: 14),
+              const Gap(4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: _jianInk,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class TicketPlanningTab extends StatefulWidget {
+  const TicketPlanningTab({super.key});
+
+  @override
+  State<TicketPlanningTab> createState() => _TicketPlanningTabState();
+}
+
+class _TicketPlanningTabState extends State<TicketPlanningTab> {
+  final _originController = TextEditingController();
+  final _destinationController = TextEditingController();
+  final _budgetController = TextEditingController();
+  final _latestArrivalController = TextEditingController();
+  final _seatController = TextEditingController();
+  final _noteController = TextEditingController();
+  DateTime? _departureDate;
+  String _preference = '综合最优';
+  bool _acceptTransfer = true;
+
+  @override
+  void dispose() {
+    _originController.dispose();
+    _destinationController.dispose();
+    _budgetController.dispose();
+    _latestArrivalController.dispose();
+    _seatController.dispose();
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDepartureDate() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _departureDate ?? today,
+      firstDate: today,
+      lastDate: DateTime(today.year + 1, today.month, today.day),
+      helpText: '选择出发日期',
+      cancelText: '取消',
+      confirmText: '确定',
+    );
+    if (picked == null) return;
+    setState(() => _departureDate = picked);
+  }
+
+  void _swapRoute() {
+    setState(() {
+      final origin = _originController.text;
+      _originController.text = _destinationController.text;
+      _destinationController.text = origin;
+    });
+  }
+
+  Future<void> _pickTicketCity({required bool origin}) async {
+    final controller = origin ? _originController : _destinationController;
+    final selected = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => DestinationSearchScreen(
+          selectionMode: true,
+          title: origin ? '选择出发城市' : '选择到达城市',
+          initialQuery: controller.text.trim(),
+        ),
+      ),
+    );
+    if (selected == null || selected.trim().isEmpty) return;
+    setState(() => controller.text = selected.trim());
+  }
+
+  void _submitTicketPlan() {
+    final origin = _originController.text.trim();
+    final destination = _destinationController.text.trim();
+    if (origin.isEmpty) {
+      showErrorMessageToast(context, '请先填写出发地。', title: '缺少出发地');
+      return;
+    }
+    if (destination.isEmpty) {
+      showErrorMessageToast(context, '请先填写目的地。', title: '缺少目的地');
+      return;
+    }
+    if (origin == destination) {
+      showErrorMessageToast(context, '出发地和目的地不能相同。', title: '路线无效');
+      return;
+    }
+    final departureDate = _departureDate;
+    if (departureDate == null) {
+      showErrorMessageToast(context, '请选择计划出发日期。', title: '缺少日期');
+      return;
+    }
+
+    final request = _buildTicketRequest(
+      origin: origin,
+      destination: destination,
+      departureDate: departureDate,
+    );
+    final prompt = buildTicketPlanPrompt(request);
+    final title = '$origin 到 $destination 车票规划';
+    pushAppRoute<void>(
+      context,
+      AppRoutes.asyncPlan,
+      extra: AsyncPlanRouteExtra(
+        initialPrompt: prompt,
+        autoSubmit: true,
+        initialTitle: title,
+        ticketRequest: request,
+      ),
+      fallbackBuilder: (_) => AsyncPlanScreen(
+        initialPrompt: prompt,
+        autoSubmit: true,
+        initialTitle: title,
+        ticketRequest: request,
+      ),
+    );
+  }
+
+  TicketPlanRequest _buildTicketRequest({
+    required String origin,
+    required String destination,
+    required DateTime departureDate,
+  }) {
+    final machineDate = _formatMachineDate(departureDate);
+    return TicketPlanRequest(
+      origin: origin,
+      destination: destination,
+      travelDate: machineDate,
+      displayDate: _formatDate(departureDate),
+      objective: '返回最佳中转路线的方案集合，综合考虑价格、耗时、换乘次数、换乘风险和可靠性。',
+      preference: _preference,
+      acceptTransfer: _acceptTransfer,
+      budget: _budgetController.text.trim(),
+      seat: _seatController.text.trim(),
+      latestArrival: _latestArrivalController.text.trim(),
+      notes: _noteController.text.trim(),
+    );
+  }
+
+  String _formatDate(DateTime value) {
+    final local = value.toLocal();
+    String two(int number) => number.toString().padLeft(2, '0');
+    return '${local.year}年${two(local.month)}月${two(local.day)}日';
+  }
+
+  String _formatMachineDate(DateTime value) {
+    final local = value.toLocal();
+    String two(int number) => number.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dateLabel = _departureDate == null
+        ? '选择出发日期'
+        : _formatDate(_departureDate!);
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final horizontalPadding = constraints.maxWidth >= 640 ? 32.0 : 22.0;
+          return ListView(
+            key: const Key('ticket_planning_scroll'),
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              24,
+              horizontalPadding,
+              116,
+            ),
+            children: [
+              const _TicketHero(),
+              const Gap(22),
+              _TicketFormCard(
+                originController: _originController,
+                destinationController: _destinationController,
+                budgetController: _budgetController,
+                latestArrivalController: _latestArrivalController,
+                seatController: _seatController,
+                noteController: _noteController,
+                preference: _preference,
+                dateLabel: dateLabel,
+                acceptTransfer: _acceptTransfer,
+                onPreferenceChanged: (value) =>
+                    setState(() => _preference = value),
+                onAcceptTransferChanged: (value) =>
+                    setState(() => _acceptTransfer = value),
+                onPickDate: _pickDepartureDate,
+                onSwapRoute: _swapRoute,
+                onPickOrigin: () => _pickTicketCity(origin: true),
+                onPickDestination: () => _pickTicketCity(origin: false),
+                onSubmit: _submitTicketPlan,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TicketHero extends StatelessWidget {
+  const _TicketHero();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const _JianTripLogo(size: 46),
+        const Gap(12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '火车票',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  color: _jianInk,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const Gap(4),
+              Text(
+                '用 Agent 查询直达、中转与拆票方案集合',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: _jianMuted,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        IconButton.filledTonal(
+          tooltip: '车票助手',
+          onPressed: () {},
+          icon: const Icon(Icons.train_rounded),
+          style: IconButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: _jianBlue,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TicketFormCard extends StatelessWidget {
+  final TextEditingController originController;
+  final TextEditingController destinationController;
+  final TextEditingController budgetController;
+  final TextEditingController latestArrivalController;
+  final TextEditingController seatController;
+  final TextEditingController noteController;
+  final String preference;
+  final String dateLabel;
+  final bool acceptTransfer;
+  final ValueChanged<String> onPreferenceChanged;
+  final ValueChanged<bool> onAcceptTransferChanged;
+  final VoidCallback onPickDate;
+  final VoidCallback onSwapRoute;
+  final VoidCallback onPickOrigin;
+  final VoidCallback onPickDestination;
+  final VoidCallback onSubmit;
+
+  const _TicketFormCard({
+    required this.originController,
+    required this.destinationController,
+    required this.budgetController,
+    required this.latestArrivalController,
+    required this.seatController,
+    required this.noteController,
+    required this.preference,
+    required this.dateLabel,
+    required this.acceptTransfer,
+    required this.onPreferenceChanged,
+    required this.onAcceptTransferChanged,
+    required this.onPickDate,
+    required this.onSwapRoute,
+    required this.onPickOrigin,
+    required this.onPickDestination,
+    required this.onSubmit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isWide = MediaQuery.sizeOf(context).width >= 720;
+    final originField = _StationSearchField(
+      key: const Key('ticket_origin_input'),
+      controller: originController,
+      label: '出发地',
+      hintText: '上海 / 上海虹桥',
+      icon: Icons.trip_origin_rounded,
+      onTap: onPickOrigin,
+    );
+    final destinationField = _StationSearchField(
+      key: const Key('ticket_destination_input'),
+      controller: destinationController,
+      label: '到达地',
+      hintText: '杭州 / 杭州东',
+      icon: Icons.flag_rounded,
+      onTap: onPickDestination,
+    );
+    final dateButton = _DateSearchButton(
+      dateLabel: dateLabel,
+      onPickDate: onPickDate,
+    );
+    final submitButton = FilledButton.icon(
+      key: const Key('ticket_submit_button'),
+      onPressed: onSubmit,
+      icon: const Icon(Icons.auto_awesome_rounded),
+      label: const Text('智能查询'),
+      style: FilledButton.styleFrom(
+        backgroundColor: const Color(0xffff8a1f),
+        foregroundColor: Colors.white,
+        minimumSize: const Size.fromHeight(64),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        textStyle: Theme.of(
+          context,
+        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+      ),
+    );
+    final swapButton = Center(
+      child: IconButton.filledTonal(
+        key: const Key('ticket_swap_route_button'),
+        tooltip: '交换出发地和到达地',
+        onPressed: onSwapRoute,
+        icon: Icon(isWide ? Icons.swap_horiz_rounded : Icons.swap_vert_rounded),
+        style: IconButton.styleFrom(
+          backgroundColor: const Color(0xffedf9ff),
+          foregroundColor: _jianBlue,
+          fixedSize: const Size(44, 44),
+        ),
+      ),
+    );
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _ModePill(
+                  selected: true,
+                  icon: Icons.train_rounded,
+                  label: '高铁动车',
+                  onTap: () => onPreferenceChanged('综合最优'),
+                ),
+                const Gap(10),
+                _ModePill(
+                  selected: preference == '最便宜',
+                  icon: Icons.school_rounded,
+                  label: '学生票',
+                  onTap: () => onPreferenceChanged('最便宜'),
+                ),
+                const Spacer(),
+                Text(
+                  '智能查票',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: _jianMuted,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ],
+            ),
+            const Gap(16),
+            if (isWide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  JianSectionHeader(title: '目的地发现', actionLabel: '更多'),
-                  const Gap(14),
-                  SizedBox(
-                    height: 218,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        _DestinationPreviewCard(
-                          title: '大理',
-                          subtitle: '风花雪月',
-                          imageAsset: 'assets/images/west_lake_hangzhou.jpg',
-                          onTap: () => _openPlace(context, '大理', '云南省大理白族自治州'),
+                  Flexible(flex: 5, child: originField),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: swapButton,
+                  ),
+                  Flexible(flex: 5, child: destinationField),
+                  const Gap(12),
+                  Flexible(flex: 4, child: dateButton),
+                  const Gap(12),
+                  Flexible(flex: 3, child: submitButton),
+                ],
+              )
+            else
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  originField,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: swapButton,
+                  ),
+                  destinationField,
+                  const Gap(12),
+                  dateButton,
+                  const Gap(12),
+                  submitButton,
+                ],
+              ),
+            const Gap(14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final item in const ['综合最优', '最快', '最便宜', '少换乘'])
+                  ChoiceChip(
+                    key: Key('ticket_preference_$item'),
+                    label: Text(item),
+                    selected: preference == item,
+                    onSelected: (_) => onPreferenceChanged(item),
+                    selectedColor: const Color(0xffdcf8ff),
+                    backgroundColor: const Color(0xfff4fbfe),
+                    side: BorderSide(color: _jianBlue.withValues(alpha: 0.12)),
+                    labelStyle: Theme.of(context).textTheme.labelLarge
+                        ?.copyWith(
+                          color: preference == item ? _jianBlue : _jianMuted,
+                          fontWeight: FontWeight.w900,
                         ),
-                        const Gap(12),
-                        _DestinationPreviewCard(
-                          title: '桂林',
-                          subtitle: '山水如画',
-                          imageAsset: 'assets/images/plane_window.jpg',
-                          onTap: () => _openPlace(context, '桂林', '广西壮族自治区桂林市'),
-                        ),
-                        const Gap(12),
-                        _DestinationPreviewCard(
-                          title: '厦门',
-                          subtitle: '海上花园',
-                          imageAsset: 'assets/images/hotel_room.jpg',
-                          onTap: () => _openPlace(context, '厦门', '福建省厦门市'),
-                        ),
-                      ],
-                    ),
+                  ),
+              ],
+            ),
+            const Gap(10),
+            _InlineSwitch(
+              key: const Key('ticket_transfer_switch'),
+              value: acceptTransfer,
+              onChanged: onAcceptTransferChanged,
+              label: acceptTransfer ? '接受合理中转或拆票' : '优先直达',
+            ),
+            const Gap(18),
+            Theme(
+              data: Theme.of(
+                context,
+              ).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: EdgeInsets.zero,
+                title: Text(
+                  '高级条件',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: _jianInk,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                subtitle: const Text('预算、座席、到达时间和补充要求'),
+                iconColor: _jianBlue,
+                collapsedIconColor: _jianMuted,
+                children: [
+                  const Gap(8),
+                  _TicketTextField(
+                    controller: budgetController,
+                    label: '预算上限（可选）',
+                    hintText: '例如 500',
+                    icon: Icons.savings_rounded,
+                    keyboardType: TextInputType.number,
+                  ),
+                  const Gap(12),
+                  _TicketTextField(
+                    controller: seatController,
+                    label: '座席偏好（可选）',
+                    hintText: '例如 二等座 / 一等座 / 卧铺',
+                    icon: Icons.event_seat_rounded,
+                  ),
+                  const Gap(12),
+                  _TicketTextField(
+                    controller: latestArrivalController,
+                    label: '最晚到达（可选）',
+                    hintText: '例如 18:00 前到达',
+                    icon: Icons.schedule_rounded,
+                  ),
+                  const Gap(12),
+                  _TicketTextField(
+                    controller: noteController,
+                    label: '补充要求（可选）',
+                    hintText: '例如 带老人，换乘要宽松一些',
+                    icon: Icons.edit_note_rounded,
+                    maxLines: 3,
                   ),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ModePill extends StatelessWidget {
+  final bool selected;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _ModePill({
+    required this.selected,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xfffff1df) : const Color(0xfff4fbfe),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected
+                ? const Color(0xffff8a1f).withValues(alpha: 0.36)
+                : _jianBlue.withValues(alpha: 0.12),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? const Color(0xffff8a1f) : _jianMuted,
+              ),
+              const Gap(6),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: selected ? const Color(0xffa84e00) : _jianMuted,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StationSearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final String label;
+  final String hintText;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _StationSearchField({
+    super.key,
+    required this.controller,
+    required this.label,
+    required this.hintText,
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final value = controller.text.trim();
+    return Material(
+      color: const Color(0xfff6fcff),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _jianBlue.withValues(alpha: 0.12)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                Icon(icon, color: _jianBlue, size: 22),
+                const Gap(10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              color: _jianMuted,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                      const Gap(4),
+                      Text(
+                        value.isEmpty ? hintText : value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          color: value.isEmpty ? _jianMuted : _jianInk,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Gap(8),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: _jianMuted,
+                  size: 22,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DateSearchButton extends StatelessWidget {
+  final String dateLabel;
+  final VoidCallback onPickDate;
+
+  const _DateSearchButton({required this.dateLabel, required this.onPickDate});
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      key: const Key('ticket_date_button'),
+      onPressed: onPickDate,
+      icon: const Icon(Icons.calendar_month_rounded),
+      label: Align(alignment: Alignment.centerLeft, child: Text(dateLabel)),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: _jianInk,
+        backgroundColor: const Color(0xfff6fcff),
+        side: BorderSide(color: _jianBlue.withValues(alpha: 0.14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        minimumSize: const Size.fromHeight(64),
+        alignment: Alignment.centerLeft,
+        textStyle: Theme.of(
+          context,
+        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+      ),
+    );
+  }
+}
+
+class _InlineSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String label;
+
+  const _InlineSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            Switch.adaptive(
+              value: value,
+              onChanged: onChanged,
+              activeThumbColor: _jianBlue,
+              activeTrackColor: _jianBlue.withValues(alpha: 0.22),
+            ),
+            const Gap(8),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: _jianInk,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TicketTextField extends StatelessWidget {
+  final TextEditingController controller;
+  final String label;
+  final String hintText;
+  final IconData icon;
+  final TextInputType? keyboardType;
+  final int maxLines;
+
+  const _TicketTextField({
+    required this.controller,
+    required this.label,
+    required this.hintText,
+    required this.icon,
+    this.keyboardType,
+    this.maxLines = 1,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      keyboardType: keyboardType,
+      maxLines: maxLines,
+      textInputAction: maxLines == 1
+          ? TextInputAction.next
+          : TextInputAction.newline,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hintText,
+        prefixIcon: Icon(icon),
+        filled: true,
+        fillColor: const Color(0xfff6fcff),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: _jianBlue.withValues(alpha: 0.12)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: _jianBlue.withValues(alpha: 0.12)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: const BorderSide(color: _jianBlue, width: 1.4),
         ),
       ),
     );
@@ -400,7 +1267,6 @@ class _ExploreMapScreenState extends ConsumerState<ExploreMapScreen> {
   LatLng? _currentLocation;
   String? _locationStatus;
   bool _isLocating = false;
-  int _selectedFilter = 0;
 
   Future<void> _locate() async {
     if (_isLocating) return;
@@ -425,18 +1291,21 @@ class _ExploreMapScreenState extends ConsumerState<ExploreMapScreen> {
       return;
     }
 
-    final message = switch (result.failureReason) {
-      LocationFailureReason.serviceDisabled => '定位服务未开启，请打开系统定位后重试。',
-      LocationFailureReason.permissionDenied => '没有定位权限，请允许简旅访问位置后重试。',
-      LocationFailureReason.permissionDeniedForever =>
-        '定位权限已被永久拒绝，请到系统设置中开启。',
-      _ => '暂时无法获取当前位置，请稍后重试。',
-    };
+    final message = _locationFailureMessage(result.failureReason);
     setState(() {
       _locationStatus = message;
       _isLocating = false;
     });
     showErrorMessageToast(context, message, title: '定位失败');
+  }
+
+  String _locationFailureMessage(LocationFailureReason? reason) {
+    return switch (reason) {
+      LocationFailureReason.serviceDisabled => '定位服务未开启，请打开系统定位后重试。',
+      LocationFailureReason.permissionDenied => '没有定位权限，请允许简旅访问位置后重试。',
+      LocationFailureReason.permissionDeniedForever => '定位权限已被永久拒绝，请到系统设置中开启。',
+      _ => '暂时无法获取当前位置，请稍后重试。',
+    };
   }
 
   @override
@@ -451,269 +1320,413 @@ class _ExploreMapScreenState extends ConsumerState<ExploreMapScreen> {
           coordinate: place.coordinate,
         ),
     ];
-    return Scaffold(
-      backgroundColor: JianPalette.canvas,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          TripMapCanvas(
-            pois: pois,
-            controller: _mapController,
-            initialCenter: dalianMapCenter,
-            currentLocation: _currentLocation,
-          ),
-          JianGradientShell(
-            height: 220,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 120),
-                child: Column(
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        TripMapCanvas(
+          pois: pois,
+          controller: _mapController,
+          initialCenter: dalianMapCenter,
+          currentLocation: _currentLocation,
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 28, 22, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        const ZTripBrandMark(size: 46),
-                        const Gap(12),
-                        Text(
-                          '地图',
-                          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w900,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                mockExploreRegion.cityName,
+                                style: Theme.of(context).textTheme.headlineSmall
+                                    ?.copyWith(
+                                      color: _jianInk,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                              ),
+                              const Gap(4),
+                              const Icon(Icons.keyboard_arrow_down_rounded),
+                            ],
                           ),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          onPressed: () => pushAppRoute<void>(
-                            context,
-                            AppRoutes.messages,
-                            fallbackBuilder: (_) => const MessageCenterScreen(),
+                          Text(
+                            mockExploreRegion.weather,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(
+                                  color: _jianMuted,
+                                  fontWeight: FontWeight.w700,
+                                ),
                           ),
-                          icon: const Icon(
-                            Icons.notifications_none_rounded,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Gap(16),
-                    JianSearchPill(
-                      hint: '搜索目的地 / 景点 / 酒店 / 攻略',
-                      onTap: () => pushAppRoute<void>(
-                        context,
-                        AppRoutes.destinationSearch,
-                        fallbackBuilder: (_) => const DestinationSearchScreen(),
+                        ],
                       ),
                     ),
-                    const Gap(14),
-                    SizedBox(
-                      height: 52,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: mockExploreRegion.filters.length,
-                        separatorBuilder: (_, _) => const Gap(12),
-                        itemBuilder: (context, index) {
-                          final label = mockExploreRegion.filters[index];
-                          return JianChip(
-                            label: label,
-                            selected: index == _selectedFilter,
-                            onTap: () => setState(() => _selectedFilter = index),
-                          );
-                        },
+                    IconButton(
+                      tooltip: '搜索',
+                      onPressed: () {
+                        pushAppRoute<void>(
+                          context,
+                          AppRoutes.destinationSearch,
+                          fallbackBuilder: (_) =>
+                              const DestinationSearchScreen(),
+                        );
+                      },
+                      icon: const Icon(Icons.search_rounded),
+                      color: _jianInk,
+                      iconSize: 34,
+                    ),
+                    const Gap(8),
+                    IconButton.filledTonal(
+                      tooltip: '个人中心',
+                      onPressed: () {
+                        pushAppRoute<void>(
+                          context,
+                          AppRoutes.profile,
+                          fallbackBuilder: (_) => const UserProfileScreen(),
+                        );
+                      },
+                      icon: const Icon(Icons.person_outline_rounded),
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white.withValues(alpha: 0.82),
+                        foregroundColor: _jianMuted,
                       ),
                     ),
                   ],
                 ),
-              ),
-            ),
-          ),
-          Positioned(
-            right: 18,
-            top: 300,
-            child: Column(
-              children: [
-                _MapToolButton(
-                  icon: Icons.my_location_rounded,
-                  label: '定位',
-                  keyName: 'explore_locate_button',
-                  onTap: _isLocating ? null : _locate,
+                const Gap(18),
+                SizedBox(
+                  height: 48,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: mockExploreRegion.filters.length,
+                    separatorBuilder: (_, _) => const Gap(10),
+                    itemBuilder: (context, index) {
+                      final filter = mockExploreRegion.filters[index];
+                      return _ExploreFilterChip(
+                        label: filter,
+                        icon: _filterIcon(filter),
+                        selected: index == 0,
+                      );
+                    },
+                  ),
                 ),
-                const Gap(12),
-                const _MapToolButton(icon: Icons.layers_rounded, label: '图层'),
-                const Gap(12),
-                const _MapToolButton(icon: Icons.navigation_rounded, label: '路线'),
               ],
             ),
           ),
-          if (_locationStatus != null)
-            Positioned(
-              right: 18,
-              top: 250,
-              child: JianBadge(
-                label: _locationStatus!,
-                backgroundColor: Colors.white,
-                foregroundColor: JianPalette.ink,
+        ),
+        Positioned(
+          right: 22,
+          bottom: 328,
+          child: IconButton.filled(
+            key: const Key('explore_locate_button'),
+            tooltip: '定位',
+            onPressed: _isLocating ? null : _locate,
+            icon: _isLocating
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.my_location_rounded),
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: _jianBlue,
+            ),
+          ),
+        ),
+        if (_locationStatus != null)
+          Positioned(
+            right: 22,
+            bottom: 384,
+            child: _LocationStatusChip(label: _locationStatus!),
+          ),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: _ExploreRegionSheet(region: mockExploreRegion),
+        ),
+      ],
+    );
+  }
+}
+
+class _LocationStatusChip extends StatelessWidget {
+  final String label;
+
+  const _LocationStatusChip({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(999),
+        boxShadow: [
+          BoxShadow(
+            color: _jianInk.withValues(alpha: 0.10),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.my_location_rounded, color: _jianBlue, size: 17),
+            const Gap(6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: _jianInk,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
-          Positioned(
-            left: 18,
-            right: 18,
-            bottom: 176,
-            child: JianSectionCard(
-              padding: const EdgeInsets.all(16),
-              child: Row(
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExploreFilterChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+
+  const _ExploreFilterChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return FilterChip(
+      key: Key('explore_filter_$label'),
+      selected: selected,
+      showCheckmark: false,
+      avatar: Icon(icon, size: 19),
+      label: Text(label),
+      onSelected: (_) {},
+      backgroundColor: Colors.white.withValues(alpha: 0.92),
+      selectedColor: const Color(0xffe3fbff),
+      side: BorderSide(color: _jianBlue.withValues(alpha: 0.10)),
+      shape: const StadiumBorder(),
+      labelStyle: Theme.of(context).textTheme.titleSmall?.copyWith(
+        color: _jianInk,
+        fontWeight: FontWeight.w800,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    );
+  }
+}
+
+class _ExploreRegionSheet extends StatelessWidget {
+  final MockExploreRegion region;
+
+  const _ExploreRegionSheet({required this.region});
+
+  @override
+  Widget build(BuildContext context) {
+    final firstPlace = region.places.first;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        boxShadow: [
+          BoxShadow(
+            color: _jianBlue.withValues(alpha: 0.13),
+            blurRadius: 24,
+            offset: const Offset(0, -8),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 10, 22, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.black12,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const Gap(26),
+              Text(
+                region.districtName,
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                  color: _jianInk,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const Gap(18),
+              Text(
+                region.summary,
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  color: _jianInk.withValues(alpha: 0.86),
+                  height: 1.45,
+                ),
+              ),
+              const Gap(18),
+              const Divider(height: 1),
+              const Gap(16),
+              Row(
                 children: [
-                  SizedBox(
-                    width: 112,
-                    height: 92,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
-                      child: const TravelPhotoImage(
-                        photo: TravelPhotos.westLake,
-                        height: 92,
-                        borderRadius: 18,
-                      ),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.asset(
+                      firstPlace.assetPath,
+                      width: 88,
+                      height: 88,
+                      fit: BoxFit.cover,
+                      semanticLabel: firstPlace.name,
                     ),
                   ),
                   const Gap(14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
+                      children: [
                         Row(
                           children: [
                             Expanded(
                               child: Text(
-                                '杭州 4 日游',
-                                style: TextStyle(
-                                  color: JianPalette.ink,
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                ),
+                                firstPlace.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(
+                                      color: _jianInk,
+                                      fontWeight: FontWeight.w900,
+                                    ),
                               ),
                             ),
-                            JianBadge(label: '进行中'),
+                            IconButton(
+                              key: const Key('add_explore_place_button'),
+                              tooltip: '添加地点',
+                              onPressed: () {},
+                              icon: const Icon(Icons.add_rounded),
+                              color: _jianBlue,
+                            ),
                           ],
                         ),
-                        Gap(8),
-                        Text(
-                          '第 2 天 · 西湖环线游览',
-                          style: TextStyle(color: JianPalette.muted),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _SmallMetric(label: firstPlace.planCount),
+                            _SmallMetric(label: firstPlace.distance),
+                          ],
                         ),
-                        Gap(12),
-                        _RouteProgressRow(),
+                        const Gap(8),
+                        Text(
+                          firstPlace.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: _jianMuted, height: 1.35),
+                        ),
                       ],
                     ),
                   ),
-                  const Gap(10),
-                  const Icon(Icons.chevron_right_rounded, color: JianPalette.muted),
                 ],
               ),
-            ),
+            ],
           ),
-          Positioned(
-            left: 18,
-            right: 18,
-            bottom: 84,
-            child: JianSectionCard(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const JianSectionHeader(title: '附近景点', actionLabel: '查看更多'),
-                  const Gap(14),
-                  SizedBox(
-                    height: 248,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: mockExploreRegion.places.length,
-                      separatorBuilder: (_, _) => const Gap(12),
-                      itemBuilder: (context, index) {
-                        final place = mockExploreRegion.places[index];
-                        return SizedBox(
-                          width: 168,
-                          child: JianImageCard(
-                            imageAsset: place.assetPath,
-                            title: place.name,
-                            subtitle: '距离 ${place.distance}',
-                            footer: '★ 4.${8 - index} (${index + 1}.2万)',
-                            badge: index == 0 ? '5A' : null,
-                            height: 94,
-                            onTap: () => pushAppRoute<void>(
-                              context,
-                              AppRoutes.placeDetail,
-                              extra: PlaceDetailRouteExtra(
-                                name: place.name,
-                                subtitle: place.description,
-                              ),
-                              fallbackBuilder: (_) => PlaceDetailScreen(
-                                name: place.name,
-                                subtitle: place.description,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 100),
-                child: JianPrimaryButton(
-                  label: '开始导航',
-                  icon: Icons.navigation_rounded,
-                  onPressed: () {},
-                  padding: const EdgeInsets.symmetric(vertical: 18),
-                ),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _MapToolButton extends StatelessWidget {
-  final IconData icon;
+class _SmallMetric extends StatelessWidget {
   final String label;
-  final VoidCallback? onTap;
-  final String? keyName;
 
-  const _MapToolButton({
-    required this.icon,
-    required this.label,
-    this.onTap,
-    this.keyName,
+  const _SmallMetric({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xfff1f1f1),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            color: _jianMuted,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class TripBottomNavigation extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onTabSelected;
+
+  const TripBottomNavigation({
+    super.key,
+    required this.selectedIndex,
+    required this.onTabSelected,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      key: keyName == null ? null : Key(keyName!),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(22),
-      child: DecoratedBox(
-        decoration: jianCardDecoration(radius: 22),
+    return ColoredBox(
+      color: Colors.white,
+      child: SafeArea(
+        top: false,
         child: SizedBox(
-          width: 68,
-          height: 68,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+          height: 86,
+          child: Row(
             children: [
-              Icon(icon, color: JianPalette.sky),
-              const Gap(4),
-              Text(
-                label,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: JianPalette.ink,
-                  fontWeight: FontWeight.w700,
+              Expanded(
+                child: _BottomNavItem(
+                  label: '行程',
+                  icon: Icons.work_rounded,
+                  selected: selectedIndex == 0,
+                  onTap: () => onTabSelected(0),
+                ),
+              ),
+              Expanded(
+                child: _BottomNavItem(
+                  label: '车票',
+                  icon: Icons.confirmation_number_rounded,
+                  selected: selectedIndex == 1,
+                  onTap: () => onTabSelected(1),
+                ),
+              ),
+              Expanded(
+                child: _BottomNavItem(
+                  label: '探索',
+                  icon: Icons.explore_rounded,
+                  selected: selectedIndex == 2,
+                  onTap: () => onTabSelected(2),
                 ),
               ),
             ],
@@ -724,255 +1737,139 @@ class _MapToolButton extends StatelessWidget {
   }
 }
 
-class _RouteProgressRow extends StatelessWidget {
-  const _RouteProgressRow();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: const [
-        _RouteStop(label: '西湖', active: true),
-        Expanded(child: Divider(color: JianPalette.sky, thickness: 3)),
-        _RouteStop(label: '断桥残雪', active: true),
-        Expanded(child: Divider(color: JianPalette.line, thickness: 3)),
-        _RouteStop(label: '雷峰塔'),
-        Expanded(child: Divider(color: JianPalette.line, thickness: 3)),
-        _RouteStop(label: '河坊街'),
-      ],
-    );
-  }
-}
-
-class _RouteStop extends StatelessWidget {
+class _BottomNavItem extends StatelessWidget {
   final String label;
-  final bool active;
-
-  const _RouteStop({required this.label, this.active = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Container(
-          width: 16,
-          height: 16,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: active ? JianPalette.sky : Colors.white,
-            border: Border.all(
-              color: active ? JianPalette.sky : JianPalette.line,
-              width: 2,
-            ),
-          ),
-        ),
-        const Gap(6),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: JianPalette.ink,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DestinationPreviewCard extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final String imageAsset;
+  final IconData icon;
+  final bool selected;
   final VoidCallback onTap;
 
-  const _DestinationPreviewCard({
-    required this.title,
-    required this.subtitle,
-    required this.imageAsset,
+  const _BottomNavItem({
+    required this.label,
+    required this.icon,
+    required this.selected,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 160,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Stack(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: Image.asset(
-                imageAsset,
-                width: 160,
-                height: 218,
-                fit: BoxFit.cover,
-              ),
+    final color = selected ? _jianBlue : _jianMuted.withValues(alpha: 0.55);
+    return InkWell(
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, color: color, size: 31),
+          const Gap(4),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w900,
             ),
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.56),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 14,
-              right: 14,
-              bottom: 16,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const Gap(4),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.location_on_outlined,
-                        size: 16,
-                        color: Colors.white,
-                      ),
-                      const Gap(4),
-                      Text(
-                        subtitle,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.92),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _JianTripLogo extends StatelessWidget {
+  final double size;
+
+  const _JianTripLogo({required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: _jianBlue.withValues(alpha: 0.20),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Image.asset(
+          _jianIconAsset,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          semanticLabel: '简旅图标',
+          errorBuilder: (context, error, stackTrace) {
+            return Container(
+              width: size,
+              height: size,
+              color: _jianBlue,
+              alignment: Alignment.center,
+              child: const Icon(Icons.route_rounded, color: Colors.white),
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class _TravelDealCard extends StatelessWidget {
+class _FeaturePlaceholderScreen extends StatelessWidget {
   final String title;
-  final String route;
-  final String date;
-  final String price;
-  final String imageAsset;
+  final String body;
 
-  const _TravelDealCard({
-    required this.title,
-    required this.route,
-    required this.date,
-    required this.price,
-    required this.imageAsset,
-  });
+  const _FeaturePlaceholderScreen({required this.title, required this.body});
 
   @override
   Widget build(BuildContext context) {
-    return JianImageCard(
-      imageAsset: imageAsset,
-      title: title,
-      subtitle: '$route\n$date',
-      footer: price,
-      height: 130,
-    );
-  }
-}
-
-class _MetaRow extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _MetaRow({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: JianPalette.muted),
-        const Gap(8),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            color: JianPalette.muted,
-            fontWeight: FontWeight.w700,
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.construction_rounded, size: 48),
+                    const Gap(14),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w900),
+                    ),
+                    const Gap(8),
+                    Text(
+                      body,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
-      ],
+      ),
     );
   }
 }
 
-class _TripBottomNavigation extends StatelessWidget {
-  final int selectedIndex;
-  final ValueChanged<int> onTabSelected;
-
-  const _TripBottomNavigation({
-    required this.selectedIndex,
-    required this.onTabSelected,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final items = const [
-      ('首页', Icons.home_rounded),
-      ('行程', Icons.calendar_today_rounded),
-      ('地图', Icons.location_on_outlined),
-      ('我的', Icons.person_outline_rounded),
-    ];
-    return DecoratedBox(
-      decoration: jianCardDecoration(radius: 32),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            for (var i = 0; i < items.length; i++)
-              Expanded(
-                child: InkWell(
-                  onTap: () => onTabSelected(i),
-                  borderRadius: BorderRadius.circular(24),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          items[i].$2,
-                          color: selectedIndex == i
-                              ? JianPalette.sky
-                              : JianPalette.muted,
-                        ),
-                        const Gap(6),
-                        Text(
-                          items[i].$1,
-                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            color: selectedIndex == i
-                                ? JianPalette.sky
-                                : JianPalette.muted,
-                            fontWeight: selectedIndex == i
-                                ? FontWeight.w800
-                                : FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
+IconData _filterIcon(String label) {
+  return switch (label) {
+    '景点' => Icons.park_rounded,
+    '美食' => Icons.restaurant_rounded,
+    '饮品' => Icons.local_cafe_rounded,
+    '购物' => Icons.shopping_bag_rounded,
+    '住宿' => Icons.hotel_rounded,
+    _ => Icons.place_rounded,
+  };
 }
