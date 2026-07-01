@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
-	agentskill "github.com/aimmetal-tech/1ztrip/server/internal/agent/skill"
+	agentskill "github.com/aimmetal-tech/1ztrip/server/internal/agent/skills"
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
@@ -397,16 +397,17 @@ func (s *EinoChatService) prepareMessages(ctx context.Context, messages []*schem
 	return runtimeMessages, session, nil
 }
 
+// 接入skill
 func (s *EinoChatService) prepareSkillPromptMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, error) {
 	if s.executor == nil {
 		return messages, nil
 	}
-
+	// 准备一个默认route，这是最基础的情况，仅用于聊天
 	route := agentskill.RouteResult{
-		PrimarySkill: agentskill.NormalChatSkill,
-		Source:       "default",
-		Confidence:   1,
-		Reason:       "executor_without_router",
+		PrimarySkills: []string{agentskill.NormalChatSkill},
+		Source:        "default",
+		Confidence:    1,
+		Reason:        "executor_without_router",
 	}
 	if s.router != nil {
 		resolved, err := s.router.Route(ctx, messages)
@@ -415,6 +416,7 @@ func (s *EinoChatService) prepareSkillPromptMessages(ctx context.Context, messag
 		}
 		route = resolved
 	}
+	// 拿到返回的resolved后拼装本轮专属的system prompt
 	return s.executor.BuildPromptMessages(messages, route), nil
 }
 
