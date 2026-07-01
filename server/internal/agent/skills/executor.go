@@ -7,11 +7,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-/*
-是执行层，将router.go产出的路由结果 最终编译成 给LLM 的prompt
-*/
-
-// 顶级 system prompt
+// Executor 是执行层，负责把 router 产出的路由结果编译成
+// 主聊天 Agent 真正执行的那条 system prompt。
 const runtimeFrameworkPrompt = `
 You are operating inside 1zTrip's skill-driven execution framework.
 Always follow the selected primary skill as the main policy for this request.
@@ -25,12 +22,13 @@ type Executor struct {
 	registry Registry
 }
 
-// 直接注入一套技能定义
+// NewExecutor 会加载当前技能注册表，用来把路由结果展开成提示词。
 func NewExecutor() *Executor {
 	return &Executor{registry: NewRegistry()}
 }
 
-// 把一条 Rusult 编译成完整的 system prompt 字符串
+// BuildPrompt 会把主技能、addon、路由信息、工具策略、输出要求
+// 组合成一条完整的 system prompt。
 func (e *Executor) BuildPrompt(route RouteResult) string {
 	primaries := e.normalizePrimaries(route.PrimarySkills)
 	addons := e.normalizeAddons(route.Addons)
@@ -70,11 +68,12 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 	if route.Confidence > 0 {
 		b.WriteString(fmt.Sprintf("Route confidence: %.2f\n", route.Confidence))
 	}
-	// 信息不足主动追问开关
+	// 把“建议先追问”的信号显式写进提示词，让执行模型优先考虑澄清问题。
 	if route.NeedFollowup {
 		b.WriteString("The router suggests a follow-up question may be needed before a detailed answer.\n")
 	}
 
+	// 超级拼装
 	b.WriteString("\nPrimary skill instructions:\n")
 	for _, primary := range primaries {
 		def := e.registry.MustDefinition(primary)
@@ -112,6 +111,7 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 		}
 	}
 
+	// 把所有生效技能的策略和输出要求合并，再统一去重。
 	toolStrategy := make([]string, 0)
 	outputRequirements := make([]string, 0)
 	for _, primary := range primaries {
@@ -147,6 +147,7 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 	return strings.TrimSpace(b.String())
 }
 
+// BuildPromptMessages 会把生成好的 system message 插到对话最前面。
 func (e *Executor) BuildPromptMessages(messages []*schema.Message, route RouteResult) []*schema.Message {
 	systemMessage := &schema.Message{
 		Role:    schema.System,
@@ -159,6 +160,7 @@ func (e *Executor) BuildPromptMessages(messages []*schema.Message, route RouteRe
 	return out
 }
 
+// normalizePrimaries 保证 executor 最终至少有一个合法主技能可用。
 func (e *Executor) normalizePrimaries(names []string) []string {
 	if len(names) == 0 {
 		return []string{NormalChatSkill}
@@ -184,6 +186,7 @@ func (e *Executor) normalizePrimaries(names []string) []string {
 	return out
 }
 
+// normalizeAddons 会在生成提示词前去掉非法或重复的 addon。
 func (e *Executor) normalizeAddons(addons []string) []string {
 	if len(addons) == 0 {
 		return nil
@@ -203,6 +206,7 @@ func (e *Executor) normalizeAddons(addons []string) []string {
 	return out
 }
 
+// dedupeStrings 在保持原顺序的前提下去重，避免提示词里出现重复句子。
 func dedupeStrings(items []string) []string {
 	if len(items) == 0 {
 		return nil
@@ -223,6 +227,8 @@ func dedupeStrings(items []string) []string {
 	return out
 }
 
+// buildPrimaryCompositionGuidance 用来告诉模型：
+// 多个主技能出现时，应该如何把它们融合成一个连贯回答，而不是拆成彼此割裂的小节。
 func (e *Executor) buildPrimaryCompositionGuidance(primaries []string) string {
 	if len(primaries) <= 1 {
 		return ""

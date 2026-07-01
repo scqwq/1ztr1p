@@ -1,3 +1,11 @@
+目前skill没有使用中md + yaml frontmatter
+因为：
+现在的 skill 还比较少，而且这些定义是纯运行时配置、主要由后端代码消费，那继续放在 .go 里其实是更合适的。
+类型安全，字段改动编译期就能发现
+不需要额外的 frontmatter 解析、校验、加载错误处理
+现在内容量小，拆成很多 .md 反而会增加维护成本
+
+目前，如果想提高可维护性，可以再把每个 skill 拆成“每个 skill 一个 .go 文件”，而不是上来就切到 markdown frontmatter
 # Legacy Hybrid Skill Routing Reference
 
 This document preserves the previous routing strategy that mixed backend rules and LLM fallback. It is kept as a reference for future embedding-based retrieval or local lightweight routing.

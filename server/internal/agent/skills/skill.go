@@ -22,12 +22,12 @@ const (
 
 type Definition = catalog.Definition
 
-// 技能注册表
+// Registry 是内存中的技能注册表，统一管理所有主技能和 addon 技能。
 type Registry struct {
 	definitions map[string]Definition
 }
 
-// 返回一张填好了默认硬编码数据的注册表
+// NewRegistry 会把 primary 和 addon 两套定义合并成一张按名字索引的注册表。
 func NewRegistry() Registry {
 	definitions := make(map[string]Definition)
 	for _, def := range primary.Definitions() {
@@ -40,18 +40,18 @@ func NewRegistry() Registry {
 	return Registry{definitions: definitions}
 }
 
-// 根据技能 id 查询定义，返回"定义 + 是否存在"。
+// Definition 根据技能名返回定义，以及该技能是否存在。
 func (r Registry) Definition(name string) (Definition, bool) {
 	def, ok := r.definitions[name]
 	return def, ok
 }
 
-// 调用方已经能保证 name 有效（例如常量，或上游校验过）时，免去写 if !ok { ... } 的样板代码
+// MustDefinition 适用于调用方已经能保证技能名合法的场景。
 func (r Registry) MustDefinition(name string) Definition {
 	return r.definitions[name]
 }
 
-// 获取"主技能列表"，按 优先级降序 返回。
+// PrimaryDefinitions 返回所有主技能，并按优先级从高到低排序。
 func (r Registry) PrimaryDefinitions() []Definition {
 	out := make([]Definition, 0, len(r.definitions))
 	for _, def := range r.definitions {
@@ -69,7 +69,7 @@ func (r Registry) PrimaryDefinitions() []Definition {
 	return out
 }
 
-// 获取全部 addon 技能，按名字升序返回。
+// AddonDefinitions 返回所有 addon 技能，并按名字排序，保证输出稳定。
 func (r Registry) AddonDefinitions() []Definition {
 	out := make([]Definition, 0, len(r.definitions))
 	for _, def := range r.definitions {
@@ -84,13 +84,13 @@ func (r Registry) AddonDefinitions() []Definition {
 	return out
 }
 
-// 判断一个名字是否为 合法的主技能。
+// IsValidPrimary 判断一个名字是否存在，且属于主技能。
 func (r Registry) IsValidPrimary(name string) bool {
 	def, ok := r.definitions[name]
 	return ok && !def.Addon
 }
 
-// 判断一个名字是否为 合法的 Addon 技能。
+// IsValidAddon 判断一个名字是否存在，且属于 addon 技能。
 func (r Registry) IsValidAddon(name string) bool {
 	def, ok := r.definitions[name]
 	return ok && def.Addon
