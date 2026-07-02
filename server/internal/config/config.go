@@ -14,6 +14,7 @@ type Config struct {
 	Logging    LoggingConfig
 	Database   DatabaseConfig
 	Auth       AuthConfig
+	Agent      AgentConfig
 	ModelScope ModelScopeConfig
 }
 
@@ -44,6 +45,10 @@ type DatabaseConfig struct {
 type AuthConfig struct {
 	JWTSecret       string
 	JWTExpiresHours int
+}
+
+type AgentConfig struct {
+	JSONOutputTriggerKeyword string
 }
 
 type ModelScopeConfig struct {
@@ -92,6 +97,9 @@ func Load() (Config, error) {
 		Auth: AuthConfig{
 			JWTSecret:       os.Getenv("JWT_SECRET"),
 			JWTExpiresHours: envIntOrDefault("JWT_EXPIRES_IN_HOURS", 24),
+		},
+		Agent: AgentConfig{
+			JSONOutputTriggerKeyword: envOrDefault("AGENT_JSON_OUTPUT_TRIGGER_KEYWORD", ""),
 		},
 		ModelScope: ModelScopeConfig{
 			Token:                 os.Getenv("MODELSCOPE_TOKEN"),

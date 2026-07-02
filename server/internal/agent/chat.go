@@ -65,7 +65,7 @@ type EinoChatService struct {
 	streamRunner func(context.Context, []*schema.Message, chan ChatChunk, chan error)
 }
 
-func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, modelScopeCfg config.ModelScopeConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
+func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, agentCfg config.AgentConfig, modelScopeCfg config.ModelScopeConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
 	// 创建ChatModel，使用OpenAI Chat Completions
 	chatModel, err := einoopenai.NewChatModel(ctx, &einoopenai.ChatModelConfig{
 		APIKey:  openAICfg.APIKey,
@@ -116,7 +116,7 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 		cleanup:      cleanup,
 		logger:       logger,
 		conversation: conversationMemory,
-		router:       agentskill.NewRouter(chatModel, logger),
+		router:       agentskill.NewRouter(chatModel, agentCfg, logger),
 		executor:     agentskill.NewExecutor(),
 	}, nil
 }
@@ -139,6 +139,9 @@ func (s *EinoChatService) Prepare(ctx context.Context, messages []*schema.Messag
 }
 
 func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) (ChatResult, error) {
+	// 为了middleware 加载之前拿到占位符，放置在离信息最近的位置，让加载/等待时间最少
+	ctx = agentskill.WithRuntimeSkillTemplateData(ctx, messages)
+	// chat.go中串行，故加载之前一定能拿到占位符
 	// prepareMessages处理对话历史
 	runtimeMessages, session, err := s.prepareMessages(ctx, messages)
 	if err != nil {
@@ -195,6 +198,7 @@ func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) 
 // 返回值 ChatStream 是一个流接口，调用方可通过其逐步接收流式响应内容。
 func (s *EinoChatService) Stream(ctx context.Context, messages []*schema.Message) ChatStream {
 	//TODO memory
+	ctx = agentskill.WithRuntimeSkillTemplateData(ctx, messages)
 
 	chunks := make(chan ChatChunk)
 	errs := make(chan error, 1)

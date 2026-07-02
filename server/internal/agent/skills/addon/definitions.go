@@ -7,11 +7,33 @@ const (
 	StationDistanceAddonSkill = "station_distance_addon"
 	AirportDistanceAddonSkill = "airport_distance_addon"
 	BudgetControlAddonSkill   = "budget_control_addon"
+	JSONOutputAddonSkill      = "json_output_addon"
 )
 
 // Definitions returns the built-in addon skill catalog.
 func Definitions() []catalog.Definition {
 	return []catalog.Definition{
+		{
+			Name:        JSONOutputAddonSkill,
+			EinoSkill:   "travel-json-output",
+			Description: "Force the final answer into strict JSON with role and message fields only.",
+			Prompt: `When this addon is active, the final answer must be a single valid JSON object and nothing else.
+Use only the fields "role" and "message".
+Treat any extra prose, markdown, code fences, or explanations as invalid output.
+If needed, draft the content internally first, then call the json-output tool to produce the final JSON string.`,
+			ToolStrategy: []string{
+				"When this addon is active, prefer calling json-output as the last formatting step before finalizing the answer.",
+				"Do not wrap the final JSON in markdown code fences.",
+				"Do not add extra keys beyond role and message unless a future policy explicitly allows them.",
+			},
+			OutputRequirements: []string{
+				"Return exactly one JSON object.",
+				"Set role to assistant unless a different explicit role is required by the caller.",
+				"Put the full natural-language answer into the message field.",
+			},
+			Keywords: []string{"json", "json格式", "结构化输出", "结构化"},
+			Addon:    true,
+		},
 		{
 			Name:        WeatherAddonSkill,
 			EinoSkill:   "travel-weather-check",

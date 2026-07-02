@@ -47,6 +47,10 @@ func ToolsCatalog(cache database.ToolResultCache, modelScopeCfg config.ModelScop
 	if err != nil {
 		return nil, nil, err
 	}
+	jsonOutputTool, err := NewJSONOutputTool()
+	if err != nil {
+		return nil, nil, err
+	}
 
 	baseTools := []tool.BaseTool{
 		citySearchTool,
@@ -57,6 +61,7 @@ func ToolsCatalog(cache database.ToolResultCache, modelScopeCfg config.ModelScop
 		findSplitTicketPlansTool,
 		validateTicketPlanTool,
 		genUITool,
+		jsonOutputTool,
 	}
 
 	mcpTools, cleanup, err := new12306MCPTools(context.Background())

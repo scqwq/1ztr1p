@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 )
@@ -40,17 +41,19 @@ type llmAddonPayload struct {
 
 // Router 负责决定这一轮对话应该启用哪些主技能和附加技能。
 type Router struct {
-	model    model.BaseChatModel
-	registry Registry
-	logger   *slog.Logger
+	model                 model.BaseChatModel
+	registry              Registry
+	logger                *slog.Logger
+	jsonOutputTriggerWord string
 }
 
 // NewRouter 在创建时把路由模型和技能注册表一起注入进来。
-func NewRouter(chatModel model.BaseChatModel, logger *slog.Logger) *Router {
+func NewRouter(chatModel model.BaseChatModel, agentCfg config.AgentConfig, logger *slog.Logger) *Router {
 	return &Router{
-		model:    chatModel,
-		registry: NewRegistry(),
-		logger:   logger,
+		model:                 chatModel,
+		registry:              NewRegistry(),
+		logger:                logger,
+		jsonOutputTriggerWord: strings.TrimSpace(agentCfg.JSONOutputTriggerKeyword),
 	}
 }
 
@@ -59,10 +62,10 @@ func NewRouter(chatModel model.BaseChatModel, logger *slog.Logger) *Router {
 func (r *Router) Route(ctx context.Context, messages []*schema.Message) (RouteResult, error) {
 	text := latestUserText(messages)
 	if text == "" {
-		return r.defaultRoute("empty_input"), nil
+		return r.applyForcedAddons(text, r.defaultRoute("empty_input")), nil
 	}
 	if r.model == nil {
-		return r.defaultRoute("no_router_model"), nil
+		return r.applyForcedAddons(text, r.defaultRoute("no_router_model")), nil
 	}
 
 	result, err := r.routeByLLM(ctx, text)
@@ -70,9 +73,9 @@ func (r *Router) Route(ctx context.Context, messages []*schema.Message) (RouteRe
 		if r.logger != nil {
 			r.logger.WarnContext(ctx, "skill_llm_router_failed", slog.Any("error", err))
 		}
-		return r.defaultRoute("llm_router_failed"), nil
+		return r.applyForcedAddons(text, r.defaultRoute("llm_router_failed")), nil
 	}
-	return result, nil
+	return r.applyForcedAddons(text, result), nil
 }
 
 // routeByLLM 会并发执行主技能路由和 addon 路由，
@@ -326,6 +329,29 @@ func (r *Router) normalizeAddons(addons []string) []string {
 		out = append(out, addon)
 	}
 	return out
+}
+
+func (r *Router) applyForcedAddons(content string, result RouteResult) RouteResult {
+	if !r.shouldForceJSONOutputAddon(content) {
+		result.Addons = r.normalizeAddons(result.Addons)
+		return result
+	}
+	result.Addons = append(result.Addons, JSONOutputAddonSkill)
+	result.Addons = r.normalizeAddons(result.Addons)
+	if strings.TrimSpace(result.Reason) == "" {
+		result.Reason = "addons: json output trigger keyword matched"
+	} else {
+		result.Reason += " | addons: json output trigger keyword matched"
+	}
+	return result
+}
+
+func (r *Router) shouldForceJSONOutputAddon(content string) bool {
+	keyword := strings.TrimSpace(r.jsonOutputTriggerWord)
+	if keyword == "" {
+		return false
+	}
+	return strings.Contains(strings.ToLower(content), strings.ToLower(keyword))
 }
 
 // latestUserText 从后往前找最近一条非空用户消息。

@@ -87,8 +87,8 @@ func TestToolsCatalogFallsBackWhenMCPFails(t *testing.T) {
 	if cleanup == nil {
 		t.Fatal("cleanup is nil")
 	}
-	if len(catalog) != 8 {
-		t.Fatalf("len(catalog) = %d, want 8 base tools", len(catalog))
+	if len(catalog) != 9 {
+		t.Fatalf("len(catalog) = %d, want 9 base tools", len(catalog))
 	}
 	for _, baseTool := range catalog {
 		if _, ok := baseTool.(tool.InvokableTool); !ok {

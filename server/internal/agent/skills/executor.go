@@ -111,6 +111,14 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 
 	}
 
+	if e.hasAddon(addons, JSONOutputAddonSkill) {
+		b.WriteString("\nStrict JSON output policy:\n")
+		b.WriteString("- The final answer must be exactly one valid JSON object with keys role and message.\n")
+		b.WriteString("- Do not output markdown fences, bullets, explanations, or any text outside the JSON object.\n")
+		b.WriteString("- Use role=\"assistant\" unless the caller explicitly requires another role.\n")
+		b.WriteString("- If needed, use the json-output tool as the final formatting step.\n")
+	}
+
 	return strings.TrimSpace(b.String())
 }
 
@@ -264,4 +272,13 @@ func (e *Executor) buildPrimaryCompositionGuidance(primaries []string) string {
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+func (e *Executor) hasAddon(addons []string, target string) bool {
+	for _, addon := range addons {
+		if addon == target {
+			return true
+		}
+	}
+	return false
 }
