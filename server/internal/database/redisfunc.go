@@ -21,11 +21,16 @@ type CachedToolCallResult struct {
 	ToolName       string    `json:"tool_name"`
 	ToolArguments  string    `json:"tool_arguments"`
 	CallResult     string    `json:"call_result"`
+	OK             bool      `json:"ok"`
+	ErrorType      string    `json:"error_type,omitempty"`
+	Retryable      bool      `json:"retryable,omitempty"`
+	AttemptCount   int       `json:"attempt_count,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 }
 
 type ToolResultCache interface {
 	Save(ctx context.Context, result CachedToolCallResult) error
+	SaveWithTTL(ctx context.Context, result CachedToolCallResult, ttl time.Duration) error
 	GetByConversationToolAndArguments(ctx context.Context, conversationID string, toolName string, toolArguments string) (*CachedToolCallResult, error)
 }
 
@@ -48,6 +53,10 @@ func NewRedisToolResultCache(client *redis.Client, ttl time.Duration) *RedisTool
 }
 
 func (c *RedisToolResultCache) Save(ctx context.Context, result CachedToolCallResult) error {
+	return c.SaveWithTTL(ctx, result, c.ttl)
+}
+
+func (c *RedisToolResultCache) SaveWithTTL(ctx context.Context, result CachedToolCallResult, ttl time.Duration) error {
 	if c == nil || c.client == nil {
 		return nil
 	}
@@ -60,9 +69,12 @@ func (c *RedisToolResultCache) Save(ctx context.Context, result CachedToolCallRe
 	if result.CreatedAt.IsZero() {
 		result.CreatedAt = time.Now()
 	}
+	if ttl <= 0 {
+		ttl = c.ttl
+	}
 
 	key := c.toolResultKey(result.ConversationID, result.ToolName, result.ToolArguments)
-	return SetJSON(ctx, c.client, key, result, c.ttl)
+	return SetJSON(ctx, c.client, key, result, ttl)
 }
 
 func (c *RedisToolResultCache) GetByConversationToolAndArguments(ctx context.Context, conversationID string, toolName string, toolArguments string) (*CachedToolCallResult, error) {

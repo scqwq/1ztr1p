@@ -14,6 +14,7 @@ type Config struct {
 	Logging    LoggingConfig
 	Database   DatabaseConfig
 	Auth       AuthConfig
+	Agent      AgentConfig
 	ModelScope ModelScopeConfig
 	Amap       AmapConfig
 }
@@ -45,6 +46,11 @@ type DatabaseConfig struct {
 type AuthConfig struct {
 	JWTSecret       string
 	JWTExpiresHours int
+}
+
+type AgentConfig struct {
+	ToolTimeoutSeconds int
+	ToolMaxAttempts    int
 }
 
 type ModelScopeConfig struct {
@@ -97,6 +103,10 @@ func Load() (Config, error) {
 		Auth: AuthConfig{
 			JWTSecret:       os.Getenv("JWT_SECRET"),
 			JWTExpiresHours: envIntOrDefault("JWT_EXPIRES_IN_HOURS", 24),
+		},
+		Agent: AgentConfig{
+			ToolTimeoutSeconds: envIntOrDefault("AGENT_TOOL_TIMEOUT_SECONDS", 5),
+			ToolMaxAttempts:    envIntOrDefault("AGENT_TOOL_MAX_ATTEMPTS", 3),
 		},
 		ModelScope: ModelScopeConfig{
 			Token:                 os.Getenv("MODELSCOPE_TOKEN"),

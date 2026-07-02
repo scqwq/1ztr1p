@@ -16,6 +16,8 @@ MODELSCOPE_TOKEN=modelscope-test
 ROLLINGGO_KEY=rollinggo-test
 MODELSCOPE_MCP_TIMEOUT_SECONDS=not-a-number
 AMAP_API_KEY=amap-web-test
+AGENT_TOOL_TIMEOUT_SECONDS=7
+AGENT_TOOL_MAX_ATTEMPTS=4
 `))
 	withWorkingDir(t, tmp)
 
@@ -47,6 +49,12 @@ AMAP_API_KEY=amap-web-test
 	if cfg.Amap.APIKey != "amap-web-test" {
 		t.Fatalf("Amap.APIKey = %q, want amap-web-test", cfg.Amap.APIKey)
 	}
+	if cfg.Agent.ToolTimeoutSeconds != 7 {
+		t.Fatalf("ToolTimeoutSeconds = %d, want 7", cfg.Agent.ToolTimeoutSeconds)
+	}
+	if cfg.Agent.ToolMaxAttempts != 4 {
+		t.Fatalf("ToolMaxAttempts = %d, want 4", cfg.Agent.ToolMaxAttempts)
+	}
 }
 
 func TestLoadReadsMCPOverrides(t *testing.T) {
@@ -63,6 +71,8 @@ AMAP_URL=https://example.com/amap/mcp
 AMAP_API_KEY=amap-web-key
 VARIFLIGHT_URL=https://example.com/variflight/mcp
 MODELSCOPE_MCP_TIMEOUT_SECONDS=45
+AGENT_TOOL_TIMEOUT_SECONDS=9
+AGENT_TOOL_MAX_ATTEMPTS=6
 `))
 	withWorkingDir(t, tmp)
 
@@ -87,6 +97,12 @@ MODELSCOPE_MCP_TIMEOUT_SECONDS=45
 	}
 	if cfg.ModelScope.MCPTimeoutSeconds != 45 {
 		t.Fatalf("MCPTimeoutSeconds = %d, want 45", cfg.ModelScope.MCPTimeoutSeconds)
+	}
+	if cfg.Agent.ToolTimeoutSeconds != 9 {
+		t.Fatalf("ToolTimeoutSeconds = %d, want 9", cfg.Agent.ToolTimeoutSeconds)
+	}
+	if cfg.Agent.ToolMaxAttempts != 6 {
+		t.Fatalf("ToolMaxAttempts = %d, want 6", cfg.Agent.ToolMaxAttempts)
 	}
 }
 
@@ -125,6 +141,8 @@ func clearConfigEnv(t *testing.T) {
 		"AMAP_API_KEY",
 		"VARIFLIGHT_URL",
 		"MODELSCOPE_MCP_TIMEOUT_SECONDS",
+		"AGENT_TOOL_TIMEOUT_SECONDS",
+		"AGENT_TOOL_MAX_ATTEMPTS",
 	}
 	original := make(map[string]string, len(keys))
 	present := make(map[string]bool, len(keys))

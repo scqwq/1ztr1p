@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
 
 	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
@@ -14,7 +15,7 @@ import (
 var new12306MCPTools = New12306MCPTools
 var newModelScopeMCPTools = NewModelScopeMCPTools
 
-func ToolsCatalog(cache database.ToolResultCache, modelScopeCfg config.ModelScopeConfig, logger *slog.Logger) ([]tool.BaseTool, func(), error) {
+func ToolsCatalog(cache database.ToolResultCache, agentCfg config.AgentConfig, modelScopeCfg config.ModelScopeConfig, logger *slog.Logger) ([]tool.BaseTool, func(), error) {
 	citySearchTool, err := NewCityInfoTool()
 	if err != nil {
 		return nil, nil, err
@@ -90,7 +91,10 @@ func ToolsCatalog(cache database.ToolResultCache, modelScopeCfg config.ModelScop
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, baseTools, logger)
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, mcpTools, logger)
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, modelScopeTools, logger)
-	toolsCatalog = database.WrapToolResultCachedTools(toolsCatalog, cache, logger, conversationIDFromContext)
+	toolsCatalog = database.WrapToolResultCachedTools(toolsCatalog, cache, logger, conversationIDFromContext, database.ToolRuntimePolicy{
+		MaxAttempts:    agentCfg.ToolMaxAttempts,
+		TimeoutPerCall: time.Duration(agentCfg.ToolTimeoutSeconds) * time.Second,
+	})
 	toolsCatalog = wrapPanicSafeTools(toolsCatalog, logger)
 	return wrapToolErrorRecordTools(toolsCatalog, logger), cleanupAll, nil
 }
