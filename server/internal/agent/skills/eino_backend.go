@@ -95,12 +95,30 @@ func (b *embeddedEinoBackend) List(_ context.Context) ([]einoskill.FrontMatter, 
 	return out, nil
 }
 
-func (b *embeddedEinoBackend) Get(_ context.Context, name string) (einoskill.Skill, error) {
+func (b *embeddedEinoBackend) Get(ctx context.Context, name string) (einoskill.Skill, error) {
 	skill, ok := b.skills[name]
 	if !ok {
 		return einoskill.Skill{}, fmt.Errorf("skill not found: %s", name)
 	}
-	return skill, nil
+	data := runtimeSkillTemplateDataFromContext(ctx)
+	if len(data) == 0 {
+		return skill, nil
+	}
+	rendered := skill
+	rendered.Content = renderSkillTemplate(rendered.Content, data)
+	rendered.Description = renderSkillTemplate(rendered.Description, data)
+	return rendered, nil
+}
+
+func renderSkillTemplate(content string, data map[string]string) string {
+	if strings.TrimSpace(content) == "" || len(data) == 0 {
+		return content
+	}
+	rendered := content
+	for key, value := range data {
+		rendered = strings.ReplaceAll(rendered, "{{"+key+"}}", value)
+	}
+	return rendered
 }
 
 func parseEmbeddedFrontmatter(data string) (frontmatter string, content string, err error) {
