@@ -49,13 +49,7 @@ func Main() {
 		os.Exit(1)
 	}
 
-	redisClient, err := database.OpenRedis(ctx, database.RedisOptions{
-		Host:     cfg.Database.RedisHost,
-		Port:     cfg.Database.RedisPort,
-		Username: cfg.Database.RedisUsername,
-		Password: cfg.Database.RedisPassword,
-		DB:       cfg.Database.RedisDB,
-	})
+	redisClient, err := database.OpenRedis(ctx, cfg.Database.RedisURL)
 	if err != nil {
 		logger.Warn("open redis failed, continue without cache", slog.Any("error", err))
 	}
@@ -80,7 +74,7 @@ func Main() {
 		}
 	}()
 
-	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, db, redisClient, logger)
+	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, cfg.ModelScope, db, redisClient, logger)
 	if err != nil {
 		logger.Error("create chat agent failed", slog.Any("error", err))
 		os.Exit(1)

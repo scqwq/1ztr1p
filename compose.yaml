@@ -1,0 +1,17 @@
+services:
+  server:
+    image: ${IMAGE_NAME}:${IMAGE_TAG:-latest}
+    container_name: 1ztrip-server
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-18080}:${CONTAINER_PORT:-18080}"
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./logs:/app/logs
+    networks:
+      - 1ztrip-net
+
+networks:
+  1ztrip-net:
+    name: ${APP_NETWORK:-1ztrip-net}
+    external: true

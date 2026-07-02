@@ -92,6 +92,42 @@ func TestStreamCompletionWritesOpenAICompatibleChunks(t *testing.T) {
 	}
 }
 
+func TestStreamCompletionWritesGenUIChunksAsToolCalls(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	service := fakeChatService{
+		streamFunc: func(context.Context, []*schema.Message) agent.ChatStream {
+			chunks := make(chan agent.ChatChunk, 2)
+			errs := make(chan error)
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "我会展示路线。"}
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeGenUI, ToolName: "genui_tool", Content: `{"version":"v0.9","createSurface":{"surfaceId":"route","catalogId":"com.1ztrip.travel_catalog"}}`}
+			close(chunks)
+			close(errs)
+			return agent.ChatStream{Chunks: chunks, Errors: errs}
+		},
+	}
+	h := NewChatHandler(service)
+	h.id = func() string { return "chatcmpl-test" }
+	h.now = func() time.Time { return time.Unix(10, 0) }
+
+	rec := serveChatRequest(h, `{"model":"test-model","stream":true,"messages":[{"role":"user","content":"做个路线"}]}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`"content":"我会展示路线。"`,
+		`"tool_calls"`,
+		`"name":"genui_tool"`,
+		`createSurface`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q:\n%s", want, body)
+		}
+	}
+}
+
 func TestStreamCompletionWritesUpstreamErrorWithoutWaitingForChunks(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -189,6 +225,35 @@ func TestCreateCompletionSuccessRemainsOpenAICompatible(t *testing.T) {
 	}
 	if strings.Contains(body, `"errcode"`) {
 		t.Fatalf("chat success should not be wrapped:\n%s", body)
+	}
+}
+
+func TestCreateCompletionIncludesGenUIToolCalls(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	h := NewChatHandler(fakeChatService{
+		chatFunc: func(context.Context, []*schema.Message) (agent.ChatResult, error) {
+			return agent.ChatResult{
+				Content: "这是 Markdown 兜底。",
+				GenUIChunks: []agent.ChatChunk{
+					{Type: agent.ChunkTypeGenUI, ToolName: "genui_tool", Content: `{"version":"v0.9","deleteSurface":{"surfaceId":"route"}}`},
+				},
+			}, nil
+		},
+	})
+	h.id = func() string { return "chatcmpl-test" }
+	h.now = func() time.Time { return time.Unix(10, 0) }
+
+	rec := serveChatRequest(h, `{"model":"test-model","messages":[{"role":"user","content":"hello"}]}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`"content":"这是 Markdown 兜底。"`, `"tool_calls"`, `"name":"genui_tool"`, `deleteSurface`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q:\n%s", want, body)
+		}
 	}
 }
 

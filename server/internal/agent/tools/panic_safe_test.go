@@ -2,12 +2,14 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 )
@@ -15,6 +17,7 @@ import (
 type panicTool struct {
 	panicInfo bool
 	panicRun  bool
+	runErr    error
 }
 
 func (p panicTool) Info(context.Context) (*schema.ToolInfo, error) {
@@ -27,6 +30,9 @@ func (p panicTool) Info(context.Context) (*schema.ToolInfo, error) {
 func (p panicTool) InvokableRun(context.Context, string, ...tool.Option) (string, error) {
 	if p.panicRun {
 		panic("run exploded")
+	}
+	if p.runErr != nil {
+		return "", p.runErr
 	}
 	return "ok", nil
 }
@@ -74,15 +80,15 @@ func TestToolsCatalogFallsBackWhenMCPFails(t *testing.T) {
 		new12306MCPTools = original
 	}()
 
-	catalog, cleanup, err := ToolsCatalog(nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	catalog, cleanup, err := ToolsCatalog(nil, config.ModelScopeConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("ToolsCatalog() error = %v", err)
 	}
 	if cleanup == nil {
 		t.Fatal("cleanup is nil")
 	}
-	if len(catalog) != 3 {
-		t.Fatalf("len(catalog) = %d, want 3 base tools", len(catalog))
+	if len(catalog) != 8 {
+		t.Fatalf("len(catalog) = %d, want 8 base tools", len(catalog))
 	}
 	for _, baseTool := range catalog {
 		if _, ok := baseTool.(tool.InvokableTool); !ok {
@@ -90,4 +96,31 @@ func TestToolsCatalogFallsBackWhenMCPFails(t *testing.T) {
 		}
 	}
 	cleanup()
+}
+
+func TestToolErrorRecordWrapperReturnsObservation(t *testing.T) {
+	wrapped := wrapToolErrorRecordTool(panicTool{runErr: errors.New("bad arguments")}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	invokable, ok := wrapped.(tool.InvokableTool)
+	if !ok {
+		t.Fatal("wrapped tool does not implement InvokableTool")
+	}
+
+	result, err := invokable.InvokableRun(context.Background(), `{}`)
+	if err != nil {
+		t.Fatalf("InvokableRun() error = %v, want nil", err)
+	}
+
+	var record toolErrorRecord
+	if err := json.Unmarshal([]byte(result), &record); err != nil {
+		t.Fatalf("error record is not JSON: %v", err)
+	}
+	if record.OK {
+		t.Fatal("record.OK = true, want false")
+	}
+	if !record.Retryable {
+		t.Fatal("record.Retryable = false, want true")
+	}
+	if record.ErrorType != "tool_call_failed" {
+		t.Fatalf("record.ErrorType = %q, want tool_call_failed", record.ErrorType)
+	}
 }

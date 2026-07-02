@@ -1,31 +1,154 @@
-# Chat API
+# Chat and Agent API
 
-## Create a chat completion
+本文档记录当前服务端主要对话、Agent、异步任务和会话接口。默认 JSON API 使用简旅 envelope；OpenAI-compatible chat 成功响应保持 OpenAI 形状。
 
-`POST /v1/chat/completions` accepts either `application/json` or `multipart/form-data`.
-`POST /agent/v1/chat/completions` is the same interface and uses the same handler, authentication, request format, and streaming behavior.
+## Response Shapes
 
-### JSON
+默认 JSON 成功响应：
+
+```json
+{
+  "errcode": 0,
+  "errmsg": "success",
+  "data": {}
+}
+```
+
+默认 JSON 错误响应：
+
+```json
+{
+  "errcode": 10000,
+  "errmsg": "unknown error",
+  "data": null
+}
+```
+
+以下成功响应例外，必须保持 OpenAI-compatible 形状：
+
+- `POST /v1/chat/completions`
+- `POST /agent/v1/chat/completions`
+- 成功的 `text/event-stream` chat stream
+
+Chat 错误仍使用简旅 envelope。Stream 错误会作为 SSE JSON payload 发送，字段仍为 `errcode`、`errmsg`、`data`。
+
+## Authentication
+
+认证接口不需要 Bearer token，除 `refresh` 外。
 
 ```bash
-curl http://localhost:8080/v1/chat/completions \
+curl http://localhost:18080/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"username":"demo","password":"secret"}'
+```
+
+```bash
+curl http://localhost:18080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"demo","password":"secret"}'
+```
+
+成功后 `data.token` 是 JWT。后续受保护接口使用：
+
+```text
+Authorization: Bearer <token>
+```
+
+Token 刷新与退出：
+
+```bash
+curl -X POST http://localhost:18080/auth/refresh \
+  -H "Authorization: Bearer <token>"
+```
+
+```bash
+curl -X POST http://localhost:18080/auth/logout \
+  -H "Authorization: Bearer <token>"
+```
+
+## Create a Chat Completion
+
+`POST /v1/chat/completions` 和 `POST /agent/v1/chat/completions` 使用同一个 handler、认证、请求格式和 streaming 行为。当前路由都需要 Bearer token。
+
+请求支持 `application/json` 和 `multipart/form-data`。请求体兼容 OpenAI-style fields：
+
+- `model`: 模型名。
+- `messages`: 消息数组。
+- `stream`: 是否使用 SSE streaming。
+- `conversation_id`: 可选。为空表示创建新会话；传入已有会话 ID 表示继续会话。
+
+### JSON Request
+
+```bash
+curl http://localhost:18080/v1/chat/completions \
+  -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "default",
+    "stream": false,
     "messages": [
       {"role": "user", "content": "Recommend a day trip in Shanghai"}
     ]
   }'
 ```
 
-JSON requests also support OpenAI-style multimodal content with `image_url`, including data URLs.
+JSON 请求也支持 OpenAI-style multimodal content with `image_url`，包括 data URL。
 
-### Multipart image upload
+成功响应会保持 OpenAI-compatible JSON，并可能带 `conversation_id`：
 
-Use multipart when the client wants to upload local image files. The `messages` field uses the same JSON array shape as the JSON API. Uploaded files must use the repeated `images` field, and the server appends them to the last `user` message in upload order.
+```json
+{
+  "id": "chatcmpl-...",
+  "object": "chat.completion",
+  "created": 1710000000,
+  "model": "default",
+  "choices": [
+    {
+      "index": 0,
+      "message": {"role": "assistant", "content": "..."},
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0
+  },
+  "conversation_id": "..."
+}
+```
+
+### Streaming Request
 
 ```bash
-curl http://localhost:8080/v1/chat/completions \
+curl http://localhost:18080/v1/chat/completions \
+  -N \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "Accept: text/event-stream" \
+  -d '{
+    "model": "default",
+    "stream": true,
+    "messages": [
+      {"role": "user", "content": "Plan a relaxed weekend in Hangzhou"}
+    ]
+  }'
+```
+
+Streaming responses are OpenAI-compatible SSE streams:
+
+- The server sends heartbeat comments while waiting on slow Agent or tool output.
+- New conversation IDs may be exposed by the `X-Conversation-Id` response header and by stream chunks that include `conversation_id`.
+- Upstream or Agent errors are reported as SSE JSON payloads with `errcode`, `errmsg`, and `data`.
+- Successful streams end with a final chunk followed by `data: [DONE]`.
+
+### Multipart Image Upload
+
+Use multipart when the client uploads local image files. `messages` uses the same JSON array shape as the JSON API. Uploaded files must use repeated `images` fields. The server appends uploaded images to the last `user` message in upload order.
+
+```bash
+curl http://localhost:18080/v1/chat/completions \
+  -H "Authorization: Bearer <token>" \
   -F 'model=default' \
   -F 'messages=[{"role":"user","content":"What travel details are visible in this image?"}]' \
   -F 'images=@./photo.jpg;type=image/jpeg'
@@ -34,11 +157,152 @@ curl http://localhost:8080/v1/chat/completions \
 Streaming works the same way:
 
 ```bash
-curl http://localhost:8080/v1/chat/completions \
+curl http://localhost:18080/v1/chat/completions \
   -N \
+  -H "Authorization: Bearer <token>" \
   -F 'stream=true' \
   -F 'messages=[{"role":"user","content":"Describe this place briefly"}]' \
   -F 'images=@./photo.jpg;type=image/jpeg'
 ```
 
-Streaming responses are OpenAI-compatible SSE streams. The server sends heartbeat comments while waiting on slow Agent or tool output, reports upstream errors as JSON error payloads, and finishes successful streams with a final chunk followed by `data: [DONE]`.
+## Async Chat Tasks
+
+Async endpoints run the normal chat flow in the background and return task snapshots in the standard envelope.
+
+Create an async task:
+
+```bash
+curl http://localhost:18080/async \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "default",
+    "stream": false,
+    "messages": [
+      {"role": "user", "content": "帮我规划三天杭州行程"}
+    ]
+  }'
+```
+
+Equivalent agent route:
+
+```text
+POST /agent/v1/chat/completions/async
+```
+
+Query by path or query parameter:
+
+```bash
+curl http://localhost:18080/async/<async_id> \
+  -H "Authorization: Bearer <token>"
+```
+
+```bash
+curl "http://localhost:18080/async?id=<async_id>" \
+  -H "Authorization: Bearer <token>"
+```
+
+Snapshot data contains:
+
+- `async_id`: task ID.
+- `status`: `pending`、`running`、`succeeded`、`failed`。
+- `conversation_id`: created or reused conversation ID when available.
+- `chunks`: text/tool chunks observed while running.
+- `result`: accumulated final text.
+- `graph`: server-generated Agent phase and route graph for frontend rendering.
+- `presentation`: optional structured UI payload extracted from a fenced `plan_presentation` JSON block. Current schema version is `async_plan_v1`.
+- `error`: task failure with `errcode` and `errmsg`.
+- timestamps: `created_at`、`started_at`、`updated_at`、`completed_at`。
+
+Ticket-planning Agents should include a structured presentation block in the final answer:
+
+```json
+{
+  "presentation_schema_version": "async_plan_v1",
+  "plan_type": "ticket_plan",
+  "title": "北京到大连车票规划",
+  "summary": "推荐经南京南中转。",
+  "notices": [
+    {
+      "title": "重要提示",
+      "body": "价格与余票以官方渠道为准。",
+      "tone": "warning"
+    }
+  ],
+  "ticket_options": [
+    {
+      "id": "plan_a",
+      "label": "方案 A：经南京南中转",
+      "recommendation_level": "recommended",
+      "route_summary": "北京南 -> 南京南 -> 大连北",
+      "estimated_price": "约 1150-1450 元",
+      "estimated_duration": "约 6 小时 45 分",
+      "transfer_count": 1,
+      "reliability": "高",
+      "risks": ["需要复核开售日"],
+      "legs": []
+    }
+  ],
+  "timeline_sections": [],
+  "source_status": {
+    "live_data_available": true,
+    "description": "已基于候选数据整理"
+  }
+}
+```
+
+If live ticket data is unavailable or unvalidated, `ticket_options` must be empty and the reason should be placed in `notices` or `source_status`.
+
+Async task storage is currently in memory inside the server process.
+
+## Conversation APIs
+
+Conversation APIs live under `/agent` and require Bearer token.
+
+```bash
+curl "http://localhost:18080/agent/conversations?page=1&page_size=20" \
+  -H "Authorization: Bearer <token>"
+```
+
+```bash
+curl "http://localhost:18080/agent/conversations/<conversation_id>?page=1&page_size=50" \
+  -H "Authorization: Bearer <token>"
+```
+
+```bash
+curl -X PATCH http://localhost:18080/agent/conversations/<conversation_id> \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"杭州周末计划"}'
+```
+
+```bash
+curl -X DELETE http://localhost:18080/agent/conversations/<conversation_id> \
+  -H "Authorization: Bearer <token>"
+```
+
+Access control is user-scoped. Missing, invalid, or foreign conversation IDs return the custom errcode envelope.
+
+## GenUI Streaming
+
+`POST /agent/v1/chat/completions/genui` streams raw LLM output with A2UI tool calls as `text/event-stream`. It requires Bearer token and uses `model.GenuiChatRequest`.
+
+Important request fields:
+
+- `model`
+- `messages`
+- `conversation_id`
+- `system_prompt`
+- `use_tools`
+
+This endpoint is for GenUI/A2UI transport experiments and UI generation flows. Successful streams are not wrapped in the default envelope; errors follow the stream-error JSON payload rule.
+
+## System APIs
+
+```text
+GET /health
+GET /errcode
+GET /swagger/index.html
+```
+
+`/swagger/*any` is available when Swagger is enabled or Gin is not in release mode.

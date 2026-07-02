@@ -14,6 +14,7 @@ type Config struct {
 	Logging    LoggingConfig
 	Database   DatabaseConfig
 	Auth       AuthConfig
+	ModelScope ModelScopeConfig
 }
 
 type OpenAIConfig struct {
@@ -34,11 +35,7 @@ type LoggingConfig struct {
 
 type DatabaseConfig struct {
 	PostgresDSN                      string
-	RedisHost                        string
-	RedisPort                        int
-	RedisUsername                    string
-	RedisPassword                    string
-	RedisDB                          int
+	RedisURL                         string
 	RedisToolResultTTLMinutes        int
 	RedisConversationCacheTTLMinutes int
 	RedisConversationCacheMaxEntries int
@@ -47,6 +44,16 @@ type DatabaseConfig struct {
 type AuthConfig struct {
 	JWTSecret       string
 	JWTExpiresHours int
+}
+
+type ModelScopeConfig struct {
+	Token                 string
+	RollingGoKey          string
+	RollingGoHotelMCPURL  string
+	RollingGoFlightMCPURL string
+	VariFlightMCPURL      string
+	AmapMCPURL            string
+	MCPTimeoutSeconds     int
 }
 
 func Load() (Config, error) {
@@ -77,11 +84,7 @@ func Load() (Config, error) {
 		},
 		Database: DatabaseConfig{
 			PostgresDSN:                      os.Getenv("POSTGRES_DSN"),
-			RedisHost:                        envOrDefault("REDIS_HOST", "127.0.0.1"),
-			RedisPort:                        envIntOrDefault("REDIS_PORT", 6379),
-			RedisUsername:                    os.Getenv("REDIS_USERNAME"),
-			RedisPassword:                    os.Getenv("REDIS_PASSWORD"),
-			RedisDB:                          envIntAllowZeroOrDefault("REDIS_DB", 0),
+			RedisURL:                         envOrDefault("REDIS_URL", "redis://127.0.0.1:6379/0"),
 			RedisToolResultTTLMinutes:        envIntOrDefault("REDIS_TOOL_RESULT_TTL_MINUTES", 20),
 			RedisConversationCacheTTLMinutes: envIntOrDefault("REDIS_CONVERSATION_CACHE_TTL_MINUTES", 20),
 			RedisConversationCacheMaxEntries: envIntOrDefault("REDIS_CONVERSATION_CACHE_MAX_ENTRIES", 20),
@@ -89,6 +92,15 @@ func Load() (Config, error) {
 		Auth: AuthConfig{
 			JWTSecret:       os.Getenv("JWT_SECRET"),
 			JWTExpiresHours: envIntOrDefault("JWT_EXPIRES_IN_HOURS", 24),
+		},
+		ModelScope: ModelScopeConfig{
+			Token:                 os.Getenv("MODELSCOPE_TOKEN"),
+			RollingGoKey:          os.Getenv("ROLLINGGO_KEY"),
+			RollingGoHotelMCPURL:  envOrDefault("ROLLINGGO_HOTEL_MCP_URL", "https://mcp.rollinggo.cn/mcp"),
+			RollingGoFlightMCPURL: envOrDefault("ROLLINGGO_FLIGHT_MCP_URL", "https://mcp.rollinggo.cn/mcp/flight"),
+			VariFlightMCPURL:      envOrDefault("VARIFLIGHT_URL", ""),
+			AmapMCPURL:            envOrDefault("AMAP_URL", ""),
+			MCPTimeoutSeconds:     envIntOrDefault("MODELSCOPE_MCP_TIMEOUT_SECONDS", 30),
 		},
 	}
 

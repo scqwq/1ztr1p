@@ -17,5 +17,32 @@ void main() {
 
     expect(appError.code, '60001');
     expect(appError.message, contains('API Key'));
+    expect(appError.userMessage, isNot(contains('60001')));
+    expect(appError.userMessage, isNot(contains('llm service error')));
+  });
+
+  test('does not expose unmapped backend messages to the UI', () {
+    final error = DioException(
+      requestOptions: RequestOptions(path: '/agent/conversations'),
+      response: Response(
+        requestOptions: RequestOptions(path: '/agent/conversations'),
+        statusCode: 400,
+        data: {
+          'errcode': 49999,
+          'errmsg': 'internal planner stack trace leaked',
+          'data': null,
+        },
+      ),
+    );
+
+    final appError = AppError.from(
+      error,
+      area: 'CONV-LIST',
+      fallbackMessage: '暂时无法加载会话列表，请稍后重试。',
+    );
+
+    expect(appError.userMessage, '暂时无法加载会话列表，请稍后重试。');
+    expect(appError.userMessage, isNot(contains('49999')));
+    expect(appError.userMessage, isNot(contains('stack trace')));
   });
 }

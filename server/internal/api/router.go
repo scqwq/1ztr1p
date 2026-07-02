@@ -1,19 +1,25 @@
 package api
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
+	_ "github.com/aimmetal-tech/1ztrip/server/docs/swagger"
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	"github.com/aimmetal-tech/1ztrip/server/internal/api/handler"
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
+	"github.com/aimmetal-tech/1ztrip/server/internal/asyncjob"
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/gin-gonic/gin"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
 	"gorm.io/gorm"
 )
 
@@ -25,6 +31,9 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	}
 	router := gin.New()
 	router.Use(middleware.CORS(), middleware.Recovery(logger), middleware.RequestLogger(logger))
+	if swaggerEnabled() {
+		router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	}
 
 	// 健康检查接口
 	router.GET("/health", func(c *gin.Context) {
@@ -44,6 +53,14 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 
 	// 注册chatHandler
 	chatHandler := handler.NewChatHandler(chatService)
+	asyncStore := asyncjob.NewGormStore(db)
+	asyncManager := asyncjob.NewManager(chatService, logger, asyncjob.WithStore(asyncStore))
+	if asyncStore != nil {
+		if err := asyncManager.MarkInterrupted(context.Background()); err != nil && logger != nil {
+			logger.Error("async_task_recovery_failed", slog.Any("error", err))
+		}
+	}
+	asyncHandler := handler.NewAsyncHandler(chatHandler, asyncManager)
 	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 10, time.Minute, logger)
 
 	// 保留OpenAI Compatible接口
@@ -54,6 +71,7 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	// 添加认证中间件
 	agentGroup.Use(middleware.AuthMiddleware(authService), userRateLimiter)
 	agentGroup.POST("/v1/chat/completions", chatHandler.CreateCompletion)
+	agentGroup.POST("/v1/chat/completions/async", asyncHandler.CreateChatCompletion)
 
 	if len(genuiServices) > 0 && genuiServices[0] != nil {
 		// Register the GenUI endpoint for raw LLM streaming with A2UI tool calls.
@@ -72,5 +90,19 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	// 重命名指定会话
 	agentGroup.PATCH("/conversations/:conversation_id", convHandler.RenameConversation())
 
+	router.POST("/async", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.CreateChatCompletion)
+	router.GET("/async", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.Get)
+	router.GET("/async/tasks", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.List)
+	router.GET("/async/:async_id", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.Get)
+	router.DELETE("/async/:async_id", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.Delete)
+
 	return router
+}
+
+func swaggerEnabled() bool {
+	enabled := strings.TrimSpace(strings.ToLower(os.Getenv("ENABLE_SWAGGER")))
+	if enabled == "true" || enabled == "1" || enabled == "yes" {
+		return true
+	}
+	return gin.Mode() != gin.ReleaseMode
 }
