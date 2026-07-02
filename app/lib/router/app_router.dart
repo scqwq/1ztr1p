@@ -1,4 +1,5 @@
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
+import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
 import 'package:f_1ztrip/screens/async_plan_screen.dart';
@@ -62,7 +63,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.destinationSearch,
-        builder: (context, state) => const DestinationSearchScreen(),
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is DestinationSearchRouteExtra) {
+            return DestinationSearchScreen(
+              selectionMode: extra.selectionMode,
+              title: extra.title,
+              hintText: extra.hintText,
+              initialQuery: extra.initialQuery,
+              selectedCity: extra.selectedCity,
+            );
+          }
+          return const DestinationSearchScreen();
+        },
       ),
       GoRoute(
         path: AppRoutes.asyncPlan,
@@ -164,6 +177,22 @@ class ChatRouteExtra {
   final String? initialPrompt;
 
   const ChatRouteExtra({this.conversationId, this.title, this.initialPrompt});
+}
+
+class DestinationSearchRouteExtra {
+  final bool selectionMode;
+  final String? title;
+  final String? hintText;
+  final String? initialQuery;
+  final CitySearchResult? selectedCity;
+
+  const DestinationSearchRouteExtra({
+    this.selectionMode = false,
+    this.title,
+    this.hintText,
+    this.initialQuery,
+    this.selectedCity,
+  });
 }
 
 class _RouteLoadingScreen extends StatelessWidget {

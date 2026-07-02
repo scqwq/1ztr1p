@@ -15,6 +15,7 @@ JWT_SECRET=secret-test
 MODELSCOPE_TOKEN=modelscope-test
 ROLLINGGO_KEY=rollinggo-test
 MODELSCOPE_MCP_TIMEOUT_SECONDS=not-a-number
+AMAP_API_KEY=amap-web-test
 `))
 	withWorkingDir(t, tmp)
 
@@ -43,6 +44,9 @@ MODELSCOPE_MCP_TIMEOUT_SECONDS=not-a-number
 	if cfg.ModelScope.MCPTimeoutSeconds != 30 {
 		t.Fatalf("MCPTimeoutSeconds = %d, want 30", cfg.ModelScope.MCPTimeoutSeconds)
 	}
+	if cfg.Amap.APIKey != "amap-web-test" {
+		t.Fatalf("Amap.APIKey = %q, want amap-web-test", cfg.Amap.APIKey)
+	}
 }
 
 func TestLoadReadsMCPOverrides(t *testing.T) {
@@ -56,6 +60,7 @@ ROLLINGGO_KEY=rollinggo-test
 ROLLINGGO_HOTEL_MCP_URL=https://example.com/rollinggo/hotel
 ROLLINGGO_FLIGHT_MCP_URL=https://example.com/rollinggo/flight
 AMAP_URL=https://example.com/amap/mcp
+AMAP_API_KEY=amap-web-key
 VARIFLIGHT_URL=https://example.com/variflight/mcp
 MODELSCOPE_MCP_TIMEOUT_SECONDS=45
 `))
@@ -76,6 +81,9 @@ MODELSCOPE_MCP_TIMEOUT_SECONDS=45
 	}
 	if cfg.ModelScope.AmapMCPURL != "https://example.com/amap/mcp" {
 		t.Fatalf("AmapMCPURL = %q", cfg.ModelScope.AmapMCPURL)
+	}
+	if cfg.Amap.APIKey != "amap-web-key" {
+		t.Fatalf("Amap.APIKey = %q", cfg.Amap.APIKey)
 	}
 	if cfg.ModelScope.MCPTimeoutSeconds != 45 {
 		t.Fatalf("MCPTimeoutSeconds = %d, want 45", cfg.ModelScope.MCPTimeoutSeconds)
@@ -114,6 +122,7 @@ func clearConfigEnv(t *testing.T) {
 		"ROLLINGGO_HOTEL_MCP_URL",
 		"ROLLINGGO_FLIGHT_MCP_URL",
 		"AMAP_URL",
+		"AMAP_API_KEY",
 		"VARIFLIGHT_URL",
 		"MODELSCOPE_MCP_TIMEOUT_SECONDS",
 	}

@@ -503,6 +503,271 @@
                 }
             }
         },
+        "/app/map/cities/search": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Searches cities through the AMAP Web API via AMAP-client and returns results in the custom response envelope.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Search map cities",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "City keyword",
+                        "name": "q",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.MapCitySearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/app/map/pois/nearby": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Searches nearby POIs around a coordinate through the AMAP Web API via AMAP-client. Third-party provider failures return errcode 60000 with HTTP 502.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Search nearby map POIs",
+                "parameters": [
+                    {
+                        "type": "number",
+                        "description": "Latitude",
+                        "name": "lat",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "description": "Longitude",
+                        "name": "lng",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 50000,
+                        "type": "integer",
+                        "default": 1500,
+                        "description": "Search radius in meters",
+                        "name": "radius",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "POI category or keyword",
+                        "name": "category",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.MapPoiSearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/app/map/pois/search": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Searches POIs by keyword through the AMAP Web API via AMAP-client and returns results in the custom response envelope.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Search map POIs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "POI keyword",
+                        "name": "q",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "City identifier from city search",
+                        "name": "city_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "City name used by providers that require a city",
+                        "name": "city_name",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.MapPoiSearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/app/map/pois/{poi_id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns cached detail for one provider-prefixed poi_id, for example amap:B019B13TYL. Details are populated from prior AMAP-client search or nearby results.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Get map POI detail",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Provider-prefixed POI identifier",
+                        "name": "poi_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.MapPoiDetailResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/async": {
             "get": {
                 "security": [
@@ -1295,6 +1560,230 @@
                 "errmsg": {
                     "type": "string",
                     "example": "success"
+                }
+            }
+        },
+        "apidoc.MapCity": {
+            "type": "object",
+            "properties": {
+                "city_id": {
+                    "type": "string",
+                    "example": "210200"
+                },
+                "display_name": {
+                    "type": "string",
+                    "example": "辽宁省 · 大连市"
+                },
+                "district": {
+                    "type": "string",
+                    "example": "中山区"
+                },
+                "lat": {
+                    "type": "number",
+                    "example": 38.913962
+                },
+                "lng": {
+                    "type": "number",
+                    "example": 121.614786
+                },
+                "name": {
+                    "type": "string",
+                    "example": "大连市"
+                },
+                "province": {
+                    "type": "string",
+                    "example": "辽宁省"
+                }
+            }
+        },
+        "apidoc.MapCitySearchData": {
+            "type": "object",
+            "properties": {
+                "cities": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/apidoc.MapCity"
+                    }
+                },
+                "partial": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "source_status": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/apidoc.MapSourceStatus"
+                    }
+                }
+            }
+        },
+        "apidoc.MapCitySearchResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.MapCitySearchData"
+                },
+                "errcode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/constants.ErrCode"
+                        }
+                    ],
+                    "example": 0
+                },
+                "errmsg": {
+                    "type": "string",
+                    "example": "success"
+                }
+            }
+        },
+        "apidoc.MapPoi": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string",
+                    "example": "中山路572号"
+                },
+                "category": {
+                    "type": "string",
+                    "example": "风景名胜"
+                },
+                "city_name": {
+                    "type": "string",
+                    "example": "大连市"
+                },
+                "distance_meters": {
+                    "type": "integer",
+                    "example": 850
+                },
+                "district": {
+                    "type": "string",
+                    "example": "沙河口区"
+                },
+                "lat": {
+                    "type": "number",
+                    "example": 38.880426
+                },
+                "lng": {
+                    "type": "number",
+                    "example": 121.588739
+                },
+                "name": {
+                    "type": "string",
+                    "example": "星海广场"
+                },
+                "photos": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/apidoc.MapPoiPhoto"
+                    }
+                },
+                "poi_id": {
+                    "type": "string",
+                    "example": "amap:B019B13TYL"
+                },
+                "province": {
+                    "type": "string",
+                    "example": "辽宁省"
+                },
+                "score": {
+                    "type": "integer",
+                    "example": 108
+                },
+                "source": {
+                    "type": "string",
+                    "example": "amap"
+                }
+            }
+        },
+        "apidoc.MapPoiDetailResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.MapPoi"
+                },
+                "errcode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/constants.ErrCode"
+                        }
+                    ],
+                    "example": 0
+                },
+                "errmsg": {
+                    "type": "string",
+                    "example": "success"
+                }
+            }
+        },
+        "apidoc.MapPoiPhoto": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "example": "星海广场"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://store.is.autonavi.com/showpic/example.jpg"
+                }
+            }
+        },
+        "apidoc.MapPoiSearchData": {
+            "type": "object",
+            "properties": {
+                "partial": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "pois": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/apidoc.MapPoi"
+                    }
+                },
+                "source_status": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/apidoc.MapSourceStatus"
+                    }
+                }
+            }
+        },
+        "apidoc.MapPoiSearchResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.MapPoiSearchData"
+                },
+                "errcode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/constants.ErrCode"
+                        }
+                    ],
+                    "example": 0
+                },
+                "errmsg": {
+                    "type": "string",
+                    "example": "success"
+                }
+            }
+        },
+        "apidoc.MapSourceStatus": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "message": {
+                    "type": "string",
+                    "example": "transport error: authorization required"
+                },
+                "success": {
+                    "type": "boolean",
+                    "example": true
                 }
             }
         },

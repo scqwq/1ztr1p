@@ -15,6 +15,7 @@ type Config struct {
 	Database   DatabaseConfig
 	Auth       AuthConfig
 	ModelScope ModelScopeConfig
+	Amap       AmapConfig
 }
 
 type OpenAIConfig struct {
@@ -54,6 +55,10 @@ type ModelScopeConfig struct {
 	VariFlightMCPURL      string
 	AmapMCPURL            string
 	MCPTimeoutSeconds     int
+}
+
+type AmapConfig struct {
+	APIKey string
 }
 
 func Load() (Config, error) {
@@ -101,6 +106,9 @@ func Load() (Config, error) {
 			VariFlightMCPURL:      envOrDefault("VARIFLIGHT_URL", ""),
 			AmapMCPURL:            envOrDefault("AMAP_URL", ""),
 			MCPTimeoutSeconds:     envIntOrDefault("MODELSCOPE_MCP_TIMEOUT_SECONDS", 30),
+		},
+		Amap: AmapConfig{
+			APIKey: os.Getenv("AMAP_API_KEY"),
 		},
 	}
 

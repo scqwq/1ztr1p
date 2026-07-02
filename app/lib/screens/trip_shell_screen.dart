@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
+import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
+import 'package:f_1ztrip/providers/map_search_provider.dart';
 import 'package:f_1ztrip/router/app_router.dart';
 import 'package:f_1ztrip/router/navigation.dart';
 import 'package:f_1ztrip/screens/async_plan_screen.dart';
@@ -22,15 +26,31 @@ const _jianInk = Color(0xff073f5f);
 const _jianMuted = Color(0xff6d8796);
 const _jianSurface = Color(0xfff2fbff);
 
-class TripShellScreen extends StatefulWidget {
+class TripShellScreen extends ConsumerStatefulWidget {
   const TripShellScreen({super.key});
 
   @override
-  State<TripShellScreen> createState() => _TripShellScreenState();
+  ConsumerState<TripShellScreen> createState() => _TripShellScreenState();
 }
 
-class _TripShellScreenState extends State<TripShellScreen> {
+class _TripShellScreenState extends ConsumerState<TripShellScreen> {
   int _selectedIndex = 0;
+  bool _startupLocateRequested = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _locateOnStartup());
+  }
+
+  Future<void> _locateOnStartup() async {
+    if (!mounted || _startupLocateRequested) return;
+    if (ref.read(startupLocationProvider) != null) return;
+    _startupLocateRequested = true;
+    final result = await ref.read(locationServiceProvider).getCurrentLocation();
+    if (!mounted) return;
+    ref.read(startupLocationProvider.notifier).state = result;
+  }
 
   void _openDestinationSearch() {
     pushAppRoute<void>(
@@ -565,7 +585,7 @@ class _TicketPlanningTabState extends State<TicketPlanningTab> {
 
   Future<void> _pickTicketCity({required bool origin}) async {
     final controller = origin ? _originController : _destinationController;
-    final selected = await Navigator.of(context).push<String>(
+    final selected = await Navigator.of(context).push<Object?>(
       MaterialPageRoute(
         builder: (_) => DestinationSearchScreen(
           selectionMode: true,
@@ -574,8 +594,14 @@ class _TicketPlanningTabState extends State<TicketPlanningTab> {
         ),
       ),
     );
-    if (selected == null || selected.trim().isEmpty) return;
-    setState(() => controller.text = selected.trim());
+    final value = switch (selected) {
+      String result => result.trim(),
+      DestinationSearchSelection result =>
+        (result.city?.name ?? result.poi?.cityName ?? '').trim(),
+      _ => '',
+    };
+    if (value.isEmpty) return;
+    setState(() => controller.text = value);
   }
 
   void _submitTicketPlan() {
@@ -1261,12 +1287,128 @@ class ExploreMapScreen extends ConsumerStatefulWidget {
 
 class _ExploreMapScreenState extends ConsumerState<ExploreMapScreen> {
   static const _locateZoom = 15.2;
+  static const _zoomStep = 1.0;
+  static const _minZoom = 4.0;
+  static const _maxZoom = 18.0;
   static const _locationFocusOffset = Offset(0, -160);
+  static const _nearbyRadius = 1800;
+  static const _sheetInitialExtent = 0.36;
 
   final _mapController = MapController();
   LatLng? _currentLocation;
+  LatLng? _appliedStartupLocation;
   String? _locationStatus;
   bool _isLocating = false;
+  double _sheetExtent = _sheetInitialExtent;
+  int _selectedFilter = 0;
+  CitySearchResult? _selectedCity;
+  PoiSearchResult? _selectedPoi;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _applyStartupLocation(ref.read(startupLocationProvider));
+      if (_currentLocation == null) {
+        await _bootstrapNearby();
+      }
+    });
+  }
+
+  LatLng get _activeCenter =>
+      _currentLocation ??
+      _selectedPoi?.coordinate ??
+      _selectedCity?.coordinate ??
+      dalianMapCenter;
+
+  String get _activeCategory {
+    final filters = mockExploreRegion.filters;
+    if (_selectedFilter >= filters.length) {
+      return filters.first;
+    }
+    return filters[_selectedFilter];
+  }
+
+  Future<void> _bootstrapNearby() async {
+    await _loadNearby(_activeCenter);
+  }
+
+  Future<void> _loadNearby(LatLng center) async {
+    await ref
+        .read(nearbyPoiProvider.notifier)
+        .search(
+          lat: center.latitude,
+          lng: center.longitude,
+          radius: _nearbyRadius,
+          category: _activeCategory,
+        );
+  }
+
+  Future<void> _applyStartupLocation(LocationResult? result) async {
+    if (!mounted) return;
+    final position = result?.position;
+    if (position == null) return;
+    final latLng = LatLng(position.latitude, position.longitude);
+    if (_sameCoordinate(_appliedStartupLocation, latLng)) return;
+    _appliedStartupLocation = latLng;
+    await _applyCurrentLocation(latLng, refreshNearby: true);
+  }
+
+  Future<void> _applyCurrentLocation(
+    LatLng latLng, {
+    required bool refreshNearby,
+  }) async {
+    _mapController.move(latLng, _locateZoom, offset: _locationFocusOffset);
+    setState(() {
+      _currentLocation = latLng;
+      _selectedPoi = null;
+      _locationStatus = null;
+    });
+    if (refreshNearby) {
+      await _loadNearby(latLng);
+    }
+  }
+
+  void _selectPoi(PoiSearchResult poi) {
+    setState(() => _selectedPoi = poi);
+    _mapController.move(poi.coordinate, 15.0, offset: _locationFocusOffset);
+  }
+
+  Future<void> _openSearch() async {
+    final result = await pushAppRoute<DestinationSearchSelection>(
+      context,
+      AppRoutes.destinationSearch,
+      extra: DestinationSearchRouteExtra(
+        selectionMode: true,
+        title: '搜索城市或地点',
+        hintText: '输入城市名或景点名',
+        selectedCity: _selectedCity,
+      ),
+      fallbackBuilder: (_) => DestinationSearchScreen(
+        selectionMode: true,
+        title: '搜索城市或地点',
+        hintText: '输入城市名或景点名',
+        selectedCity: _selectedCity,
+      ),
+    );
+    if (!mounted || result == null) return;
+
+    if (result.city != null) {
+      final city = result.city!;
+      setState(() {
+        _selectedCity = city;
+        _selectedPoi = null;
+      });
+      _mapController.move(city.coordinate, 12.8, offset: _locationFocusOffset);
+      await _loadNearby(city.coordinate);
+      return;
+    }
+
+    if (result.poi != null) {
+      final poi = result.poi!;
+      _selectPoi(poi);
+    }
+  }
 
   Future<void> _locate() async {
     if (_isLocating) return;
@@ -1281,12 +1423,10 @@ class _ExploreMapScreenState extends ConsumerState<ExploreMapScreen> {
     final position = result.position;
     if (position != null) {
       final latLng = LatLng(position.latitude, position.longitude);
-      _mapController.move(latLng, _locateZoom, offset: _locationFocusOffset);
-      setState(() {
-        _currentLocation = latLng;
-        _locationStatus = null;
-        _isLocating = false;
-      });
+      await _applyCurrentLocation(latLng, refreshNearby: true);
+      if (!mounted) return;
+      setState(() => _isLocating = false);
+      if (!mounted) return;
       showSuccessToast(context, '已定位到当前位置');
       return;
     }
@@ -1299,6 +1439,15 @@ class _ExploreMapScreenState extends ConsumerState<ExploreMapScreen> {
     showErrorMessageToast(context, message, title: '定位失败');
   }
 
+  Future<void> _recenterToCurrentLocation() async {
+    final currentLocation = _currentLocation;
+    if (currentLocation == null) {
+      await _locate();
+      return;
+    }
+    await _applyCurrentLocation(currentLocation, refreshNearby: false);
+  }
+
   String _locationFailureMessage(LocationFailureReason? reason) {
     return switch (reason) {
       LocationFailureReason.serviceDisabled => '定位服务未开启，请打开系统定位后重试。',
@@ -1308,149 +1457,291 @@ class _ExploreMapScreenState extends ConsumerState<ExploreMapScreen> {
     };
   }
 
+  void _zoomBy(double delta) {
+    final camera = _mapController.camera;
+    final nextZoom = (camera.zoom + delta).clamp(_minZoom, _maxZoom);
+    if (nextZoom == camera.zoom) return;
+    _mapController.move(camera.center, nextZoom);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pois = [
-      for (final place in mockExploreRegion.places)
-        MockMapPoi(
-          id: place.name,
-          name: place.name,
-          icon: place.icon,
-          position: place.position,
-          coordinate: place.coordinate,
-        ),
-    ];
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        TripMapCanvas(
-          pois: pois,
-          controller: _mapController,
-          initialCenter: dalianMapCenter,
-          currentLocation: _currentLocation,
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 28, 22, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    ref.listen<LocationResult?>(startupLocationProvider, (previous, next) {
+      unawaited(_applyStartupLocation(next));
+    });
+    final nearbyState = ref.watch(nearbyPoiProvider);
+    final nearbyPois = nearbyState.data;
+    final activePoi =
+        _selectedPoi ?? (nearbyPois.isNotEmpty ? nearbyPois.first : null);
+    final markerData = nearbyPois.isNotEmpty
+        ? [for (final poi in nearbyPois) markerFromPoi(poi)]
+        : [
+            for (final place in mockExploreRegion.places)
+              MapPoiMarkerData(
+                id: place.name,
+                name: place.name,
+                coordinate: place.coordinate,
+                icon: place.icon,
+              ),
+          ];
+    final cityTitle =
+        _selectedCity?.name ??
+        activePoi?.cityName ??
+        mockExploreRegion.cityName;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final sheetHeight = constraints.maxHeight * _sheetExtent;
+        final floatingBottom = (sheetHeight + 22).clamp(
+          104.0,
+          constraints.maxHeight - 96,
+        );
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            TripMapCanvas(
+              pois: markerData,
+              controller: _mapController,
+              initialCenter: _activeCenter,
+              currentLocation: _currentLocation,
+              selectedPoiId: activePoi?.poiId,
+              onPoiTap: (poiId) {
+                for (final poi in nearbyPois) {
+                  if (poi.poiId != poiId) continue;
+                  _selectPoi(poi);
+                  return;
+                }
+              },
+            ),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 28, 22, 0),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    cityTitle,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineSmall
+                                        ?.copyWith(
+                                          color: _jianInk,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                  ),
+                                  const Gap(4),
+                                  const Icon(Icons.keyboard_arrow_down_rounded),
+                                ],
+                              ),
                               Text(
-                                mockExploreRegion.cityName,
-                                style: Theme.of(context).textTheme.headlineSmall
+                                mockExploreRegion.weather,
+                                style: Theme.of(context).textTheme.titleSmall
                                     ?.copyWith(
-                                      color: _jianInk,
-                                      fontWeight: FontWeight.w900,
+                                      color: _jianMuted,
+                                      fontWeight: FontWeight.w700,
                                     ),
                               ),
-                              const Gap(4),
-                              const Icon(Icons.keyboard_arrow_down_rounded),
                             ],
                           ),
-                          Text(
-                            mockExploreRegion.weather,
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(
-                                  color: _jianMuted,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                        ),
+                        IconButton(
+                          tooltip: '搜索',
+                          onPressed: _openSearch,
+                          icon: const Icon(Icons.search_rounded),
+                          color: _jianInk,
+                          iconSize: 34,
+                        ),
+                        const Gap(8),
+                        IconButton.filledTonal(
+                          tooltip: '个人中心',
+                          onPressed: () {
+                            pushAppRoute<void>(
+                              context,
+                              AppRoutes.profile,
+                              fallbackBuilder: (_) => const UserProfileScreen(),
+                            );
+                          },
+                          icon: const Icon(Icons.person_outline_rounded),
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.82,
+                            ),
+                            foregroundColor: _jianMuted,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      tooltip: '搜索',
-                      onPressed: () {
-                        pushAppRoute<void>(
-                          context,
-                          AppRoutes.destinationSearch,
-                          fallbackBuilder: (_) =>
-                              const DestinationSearchScreen(),
-                        );
-                      },
-                      icon: const Icon(Icons.search_rounded),
-                      color: _jianInk,
-                      iconSize: 34,
-                    ),
-                    const Gap(8),
-                    IconButton.filledTonal(
-                      tooltip: '个人中心',
-                      onPressed: () {
-                        pushAppRoute<void>(
-                          context,
-                          AppRoutes.profile,
-                          fallbackBuilder: (_) => const UserProfileScreen(),
-                        );
-                      },
-                      icon: const Icon(Icons.person_outline_rounded),
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.white.withValues(alpha: 0.82),
-                        foregroundColor: _jianMuted,
+                    const Gap(18),
+                    SizedBox(
+                      height: 48,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: mockExploreRegion.filters.length,
+                        separatorBuilder: (_, _) => const Gap(10),
+                        itemBuilder: (context, index) {
+                          final filter = mockExploreRegion.filters[index];
+                          return _ExploreFilterChip(
+                            label: filter,
+                            icon: _filterIcon(filter),
+                            selected: index == _selectedFilter,
+                            onTap: () async {
+                              setState(() {
+                                _selectedFilter = index;
+                                _selectedPoi = null;
+                              });
+                              await _loadNearby(_activeCenter);
+                            },
+                          );
+                        },
                       ),
                     ),
                   ],
                 ),
-                const Gap(18),
-                SizedBox(
-                  height: 48,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: mockExploreRegion.filters.length,
-                    separatorBuilder: (_, _) => const Gap(10),
-                    itemBuilder: (context, index) {
-                      final filter = mockExploreRegion.filters[index];
-                      return _ExploreFilterChip(
-                        label: filter,
-                        icon: _filterIcon(filter),
-                        selected: index == 0,
-                      );
-                    },
+              ),
+            ),
+            Positioned(
+              right: 22,
+              bottom: floatingBottom,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton.filled(
+                    key: const Key('explore_recenter_button'),
+                    tooltip: '回到当前位置',
+                    onPressed: _isLocating ? null : _recenterToCurrentLocation,
+                    icon: const Icon(Icons.center_focus_strong_rounded),
+                    style: IconButton.styleFrom(
+                      backgroundColor: _jianBlue,
+                      foregroundColor: Colors.white,
+                    ),
                   ),
-                ),
-              ],
+                  const Gap(10),
+                  IconButton.filled(
+                    key: const Key('explore_locate_button'),
+                    tooltip: '定位',
+                    onPressed: _isLocating ? null : _locate,
+                    icon: _isLocating
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.my_location_rounded),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: _jianBlue,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 22,
+              bottom: floatingBottom,
+              child: _ExploreZoomControls(
+                onZoomIn: () => _zoomBy(_zoomStep),
+                onZoomOut: () => _zoomBy(-_zoomStep),
+              ),
+            ),
+            if (_locationStatus != null)
+              Positioned(
+                right: 22,
+                bottom: floatingBottom + 56,
+                child: _LocationStatusChip(label: _locationStatus!),
+              ),
+            NotificationListener<DraggableScrollableNotification>(
+              onNotification: (notification) {
+                if ((_sheetExtent - notification.extent).abs() > 0.005) {
+                  setState(() => _sheetExtent = notification.extent);
+                }
+                return false;
+              },
+              child: _ExploreRegionSheet(
+                region: mockExploreRegion,
+                pois: nearbyPois,
+                activePoi: activePoi,
+                partial: nearbyState.partial,
+                loading:
+                    nearbyState.status == MapQueryStatus.loading &&
+                    nearbyPois.isEmpty,
+                refreshing:
+                    nearbyState.status == MapQueryStatus.loading &&
+                    nearbyPois.isNotEmpty,
+                message: nearbyState.status == MapQueryStatus.error
+                    ? nearbyState.message
+                    : '',
+                initialExtent: _sheetInitialExtent,
+                onPoiSelected: _selectPoi,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+bool _sameCoordinate(LatLng? a, LatLng b) {
+  if (a == null) return false;
+  return (a.latitude - b.latitude).abs() < 0.000001 &&
+      (a.longitude - b.longitude).abs() < 0.000001;
+}
+
+class _ExploreZoomControls extends StatelessWidget {
+  final VoidCallback onZoomIn;
+  final VoidCallback onZoomOut;
+
+  const _ExploreZoomControls({required this.onZoomIn, required this.onZoomOut});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: _jianBlue.withValues(alpha: 0.14),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            key: const Key('explore_zoom_in_button'),
+            tooltip: '放大地图',
+            onPressed: onZoomIn,
+            icon: const Icon(Icons.add_rounded),
+            color: _jianBlue,
+          ),
+          SizedBox(
+            width: 28,
+            child: Divider(
+              height: 1,
+              thickness: 1,
+              color: _jianBlue.withValues(alpha: 0.12),
             ),
           ),
-        ),
-        Positioned(
-          right: 22,
-          bottom: 328,
-          child: IconButton.filled(
-            key: const Key('explore_locate_button'),
-            tooltip: '定位',
-            onPressed: _isLocating ? null : _locate,
-            icon: _isLocating
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.my_location_rounded),
-            style: IconButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: _jianBlue,
-            ),
+          IconButton(
+            key: const Key('explore_zoom_out_button'),
+            tooltip: '缩小地图',
+            onPressed: onZoomOut,
+            icon: const Icon(Icons.remove_rounded),
+            color: _jianBlue,
           ),
-        ),
-        if (_locationStatus != null)
-          Positioned(
-            right: 22,
-            bottom: 384,
-            child: _LocationStatusChip(label: _locationStatus!),
-          ),
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: _ExploreRegionSheet(region: mockExploreRegion),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1504,11 +1795,13 @@ class _ExploreFilterChip extends StatelessWidget {
   final String label;
   final IconData icon;
   final bool selected;
+  final VoidCallback onTap;
 
   const _ExploreFilterChip({
     required this.label,
     required this.icon,
     required this.selected,
+    required this.onTap,
   });
 
   @override
@@ -1519,7 +1812,7 @@ class _ExploreFilterChip extends StatelessWidget {
       showCheckmark: false,
       avatar: Icon(icon, size: 19),
       label: Text(label),
-      onSelected: (_) {},
+      onSelected: (_) => onTap(),
       backgroundColor: Colors.white.withValues(alpha: 0.92),
       selectedColor: const Color(0xffe3fbff),
       side: BorderSide(color: _jianBlue.withValues(alpha: 0.10)),
@@ -1535,121 +1828,495 @@ class _ExploreFilterChip extends StatelessWidget {
 
 class _ExploreRegionSheet extends StatelessWidget {
   final MockExploreRegion region;
+  final List<PoiSearchResult> pois;
+  final PoiSearchResult? activePoi;
+  final bool partial;
+  final bool loading;
+  final bool refreshing;
+  final String message;
+  final double initialExtent;
+  final ValueChanged<PoiSearchResult> onPoiSelected;
 
-  const _ExploreRegionSheet({required this.region});
+  const _ExploreRegionSheet({
+    required this.region,
+    required this.pois,
+    this.activePoi,
+    this.partial = false,
+    this.loading = false,
+    this.refreshing = false,
+    this.message = '',
+    required this.initialExtent,
+    required this.onPoiSelected,
+  });
 
   @override
   Widget build(BuildContext context) {
     final firstPlace = region.places.first;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        boxShadow: [
-          BoxShadow(
-            color: _jianBlue.withValues(alpha: 0.13),
-            blurRadius: 24,
-            offset: const Offset(0, -8),
+    final poi = activePoi;
+    final title = poi?.district.trim().isNotEmpty == true
+        ? poi!.district
+        : region.districtName;
+    final summary = poi == null
+        ? region.summary
+        : '${poi.cityName} · ${poi.category.trim().isEmpty ? 'POI' : poi.category}'
+              '${partial ? ' · 部分结果已展示' : ''}';
+    final metricOne = poi?.source.toUpperCase() ?? firstPlace.planCount;
+    final metricTwo = poi?.distanceMeters == null
+        ? firstPlace.distance
+        : '距离 ${(poi!.distanceMeters! / 1000).toStringAsFixed(1)}km';
+    final description = poi?.subtitle ?? firstPlace.description;
+    final fallbackImageAsset = poi == null
+        ? firstPlace.assetPath
+        : region.places.last.assetPath;
+    final imageUrl = poi?.primaryPhotoUrl;
+    final showMissingImagePlaceholder = poi != null;
+    final placeName = poi?.name ?? firstPlace.name;
+    return DraggableScrollableSheet(
+      key: const Key('explore_poi_drawer'),
+      minChildSize: 0.30,
+      initialChildSize: initialExtent,
+      maxChildSize: 0.82,
+      snap: true,
+      snapSizes: const [0.30, 0.36, 0.82],
+      builder: (context, scrollController) {
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            boxShadow: [
+              BoxShadow(
+                color: _jianBlue.withValues(alpha: 0.13),
+                blurRadius: 24,
+                offset: const Offset(0, -8),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 10, 22, 18),
+          child: SafeArea(
+            top: false,
+            child: ListView(
+              key: const Key('explore_poi_drawer_scroll'),
+              controller: scrollController,
+              padding: const EdgeInsets.fromLTRB(22, 10, 22, 18),
+              children: [
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.black12,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const Gap(26),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: Theme.of(context).textTheme.headlineMedium
+                            ?.copyWith(
+                              color: _jianInk,
+                              fontWeight: FontWeight.w900,
+                            ),
+                      ),
+                    ),
+                    if (refreshing)
+                      const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                  ],
+                ),
+                const Gap(18),
+                if (loading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else
+                  Text(
+                    message.trim().isNotEmpty ? message : summary,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      color: _jianInk.withValues(alpha: 0.86),
+                      height: 1.45,
+                    ),
+                  ),
+                const Gap(18),
+                const Divider(height: 1),
+                const Gap(16),
+                _ExploreActivePoiCard(
+                  fallbackImageAsset: fallbackImageAsset,
+                  imageUrl: imageUrl,
+                  showMissingImagePlaceholder: showMissingImagePlaceholder,
+                  placeName: placeName,
+                  metricOne: metricOne,
+                  metricTwo: metricTwo,
+                  description: description,
+                ),
+                const Gap(22),
+                _ExploreNearbyPoiSection(
+                  pois: pois,
+                  activePoiId: activePoi?.poiId,
+                  loading: loading,
+                  message: message,
+                  onPoiSelected: onPoiSelected,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ExploreActivePoiCard extends StatelessWidget {
+  final String fallbackImageAsset;
+  final String? imageUrl;
+  final bool showMissingImagePlaceholder;
+  final String placeName;
+  final String metricOne;
+  final String metricTwo;
+  final String description;
+
+  const _ExploreActivePoiCard({
+    required this.fallbackImageAsset,
+    this.imageUrl,
+    this.showMissingImagePlaceholder = false,
+    required this.placeName,
+    required this.metricOne,
+    required this.metricTwo,
+    required this.description,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      key: const Key('explore_active_poi_card'),
+      children: [
+        _ExplorePoiImage(
+          imageUrl: imageUrl,
+          fallbackImageAsset: fallbackImageAsset,
+          showMissingImagePlaceholder: showMissingImagePlaceholder,
+          semanticLabel: placeName,
+        ),
+        const Gap(14),
+        Expanded(
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.black12,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              const Gap(26),
-              Text(
-                region.districtName,
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  color: _jianInk,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const Gap(18),
-              Text(
-                region.summary,
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: _jianInk.withValues(alpha: 0.86),
-                  height: 1.45,
-                ),
-              ),
-              const Gap(18),
-              const Divider(height: 1),
-              const Gap(16),
               Row(
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.asset(
-                      firstPlace.assetPath,
-                      width: 88,
-                      height: 88,
-                      fit: BoxFit.cover,
-                      semanticLabel: firstPlace.name,
+                  Expanded(
+                    child: Text(
+                      placeName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: _jianInk,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
                   ),
-                  const Gap(14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                firstPlace.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleLarge
-                                    ?.copyWith(
-                                      color: _jianInk,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                              ),
-                            ),
-                            IconButton(
-                              key: const Key('add_explore_place_button'),
-                              tooltip: '添加地点',
-                              onPressed: () {},
-                              icon: const Icon(Icons.add_rounded),
-                              color: _jianBlue,
-                            ),
-                          ],
-                        ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _SmallMetric(label: firstPlace.planCount),
-                            _SmallMetric(label: firstPlace.distance),
-                          ],
-                        ),
-                        const Gap(8),
-                        Text(
-                          firstPlace.description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: _jianMuted, height: 1.35),
-                        ),
-                      ],
-                    ),
+                  IconButton(
+                    key: const Key('add_explore_place_button'),
+                    tooltip: '添加地点',
+                    onPressed: () {},
+                    icon: const Icon(Icons.add_rounded),
+                    color: _jianBlue,
                   ),
                 ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _SmallMetric(label: metricOne),
+                  _SmallMetric(label: metricTwo),
+                ],
+              ),
+              const Gap(8),
+              Text(
+                description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: _jianMuted,
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ExplorePoiImage extends StatelessWidget {
+  final String? imageUrl;
+  final String fallbackImageAsset;
+  final bool showMissingImagePlaceholder;
+  final String semanticLabel;
+
+  const _ExplorePoiImage({
+    this.imageUrl,
+    required this.fallbackImageAsset,
+    this.showMissingImagePlaceholder = false,
+    required this.semanticLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final url = imageUrl?.trim() ?? '';
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: 88,
+        height: 88,
+        child: url.isEmpty
+            ? _fallbackImageOrPlaceholder(context)
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                semanticLabel: semanticLabel,
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) {
+                    return child;
+                  }
+                  return DecoratedBox(
+                    decoration: const BoxDecoration(color: _jianSurface),
+                    child: Center(
+                      child: SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: loadingProgress.expectedTotalBytes == null
+                              ? null
+                              : loadingProgress.cumulativeBytesLoaded /
+                                    loadingProgress.expectedTotalBytes!,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+                errorBuilder: (context, _, _) =>
+                    _fallbackImageOrPlaceholder(context),
+              ),
+      ),
+    );
+  }
+
+  Widget _fallbackImageOrPlaceholder(BuildContext context) {
+    if (showMissingImagePlaceholder) {
+      return _missingImagePlaceholder(context);
+    }
+    return _fallbackImage();
+  }
+
+  Widget _missingImagePlaceholder(BuildContext context) {
+    return DecoratedBox(
+      key: const Key('explore_poi_no_image_placeholder'),
+      decoration: BoxDecoration(
+        color: _jianSurface,
+        border: Border.all(color: _jianBlue.withValues(alpha: 0.12)),
+      ),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.image_not_supported_rounded,
+              size: 24,
+              color: _jianMuted.withValues(alpha: 0.78),
+            ),
+            const Gap(4),
+            Text(
+              '暂无图片',
+              maxLines: 1,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: _jianMuted,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fallbackImage() {
+    return Image.asset(
+      fallbackImageAsset,
+      fit: BoxFit.cover,
+      semanticLabel: semanticLabel,
+    );
+  }
+}
+
+class _ExploreNearbyPoiSection extends StatelessWidget {
+  final List<PoiSearchResult> pois;
+  final String? activePoiId;
+  final bool loading;
+  final String message;
+  final ValueChanged<PoiSearchResult> onPoiSelected;
+
+  const _ExploreNearbyPoiSection({
+    required this.pois,
+    required this.activePoiId,
+    required this.loading,
+    required this.message,
+    required this.onPoiSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const SizedBox.shrink();
+    }
+
+    if (pois.isEmpty) {
+      final label = message.trim().isNotEmpty ? message : '附近暂时没有匹配地点。';
+      return Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 12),
+        child: Text(
+          label,
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: _jianMuted),
+        ),
+      );
+    }
+
+    return Column(
+      key: const Key('explore_nearby_poi_list'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '附近地点',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            color: _jianInk,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const Gap(10),
+        for (var index = 0; index < pois.length; index++) ...[
+          _ExploreNearbyPoiTile(
+            poi: pois[index],
+            selected: pois[index].poiId == activePoiId,
+            onTap: () => onPoiSelected(pois[index]),
+          ),
+          if (index != pois.length - 1) const Divider(height: 1),
+        ],
+      ],
+    );
+  }
+}
+
+class _ExploreNearbyPoiTile extends StatelessWidget {
+  final PoiSearchResult poi;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ExploreNearbyPoiTile({
+    required this.poi,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final category = poi.category.trim().isEmpty ? 'POI' : poi.category;
+    final distance = poi.distanceMeters == null
+        ? poi.cityName
+        : '${(poi.distanceMeters! / 1000).toStringAsFixed(1)}km';
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: Key('explore_poi_${poi.poiId}'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: selected
+                    ? _jianBlue.withValues(alpha: 0.13)
+                    : _jianSurface,
+                foregroundColor: selected ? _jianBlue : _jianMuted,
+                child: Icon(mapIconForCategory(poi.category), size: 21),
+              ),
+              const Gap(12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            poi.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
+                                  color: _jianInk,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                          ),
+                        ),
+                        if (selected)
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            color: _jianBlue,
+                            size: 18,
+                          ),
+                      ],
+                    ),
+                    const Gap(5),
+                    Text(
+                      poi.address.trim().isEmpty ? poi.cityName : poi.address,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodyMedium?.copyWith(color: _jianMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const Gap(12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 92),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      category,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: _jianBlue,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Gap(5),
+                    Text(
+                      distance,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.labelMedium?.copyWith(color: _jianMuted),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

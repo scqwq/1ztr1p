@@ -1,3 +1,4 @@
+import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -15,12 +16,14 @@ const hangzhouMapCenter = LatLng(30.2460, 120.1406);
 const nanjingMapCenter = LatLng(32.0457, 118.7904);
 
 class TripMapCanvas extends StatelessWidget {
-  final List<MockMapPoi> pois;
+  final List<MapPoiMarkerData> pois;
   final LatLng initialCenter;
   final double initialZoom;
   final LatLng? currentLocation;
   final MapController? controller;
   final EdgeInsets padding;
+  final String? selectedPoiId;
+  final ValueChanged<String>? onPoiTap;
 
   const TripMapCanvas({
     super.key,
@@ -30,6 +33,8 @@ class TripMapCanvas extends StatelessWidget {
     this.currentLocation,
     this.controller,
     this.padding = EdgeInsets.zero,
+    this.selectedPoiId,
+    this.onPoiTap,
   });
 
   @override
@@ -59,7 +64,12 @@ class TripMapCanvas extends StatelessWidget {
                   point: poi.coordinate,
                   width: 56,
                   height: 56,
-                  child: MapPoiMarker(key: Key('map_poi_${poi.id}'), poi: poi),
+                  child: MapPoiMarker(
+                    key: Key('map_poi_${poi.id}'),
+                    poi: poi,
+                    selected: poi.id == selectedPoiId,
+                    onTap: onPoiTap == null ? null : () => onPoiTap!(poi.id),
+                  ),
                 ),
               if (currentLocation != null)
                 Marker(
@@ -89,41 +99,64 @@ class TripMapCanvas extends StatelessWidget {
 
 @Deprecated('Use TripMapCanvas for the real draggable map.')
 class MockMapCanvas extends TripMapCanvas {
-  const MockMapCanvas({
+  MockMapCanvas({
     super.key,
-    required super.pois,
+    required List<MockMapPoi> pois,
     bool showCurrentLocation = false,
     super.padding,
   }) : super(
+         pois: [
+           for (final poi in pois)
+             MapPoiMarkerData(
+               id: poi.id,
+               name: poi.name,
+               coordinate: poi.coordinate,
+               icon: poi.icon,
+             ),
+         ],
          currentLocation: showCurrentLocation ? dalianMapCenter : null,
          initialCenter: dalianMapCenter,
        );
 }
 
 class MapPoiMarker extends StatelessWidget {
-  final MockMapPoi poi;
+  final MapPoiMarkerData poi;
+  final bool selected;
+  final VoidCallback? onTap;
 
-  const MapPoiMarker({super.key, required this.poi});
+  const MapPoiMarker({
+    super.key,
+    required this.poi,
+    this.selected = false,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
       message: poi.name,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: _jianBlue.withValues(alpha: 0.16),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+      child: GestureDetector(
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: selected ? _jianBlue : Colors.white,
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: _jianBlue.withValues(alpha: 0.16),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Icon(
+              poi.icon,
+              color: selected ? Colors.white : _jianTeal,
+              size: 24,
             ),
-          ],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Icon(poi.icon, color: _jianTeal, size: 24),
+          ),
         ),
       ),
     );

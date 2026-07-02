@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:f_1ztrip/models/map_search.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:f_1ztrip/services/api_error.dart';
 import 'package:f_1ztrip/services/chat_sse_decoder.dart';
@@ -149,7 +150,10 @@ class ApiService {
     return AsyncTask.fromJson(_envelopeDataMap(resp));
   }
 
-  Future<AsyncTaskList> listAsyncTasks({int page = 1, int pageSize = 20}) async {
+  Future<AsyncTaskList> listAsyncTasks({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
     final resp = await _dio.get(
       '/async/tasks',
       queryParameters: {'page': page, 'page_size': pageSize},
@@ -162,6 +166,53 @@ class ApiService {
     _envelopeData(resp);
   }
 
+  Future<CitySearchResponse> searchCities(String query) async {
+    final resp = await _dio.get(
+      '/app/map/cities/search',
+      queryParameters: {'q': query},
+    );
+    return CitySearchResponse.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<PoiSearchResponse> searchPois(
+    String query, {
+    String? cityId,
+    String? cityName,
+  }) async {
+    final resp = await _dio.get(
+      '/app/map/pois/search',
+      queryParameters: {
+        'q': query,
+        if (cityId != null && cityId.isNotEmpty) 'city_id': cityId,
+        if (cityName != null && cityName.isNotEmpty) 'city_name': cityName,
+      },
+    );
+    return PoiSearchResponse.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<PoiSearchResponse> searchNearbyPois({
+    required double lat,
+    required double lng,
+    int radius = 1500,
+    String? category,
+  }) async {
+    final resp = await _dio.get(
+      '/app/map/pois/nearby',
+      queryParameters: {
+        'lat': lat,
+        'lng': lng,
+        'radius': radius,
+        if (category != null && category.isNotEmpty) 'category': category,
+      },
+    );
+    return PoiSearchResponse.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<PoiSearchResult> getPoiDetail(String poiId) async {
+    final resp = await _dio.get('/app/map/pois/$poiId');
+    return PoiSearchResult.fromJson(_envelopeDataMap(resp));
+  }
+
   Stream<String> streamChat(
     String message, {
     String? conversationId,
@@ -170,11 +221,11 @@ class ApiService {
     final messages = <Map<String, dynamic>>[
       {'role': 'user', 'content': message},
     ];
-    final body = {
+    final body = <String, dynamic>{
       'model': 'step-3.6',
       'stream': true,
       'messages': messages,
-      'conversation_id': ?conversationId,
+      if (conversationId != null) ...{'conversation_id': conversationId},
     };
 
     final response = await _dio.post<ResponseBody>(
@@ -187,8 +238,8 @@ class ApiService {
     );
 
     final headerConvId = response.headers.value('X-Conversation-Id');
-    if (headerConvId != null && onConversationId != null) {
-      onConversationId(headerConvId);
+    if (headerConvId != null) {
+      onConversationId?.call(headerConvId);
     }
 
     final stream = response.data?.stream;

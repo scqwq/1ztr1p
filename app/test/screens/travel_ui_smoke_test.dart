@@ -1,11 +1,13 @@
 import 'package:f_1ztrip/genui/catalog_items.dart';
 import 'package:f_1ztrip/main.dart';
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
+import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
 import 'package:f_1ztrip/providers/message_center_provider.dart';
 import 'package:f_1ztrip/router/app_router.dart';
 import 'package:f_1ztrip/screens/async_plan_screen.dart';
 import 'package:f_1ztrip/screens/chat_screen.dart';
+import 'package:f_1ztrip/screens/destination_search_screen.dart';
 import 'package:f_1ztrip/screens/login_screen.dart';
 import 'package:f_1ztrip/screens/message_center_screen.dart';
 import 'package:f_1ztrip/screens/notification_settings_screen.dart';
@@ -132,7 +134,7 @@ void main() {
       find.byKey(const Key('destination_search_input')),
       '大连',
     );
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('大连市'), findsOneWidget);
     expect(find.text('中国辽宁省大连市'), findsOneWidget);
@@ -155,13 +157,114 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('大连市'), findsOneWidget);
-    expect(find.text('景点'), findsOneWidget);
+    expect(find.byKey(const Key('explore_filter_景点')), findsOneWidget);
     expect(find.text('金州区'), findsOneWidget);
     expect(find.text('大黑山景区'), findsWidgets);
     expect(find.byKey(const Key('explore_locate_button')), findsOneWidget);
+    expect(find.byKey(const Key('explore_recenter_button')), findsOneWidget);
+    expect(find.byIcon(Icons.center_focus_strong_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.my_location_rounded), findsOneWidget);
+    expect(find.byKey(const Key('explore_zoom_in_button')), findsOneWidget);
+    expect(find.byKey(const Key('explore_zoom_out_button')), findsOneWidget);
+    expect(find.byKey(const Key('explore_poi_drawer')), findsOneWidget);
+    expect(find.byKey(const Key('explore_active_poi_card')), findsOneWidget);
+    expect(
+      find.byKey(const Key('explore_poi_no_image_placeholder')),
+      findsOneWidget,
+    );
+    expect(find.text('暂无图片'), findsOneWidget);
     expect(find.byType(FlutterMap), findsOneWidget);
     expect(find.byType(TileLayer), findsOneWidget);
     expect(find.byType(MarkerLayer), findsWidgets);
+  });
+
+  testWidgets('explore poi drawer expands and selects nearby places', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    await tester.pumpWidget(_wrap(const TripShellScreen()));
+    await tester.pump();
+
+    await tester.tap(find.text('探索'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('explore_poi_drawer')), findsOneWidget);
+    expect(find.byKey(const Key('explore_nearby_poi_list')), findsOneWidget);
+    expect(
+      find.byKey(const Key('explore_poi_nearby-discovery')),
+      findsOneWidget,
+    );
+
+    await tester.drag(
+      find.byKey(const Key('explore_poi_drawer_scroll')),
+      const Offset(0, -360),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('附近地点'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('explore_poi_nearby-discovery')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('发现王国主题公园'), findsWidgets);
+    expect(find.textContaining('距离 1.6km'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('explore_filter_美食')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('附近暂时没有匹配地点。'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('poi search result parses photos and skips empty urls', () {
+    final poi = PoiSearchResult.fromJson({
+      'poi_id': 'amap:B001',
+      'source': 'amap',
+      'name': '西湖',
+      'address': '龙井路1号',
+      'city_name': '杭州市',
+      'category': '景点',
+      'lat': 30.2431,
+      'lng': 120.1500,
+      'photos': [
+        {'title': '西湖全景', 'url': 'https://example.com/west-lake.jpg'},
+        {'title': '空图', 'url': ''},
+      ],
+    });
+
+    expect(poi.photos, hasLength(1));
+    expect(poi.photos.single.title, '西湖全景');
+    expect(poi.primaryPhotoUrl, 'https://example.com/west-lake.jpg');
+  });
+
+  testWidgets('explore active poi uses backend photo when available', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    await tester.pumpWidget(_wrap(const TripShellScreen()));
+    await tester.pump();
+
+    await tester.tap(find.text('探索'));
+    await tester.pumpAndSettle();
+
+    await tester.drag(
+      find.byKey(const Key('explore_poi_drawer_scroll')),
+      const Offset(0, -360),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('explore_poi_nearby-discovery')));
+    await tester.pump();
+
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.image is NetworkImage &&
+            (widget.image as NetworkImage).url ==
+                'https://example.com/discovery.jpg',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('ticket tab submits smart query prompt through async planning', (
@@ -190,8 +293,9 @@ void main() {
       find.byKey(const Key('destination_search_input')),
       '北京',
     );
-    await tester.pump();
-    await tester.tap(find.text('北京').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_destination_北京')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('ticket_destination_input')));
@@ -201,8 +305,9 @@ void main() {
       find.byKey(const Key('destination_search_input')),
       '上海',
     );
-    await tester.pump();
-    await tester.tap(find.text('上海').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_destination_上海')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('ticket_swap_route_button')));
@@ -241,17 +346,14 @@ void main() {
     tester,
   ) async {
     _useTallTestSurface(tester);
+    final locationService = _FakeLocationService.success(
+      latitude: 39.1234,
+      longitude: 121.5678,
+    );
     await tester.pumpWidget(
       _wrap(
         const TripShellScreen(),
-        overrides: [
-          locationServiceProvider.overrideWithValue(
-            _FakeLocationService.success(
-              latitude: 39.1234,
-              longitude: 121.5678,
-            ),
-          ),
-        ],
+        overrides: [locationServiceProvider.overrideWithValue(locationService)],
       ),
     );
     await tester.pump();
@@ -264,7 +366,38 @@ void main() {
     expect(find.text('已定位到当前位置'), findsOneWidget);
     expect(find.textContaining('39.1234, 121.5678'), findsNothing);
     expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('explore_recenter_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('39.1234, 121.5678'), findsNothing);
+    expect(tester.takeException(), isNull);
     await _cleanUpToasts(tester);
+  });
+
+  testWidgets('trip shell startup location warms explore map', (tester) async {
+    _useTallTestSurface(tester);
+    final locationService = _FakeLocationService.success(
+      latitude: 39.1234,
+      longitude: 121.5678,
+    );
+    await tester.pumpWidget(
+      _wrap(
+        const TripShellScreen(),
+        overrides: [locationServiceProvider.overrideWithValue(locationService)],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(locationService.callCount, 1);
+
+    await tester.tap(find.text('探索'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FlutterMap), findsOneWidget);
+    expect(find.byKey(const Key('explore_recenter_button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('explore map locate button reports permission failure', (
@@ -290,6 +423,141 @@ void main() {
 
     expect(find.textContaining('定位服务未开启'), findsWidgets);
     await _cleanUpToasts(tester);
+  });
+
+  testWidgets('explore recenter button falls back to locate failure state', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    await tester.pumpWidget(
+      _wrap(
+        const TripShellScreen(),
+        overrides: [
+          locationServiceProvider.overrideWithValue(
+            _FakeLocationService.failure(LocationFailureReason.serviceDisabled),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('探索'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('explore_recenter_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('定位服务未开启'), findsWidgets);
+    expect(find.byType(FlutterMap), findsOneWidget);
+    await _cleanUpToasts(tester);
+  });
+
+  testWidgets('destination search keeps reverted layout and opens POI plan', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    await tester.pumpWidget(_wrap(const DestinationSearchScreen()));
+    await tester.pump();
+
+    expect(find.text('你想去哪里？'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('destination_search_input')),
+      '西湖',
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(find.text('西湖'), findsWidgets);
+    await tester.tap(
+      find.byKey(const Key('poi_result_city-hangzhou-poi-westlake')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AsyncPlanScreen), findsOneWidget);
+    expect(find.textContaining('请帮我规划西湖旅行'), findsOneWidget);
+  });
+
+  testWidgets('explore search stays idle before typing in selection mode', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    await tester.pumpWidget(_wrap(const TripShellScreen()));
+    await tester.pump();
+
+    await tester.tap(find.text('探索'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.search_rounded).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('搜索城市或地点'), findsOneWidget);
+    expect(find.text('开始搜索吧'), findsNothing);
+    expect(find.text('城市结果'), findsNothing);
+    expect(find.text('相关地点'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets(
+    'explore search renders backend-like poi results without layout exceptions',
+    (tester) async {
+      _useTallTestSurface(tester);
+      await tester.pumpWidget(_wrap(const TripShellScreen()));
+      await tester.pump();
+
+      await tester.tap(find.text('探索'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.search_rounded).first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('搜索城市或地点'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('destination_search_input')),
+        '大连',
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      expect(find.text('超长类别标签-用于验证约束表现'), findsOneWidget);
+      expect(find.textContaining('金石滩国家旅游度假区滨海东路'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(
+        find.byKey(const Key('poi_result_city-dalian-poi-discovery')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('发现王国主题公园'), findsWidgets);
+      expect(find.textContaining('大连市 · 超长类别标签-用于验证约束表现'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('explore search hides raw backend error details', (tester) async {
+    _useTallTestSurface(tester);
+    await tester.pumpWidget(
+      _wrap(
+        const TripShellScreen(),
+        overrides: [
+          apiServiceProvider.overrideWithValue(_FailingMapSearchApi()),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('探索'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.search_rounded).first);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('destination_search_input')),
+      '大连',
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(find.text('第三方服务暂时不可用，请稍后再试。'), findsOneWidget);
+    expect(find.textContaining('DioException'), findsNothing);
+    expect(find.textContaining('status code of 502'), findsNothing);
+    expect(find.textContaining('poi providers unavailable'), findsNothing);
   });
 
   test(
@@ -985,13 +1253,217 @@ class _AuthenticatedApi extends ApiService {
   bool get isAuthenticated => true;
 
   @override
-  Future<AsyncTaskList> listAsyncTasks({int page = 1, int pageSize = 20}) async {
+  Future<AsyncTaskList> listAsyncTasks({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
     return const AsyncTaskList(tasks: []);
   }
 
   @override
   Future<void> deleteAsyncTask(String asyncId) async {}
+
+  @override
+  Future<CitySearchResponse> searchCities(String query) async {
+    final keyword = query.trim();
+    if (keyword.isEmpty) {
+      return const CitySearchResponse(
+        cities: [],
+        partial: false,
+        sourceStatus: {},
+      );
+    }
+    final cities = _fakeCities.where((city) {
+      final haystacks = [
+        city.name,
+        city.displayName,
+        city.province,
+        city.district,
+      ];
+      return haystacks.any((value) => value.contains(keyword));
+    }).toList();
+    return CitySearchResponse(
+      cities: cities,
+      partial: false,
+      sourceStatus: const {},
+    );
+  }
+
+  @override
+  Future<PoiSearchResponse> searchPois(
+    String query, {
+    String? cityId,
+    String? cityName,
+  }) async {
+    final keyword = query.trim();
+    if (keyword.isEmpty) {
+      return const PoiSearchResponse(
+        pois: [],
+        partial: false,
+        sourceStatus: {},
+      );
+    }
+    final pois = _fakePois.where((poi) {
+      final matchesQuery = [
+        poi.name,
+        poi.address,
+        poi.cityName,
+        poi.category,
+      ].any((value) => value.contains(keyword));
+      final matchesCity =
+          (cityId == null || cityId.isEmpty || poi.poiId.startsWith(cityId)) &&
+          (cityName == null ||
+              cityName.isEmpty ||
+              poi.cityName.contains(cityName));
+      return matchesQuery && matchesCity;
+    }).toList();
+    return PoiSearchResponse(
+      pois: pois,
+      partial: false,
+      sourceStatus: const {},
+    );
+  }
+
+  @override
+  Future<PoiSearchResponse> searchNearbyPois({
+    required double lat,
+    required double lng,
+    int radius = 1500,
+    String? category,
+  }) async {
+    final normalizedCategory = (category ?? '').trim();
+    final pois = _fakeNearbyPois.where((poi) {
+      if (normalizedCategory.isEmpty) {
+        return true;
+      }
+      return poi.category.contains(normalizedCategory);
+    }).toList();
+    return PoiSearchResponse(
+      pois: pois,
+      partial: false,
+      sourceStatus: const {},
+    );
+  }
+
+  @override
+  Future<PoiSearchResult> getPoiDetail(String poiId) async {
+    return _fakePois.firstWhere(
+      (poi) => poi.poiId == poiId,
+      orElse: () => _fakeNearbyPois.firstWhere((poi) => poi.poiId == poiId),
+    );
+  }
 }
+
+const _fakeCities = <CitySearchResult>[
+  CitySearchResult(
+    cityId: 'city-dalian',
+    name: '大连市',
+    displayName: '中国辽宁省大连市',
+    province: '辽宁省',
+    district: '大连市',
+    lat: 38.9140,
+    lng: 121.6147,
+  ),
+  CitySearchResult(
+    cityId: 'city-beijing',
+    name: '北京',
+    displayName: '中国北京市',
+    province: '北京市',
+    district: '北京市',
+    lat: 39.9042,
+    lng: 116.4074,
+  ),
+  CitySearchResult(
+    cityId: 'city-shanghai',
+    name: '上海',
+    displayName: '中国上海市',
+    province: '上海市',
+    district: '上海市',
+    lat: 31.2304,
+    lng: 121.4737,
+  ),
+  CitySearchResult(
+    cityId: 'city-hangzhou',
+    name: '杭州',
+    displayName: '中国浙江省杭州市',
+    province: '浙江省',
+    district: '杭州市',
+    lat: 30.2741,
+    lng: 120.1551,
+  ),
+];
+
+const _fakePois = <PoiSearchResult>[
+  PoiSearchResult(
+    poiId: 'city-hangzhou-poi-westlake',
+    source: 'amap',
+    name: '西湖',
+    address: '杭州市西湖区龙井路1号',
+    cityName: '杭州',
+    category: '景点',
+    lat: 30.2431,
+    lng: 120.1500,
+    distanceMeters: 1200,
+    province: '浙江省',
+    district: '西湖区',
+  ),
+  PoiSearchResult(
+    poiId: 'city-dalian-poi-daheishan',
+    source: 'amap',
+    name: '大黑山景区',
+    address: '大连市金州区凤祥路',
+    cityName: '大连',
+    category: '景点',
+    lat: 39.1056,
+    lng: 121.7904,
+    distanceMeters: 2600,
+    province: '辽宁省',
+    district: '金州区',
+  ),
+  PoiSearchResult(
+    poiId: 'city-dalian-poi-discovery',
+    source: 'amap',
+    name: '发现王国主题公园',
+    address: '大连市金石滩国家旅游度假区滨海东路与黄金海岸交汇处游客服务中心',
+    cityName: '大连市',
+    category: '超长类别标签-用于验证约束表现',
+    lat: 39.0866,
+    lng: 121.9540,
+    distanceMeters: 16800,
+    province: '辽宁省',
+    district: '金州区',
+  ),
+];
+
+const _fakeNearbyPois = <PoiSearchResult>[
+  PoiSearchResult(
+    poiId: 'nearby-daheishan',
+    source: 'amap',
+    name: '大黑山景区',
+    address: '大连市金州区凤祥路',
+    cityName: '大连市',
+    category: '景点',
+    lat: 39.1056,
+    lng: 121.7904,
+    distanceMeters: 980,
+    province: '辽宁省',
+    district: '金州区',
+  ),
+  PoiSearchResult(
+    poiId: 'nearby-discovery',
+    source: 'amap',
+    name: '发现王国主题公园',
+    address: '大连市金石滩国家旅游度假区',
+    cityName: '大连市',
+    category: '景点',
+    lat: 39.0866,
+    lng: 121.9540,
+    distanceMeters: 1600,
+    province: '辽宁省',
+    district: '金州区',
+    photos: [PoiPhoto(title: '发现王国', url: 'https://example.com/discovery.jpg')],
+  ),
+];
 
 class _TestNotificationService extends LocalNotificationService {
   _TestNotificationService() : super.test();
@@ -1019,7 +1491,10 @@ class _UnauthenticatedApi extends ApiService {
   bool get isAuthenticated => false;
 
   @override
-  Future<AsyncTaskList> listAsyncTasks({int page = 1, int pageSize = 20}) async {
+  Future<AsyncTaskList> listAsyncTasks({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
     return const AsyncTaskList(tasks: []);
   }
 
@@ -1029,6 +1504,7 @@ class _UnauthenticatedApi extends ApiService {
 
 class _FakeLocationService extends LocationService {
   final LocationResult result;
+  int callCount = 0;
 
   _FakeLocationService.success({
     required double latitude,
@@ -1052,7 +1528,10 @@ class _FakeLocationService extends LocationService {
     : result = LocationResult.failure(reason);
 
   @override
-  Future<LocationResult> getCurrentLocation() async => result;
+  Future<LocationResult> getCurrentLocation() async {
+    callCount += 1;
+    return result;
+  }
 }
 
 class _ThrowingLocationService extends LocationService {
@@ -1062,7 +1541,7 @@ class _ThrowingLocationService extends LocationService {
   }
 }
 
-class _FakeAsyncApiService extends ApiService {
+class _FakeAsyncApiService extends _AuthenticatedApi {
   final AsyncTask createTask;
   final List<AsyncTask> queryTasks;
   final Object? queryError;
@@ -1111,10 +1590,31 @@ class _FakeAsyncApiService extends ApiService {
   }
 
   @override
-  Future<AsyncTaskList> listAsyncTasks({int page = 1, int pageSize = 20}) async {
+  Future<AsyncTaskList> listAsyncTasks({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
     return const AsyncTaskList(tasks: []);
   }
 
   @override
   Future<void> deleteAsyncTask(String asyncId) async {}
+}
+
+class _FailingMapSearchApi extends _AuthenticatedApi {
+  static const _error = ApiEnvelopeException(
+    errcode: 60000,
+    errmsg: 'poi providers unavailable',
+    data: null,
+  );
+
+  @override
+  Future<CitySearchResponse> searchCities(String query) async => throw _error;
+
+  @override
+  Future<PoiSearchResponse> searchPois(
+    String query, {
+    String? cityId,
+    String? cityName,
+  }) async => throw _error;
 }

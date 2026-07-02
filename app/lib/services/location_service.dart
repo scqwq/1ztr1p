@@ -5,6 +5,8 @@ final locationServiceProvider = Provider<LocationService>((ref) {
   return const LocationService();
 });
 
+final startupLocationProvider = StateProvider<LocationResult?>((ref) => null);
+
 class LocationService {
   const LocationService();
 

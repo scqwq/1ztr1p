@@ -16,6 +16,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
+	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
@@ -23,7 +24,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func NewRouter(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB, rateLimiter database.RateLimiter, genuiServices ...*agent.GenuiChatService) *gin.Engine {
+func NewRouter(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB, rateLimiter database.RateLimiter, mapService *mapsearch.Service, genuiServices ...*agent.GenuiChatService) *gin.Engine {
 	if os.Getenv(gin.EnvGinMode) == "Release" {
 		gin.SetMode(gin.ReleaseMode)
 	} else {
@@ -95,6 +96,16 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	router.GET("/async/tasks", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.List)
 	router.GET("/async/:async_id", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.Get)
 	router.DELETE("/async/:async_id", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.Delete)
+
+	if mapService != nil {
+		mapHandler := handler.NewMapHandler(mapService)
+		appGroup := router.Group("/app")
+		appGroup.Use(middleware.AuthMiddleware(authService), userRateLimiter)
+		appGroup.GET("/map/cities/search", mapHandler.SearchCities())
+		appGroup.GET("/map/pois/search", mapHandler.SearchPois())
+		appGroup.GET("/map/pois/nearby", mapHandler.SearchNearby())
+		appGroup.GET("/map/pois/:poi_id", mapHandler.GetPoiDetail())
+	}
 
 	return router
 }

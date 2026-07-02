@@ -1,3 +1,4 @@
+import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
 import 'package:f_1ztrip/widgets/mock_map_canvas.dart';
 import 'package:flutter/material.dart';
@@ -20,7 +21,15 @@ class TopicMapDetailScreen extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           TripMapCanvas(
-            pois: topic.pois,
+            pois: [
+              for (final poi in topic.pois)
+                MapPoiMarkerData(
+                  id: poi.id,
+                  name: poi.name,
+                  coordinate: poi.coordinate,
+                  icon: poi.icon,
+                ),
+            ],
             initialCenter: topic.id == 'nanjing-rain-walk'
                 ? nanjingMapCenter
                 : hangzhouMapCenter,

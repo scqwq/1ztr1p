@@ -68,6 +68,71 @@ func Refresh() {}
 // @Router /auth/logout [post]
 func Logout() {}
 
+// SearchMapCities documents city search for map exploration.
+// @Summary Search map cities
+// @Description Searches cities through the AMAP Web API via AMAP-client and returns results in the custom response envelope.
+// @Tags map
+// @Produce json
+// @Security BearerAuth
+// @Param q query string true "City keyword"
+// @Success 200 {object} apidoc.MapCitySearchResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Failure 502 {object} apidoc.ErrorResponse
+// @Router /app/map/cities/search [get]
+func SearchMapCities() {}
+
+// SearchMapPois documents text POI search for map exploration.
+// @Summary Search map POIs
+// @Description Searches POIs by keyword through the AMAP Web API via AMAP-client and returns results in the custom response envelope.
+// @Tags map
+// @Produce json
+// @Security BearerAuth
+// @Param q query string true "POI keyword"
+// @Param city_id query string false "City identifier from city search"
+// @Param city_name query string false "City name used by providers that require a city"
+// @Success 200 {object} apidoc.MapPoiSearchResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Failure 502 {object} apidoc.ErrorResponse
+// @Router /app/map/pois/search [get]
+func SearchMapPois() {}
+
+// SearchNearbyMapPois documents nearby POI search for map exploration.
+// @Summary Search nearby map POIs
+// @Description Searches nearby POIs around a coordinate through the AMAP Web API via AMAP-client. Third-party provider failures return errcode 60000 with HTTP 502.
+// @Tags map
+// @Produce json
+// @Security BearerAuth
+// @Param lat query number true "Latitude"
+// @Param lng query number true "Longitude"
+// @Param radius query int false "Search radius in meters" default(1500) maximum(50000)
+// @Param category query string false "POI category or keyword"
+// @Success 200 {object} apidoc.MapPoiSearchResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Failure 502 {object} apidoc.ErrorResponse
+// @Router /app/map/pois/nearby [get]
+func SearchNearbyMapPois() {}
+
+// GetMapPoiDetail documents POI detail lookup for map exploration.
+// @Summary Get map POI detail
+// @Description Returns cached detail for one provider-prefixed poi_id, for example amap:B019B13TYL. Details are populated from prior AMAP-client search or nearby results.
+// @Tags map
+// @Produce json
+// @Security BearerAuth
+// @Param poi_id path string true "Provider-prefixed POI identifier"
+// @Success 200 {object} apidoc.MapPoiDetailResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Failure 502 {object} apidoc.ErrorResponse
+// @Router /app/map/pois/{poi_id} [get]
+func GetMapPoiDetail() {}
+
 // ChatCompletion documents the OpenAI-compatible chat endpoint.
 // @Summary Create chat completion
 // @Description Creates an OpenAI-compatible chat completion. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and data.

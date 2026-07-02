@@ -218,6 +218,158 @@ definitions:
         example: success
         type: string
     type: object
+  apidoc.MapCity:
+    properties:
+      city_id:
+        example: "210200"
+        type: string
+      display_name:
+        example: 辽宁省 · 大连市
+        type: string
+      district:
+        example: 中山区
+        type: string
+      lat:
+        example: 38.913962
+        type: number
+      lng:
+        example: 121.614786
+        type: number
+      name:
+        example: 大连市
+        type: string
+      province:
+        example: 辽宁省
+        type: string
+    type: object
+  apidoc.MapCitySearchData:
+    properties:
+      cities:
+        items:
+          $ref: '#/definitions/apidoc.MapCity'
+        type: array
+      partial:
+        example: false
+        type: boolean
+      source_status:
+        additionalProperties:
+          $ref: '#/definitions/apidoc.MapSourceStatus'
+        type: object
+    type: object
+  apidoc.MapCitySearchResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.MapCitySearchData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.MapPoi:
+    properties:
+      address:
+        example: 中山路572号
+        type: string
+      category:
+        example: 风景名胜
+        type: string
+      city_name:
+        example: 大连市
+        type: string
+      distance_meters:
+        example: 850
+        type: integer
+      district:
+        example: 沙河口区
+        type: string
+      lat:
+        example: 38.880426
+        type: number
+      lng:
+        example: 121.588739
+        type: number
+      name:
+        example: 星海广场
+        type: string
+      photos:
+        items:
+          $ref: '#/definitions/apidoc.MapPoiPhoto'
+        type: array
+      poi_id:
+        example: amap:B019B13TYL
+        type: string
+      province:
+        example: 辽宁省
+        type: string
+      score:
+        example: 108
+        type: integer
+      source:
+        example: amap
+        type: string
+    type: object
+  apidoc.MapPoiDetailResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.MapPoi'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.MapPoiPhoto:
+    properties:
+      title:
+        example: 星海广场
+        type: string
+      url:
+        example: https://store.is.autonavi.com/showpic/example.jpg
+        type: string
+    type: object
+  apidoc.MapPoiSearchData:
+    properties:
+      partial:
+        example: false
+        type: boolean
+      pois:
+        items:
+          $ref: '#/definitions/apidoc.MapPoi'
+        type: array
+      source_status:
+        additionalProperties:
+          $ref: '#/definitions/apidoc.MapSourceStatus'
+        type: object
+    type: object
+  apidoc.MapPoiSearchResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.MapPoiSearchData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.MapSourceStatus:
+    properties:
+      enabled:
+        example: true
+        type: boolean
+      message:
+        example: 'transport error: authorization required'
+        type: string
+      success:
+        example: true
+        type: boolean
+    type: object
   apidoc.Message:
     properties:
       content:
@@ -1084,6 +1236,183 @@ paths:
       summary: Create GenUI streaming chat completion
       tags:
       - agent
+  /app/map/cities/search:
+    get:
+      description: Searches cities through the AMAP Web API via AMAP-client and returns
+        results in the custom response envelope.
+      parameters:
+      - description: City keyword
+        in: query
+        name: q
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.MapCitySearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Search map cities
+      tags:
+      - map
+  /app/map/pois/{poi_id}:
+    get:
+      description: Returns cached detail for one provider-prefixed poi_id, for example
+        amap:B019B13TYL. Details are populated from prior AMAP-client search or nearby
+        results.
+      parameters:
+      - description: Provider-prefixed POI identifier
+        in: path
+        name: poi_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.MapPoiDetailResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get map POI detail
+      tags:
+      - map
+  /app/map/pois/nearby:
+    get:
+      description: Searches nearby POIs around a coordinate through the AMAP Web API
+        via AMAP-client. Third-party provider failures return errcode 60000 with HTTP
+        502.
+      parameters:
+      - description: Latitude
+        in: query
+        name: lat
+        required: true
+        type: number
+      - description: Longitude
+        in: query
+        name: lng
+        required: true
+        type: number
+      - default: 1500
+        description: Search radius in meters
+        in: query
+        maximum: 50000
+        name: radius
+        type: integer
+      - description: POI category or keyword
+        in: query
+        name: category
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.MapPoiSearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Search nearby map POIs
+      tags:
+      - map
+  /app/map/pois/search:
+    get:
+      description: Searches POIs by keyword through the AMAP Web API via AMAP-client
+        and returns results in the custom response envelope.
+      parameters:
+      - description: POI keyword
+        in: query
+        name: q
+        required: true
+        type: string
+      - description: City identifier from city search
+        in: query
+        name: city_id
+        type: string
+      - description: City name used by providers that require a city
+        in: query
+        name: city_name
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.MapPoiSearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Search map POIs
+      tags:
+      - map
   /async:
     get:
       description: Returns an asynchronous chat task snapshot by id query parameter.

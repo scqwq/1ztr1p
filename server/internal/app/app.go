@@ -20,6 +20,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/aimmetal-tech/1ztrip/server/internal/logging"
+	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 )
 
 func Main() {
@@ -98,7 +99,12 @@ func Main() {
 
 	authService := auth.NewService(db, cfg.Auth)
 	rateLimiter := database.NewRedisFixedWindowRateLimiter(redisClient)
-	router := api.NewRouter(chatAgent, authService, logger, db, rateLimiter, genuiService)
+	mapService := mapsearch.NewService(
+		mapsearch.NewAMapClientProvider(cfg.Amap),
+		mapsearch.NewCache(redisClient),
+		logger,
+	)
+	router := api.NewRouter(chatAgent, authService, logger, db, rateLimiter, mapService, genuiService)
 	server := &http.Server{
 		Addr:    cfg.ServerAddr,
 		Handler: router,
