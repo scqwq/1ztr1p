@@ -71,6 +71,7 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	// 添加认证中间件
 	agentGroup.Use(middleware.AuthMiddleware(authService), userRateLimiter)
 	agentGroup.POST("/v1/chat/completions", chatHandler.CreateCompletion)
+	agentGroup.POST("/v1/chat/completions/json", chatHandler.CreateJSONCompletion)
 	agentGroup.POST("/v1/chat/completions/async", asyncHandler.CreateChatCompletion)
 
 	if len(genuiServices) > 0 && genuiServices[0] != nil {

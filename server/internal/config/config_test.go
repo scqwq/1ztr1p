@@ -15,7 +15,6 @@ JWT_SECRET=secret-test
 MODELSCOPE_TOKEN=modelscope-test
 ROLLINGGO_KEY=rollinggo-test
 MODELSCOPE_MCP_TIMEOUT_SECONDS=not-a-number
-AGENT_JSON_OUTPUT_TRIGGER_KEYWORD=#json
 AGENT_TOOL_TIMEOUT_SECONDS=7
 AGENT_TOOL_MAX_ATTEMPTS=4
 `))
@@ -45,9 +44,6 @@ AGENT_TOOL_MAX_ATTEMPTS=4
 	}
 	if cfg.ModelScope.MCPTimeoutSeconds != 30 {
 		t.Fatalf("MCPTimeoutSeconds = %d, want 30", cfg.ModelScope.MCPTimeoutSeconds)
-	}
-	if cfg.Agent.JSONOutputTriggerKeyword != "#json" {
-		t.Fatalf("JSONOutputTriggerKeyword = %q, want #json", cfg.Agent.JSONOutputTriggerKeyword)
 	}
 	if cfg.Agent.ToolTimeoutSeconds != 7 {
 		t.Fatalf("ToolTimeoutSeconds = %d, want 7", cfg.Agent.ToolTimeoutSeconds)
@@ -136,7 +132,6 @@ func clearConfigEnv(t *testing.T) {
 		"AMAP_URL",
 		"VARIFLIGHT_URL",
 		"MODELSCOPE_MCP_TIMEOUT_SECONDS",
-		"AGENT_JSON_OUTPUT_TRIGGER_KEYWORD",
 		"AGENT_TOOL_TIMEOUT_SECONDS",
 		"AGENT_TOOL_MAX_ATTEMPTS",
 	}

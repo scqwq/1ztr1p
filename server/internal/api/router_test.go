@@ -67,6 +67,20 @@ func TestChatCompletionRoutesShareAuthenticatedHandler(t *testing.T) {
 			}
 		})
 	}
+
+	req := httptest.NewRequest(http.MethodPost, "/agent/v1/chat/completions/json", strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("json route status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `\"role\":\"assistant\"`) {
+		t.Fatalf("json route body missing wrapped content:\n%s", rec.Body.String())
+	}
 }
 
 func TestErrCodeRouteReturnsCatalog(t *testing.T) {
@@ -213,7 +227,7 @@ func TestChatCompletionRoutesRequireAuth(t *testing.T) {
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
 	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
 
-	for _, path := range []string{"/v1/chat/completions", "/agent/v1/chat/completions"} {
+	for _, path := range []string{"/v1/chat/completions", "/agent/v1/chat/completions", "/agent/v1/chat/completions/json"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
 			req.Header.Set("Content-Type", "application/json")

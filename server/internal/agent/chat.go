@@ -116,7 +116,7 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 		cleanup:      cleanup,
 		logger:       logger,
 		conversation: conversationMemory,
-		router:       agentskill.NewRouter(chatModel, agentCfg, logger),
+		router:       agentskill.NewRouter(chatModel, logger),
 		executor:     agentskill.NewExecutor(),
 	}, nil
 }

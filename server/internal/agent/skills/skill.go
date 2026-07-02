@@ -18,7 +18,6 @@ const (
 	StationDistanceAddonSkill = addon.StationDistanceAddonSkill
 	AirportDistanceAddonSkill = addon.AirportDistanceAddonSkill
 	BudgetControlAddonSkill   = addon.BudgetControlAddonSkill
-	JSONOutputAddonSkill      = addon.JSONOutputAddonSkill
 )
 
 type Definition = catalog.Definition

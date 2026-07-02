@@ -48,9 +48,8 @@ type AuthConfig struct {
 }
 
 type AgentConfig struct {
-	JSONOutputTriggerKeyword string
-	ToolTimeoutSeconds       int
-	ToolMaxAttempts          int
+	ToolTimeoutSeconds int
+	ToolMaxAttempts    int
 }
 
 type ModelScopeConfig struct {
@@ -101,9 +100,8 @@ func Load() (Config, error) {
 			JWTExpiresHours: envIntOrDefault("JWT_EXPIRES_IN_HOURS", 24),
 		},
 		Agent: AgentConfig{
-			JSONOutputTriggerKeyword: envOrDefault("AGENT_JSON_OUTPUT_TRIGGER_KEYWORD", ""),
-			ToolTimeoutSeconds:       envIntOrDefault("AGENT_TOOL_TIMEOUT_SECONDS", 5),
-			ToolMaxAttempts:          envIntOrDefault("AGENT_TOOL_MAX_ATTEMPTS", 3),
+			ToolTimeoutSeconds: envIntOrDefault("AGENT_TOOL_TIMEOUT_SECONDS", 5),
+			ToolMaxAttempts:    envIntOrDefault("AGENT_TOOL_MAX_ATTEMPTS", 3),
 		},
 		ModelScope: ModelScopeConfig{
 			Token:                 os.Getenv("MODELSCOPE_TOKEN"),
