@@ -40,7 +40,7 @@ func TestToolsCatalogSkipsModelScopeWhenTokenEmpty(t *testing.T) {
 		newModelScopeMCPTools = originalModelScope
 	}()
 
-	catalog, cleanup, err := ToolsCatalog(nil, config.ModelScopeConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	catalog, cleanup, err := ToolsCatalog(nil, config.AgentConfig{}, config.ModelScopeConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("ToolsCatalog() error = %v", err)
 	}
@@ -143,7 +143,7 @@ func TestToolsCatalogAppendsModelScopeTools(t *testing.T) {
 		newModelScopeMCPTools = originalModelScope
 	}()
 
-	catalog, cleanup, err := ToolsCatalog(nil, config.ModelScopeConfig{Token: "test-token"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	catalog, cleanup, err := ToolsCatalog(nil, config.AgentConfig{}, config.ModelScopeConfig{Token: "test-token"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("ToolsCatalog() error = %v", err)
 	}
@@ -187,7 +187,7 @@ func TestToolsCatalogSkipsDuplicateToolNames(t *testing.T) {
 		newModelScopeMCPTools = originalModelScope
 	}()
 
-	catalog, cleanup, err := ToolsCatalog(nil, config.ModelScopeConfig{Token: "test-token"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	catalog, cleanup, err := ToolsCatalog(nil, config.AgentConfig{}, config.ModelScopeConfig{Token: "test-token"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("ToolsCatalog() error = %v", err)
 	}

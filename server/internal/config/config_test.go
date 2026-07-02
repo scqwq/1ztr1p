@@ -16,6 +16,8 @@ MODELSCOPE_TOKEN=modelscope-test
 ROLLINGGO_KEY=rollinggo-test
 MODELSCOPE_MCP_TIMEOUT_SECONDS=not-a-number
 AGENT_JSON_OUTPUT_TRIGGER_KEYWORD=#json
+AGENT_TOOL_TIMEOUT_SECONDS=7
+AGENT_TOOL_MAX_ATTEMPTS=4
 `))
 	withWorkingDir(t, tmp)
 
@@ -47,6 +49,12 @@ AGENT_JSON_OUTPUT_TRIGGER_KEYWORD=#json
 	if cfg.Agent.JSONOutputTriggerKeyword != "#json" {
 		t.Fatalf("JSONOutputTriggerKeyword = %q, want #json", cfg.Agent.JSONOutputTriggerKeyword)
 	}
+	if cfg.Agent.ToolTimeoutSeconds != 7 {
+		t.Fatalf("ToolTimeoutSeconds = %d, want 7", cfg.Agent.ToolTimeoutSeconds)
+	}
+	if cfg.Agent.ToolMaxAttempts != 4 {
+		t.Fatalf("ToolMaxAttempts = %d, want 4", cfg.Agent.ToolMaxAttempts)
+	}
 }
 
 func TestLoadReadsMCPOverrides(t *testing.T) {
@@ -62,6 +70,8 @@ ROLLINGGO_FLIGHT_MCP_URL=https://example.com/rollinggo/flight
 AMAP_URL=https://example.com/amap/mcp
 VARIFLIGHT_URL=https://example.com/variflight/mcp
 MODELSCOPE_MCP_TIMEOUT_SECONDS=45
+AGENT_TOOL_TIMEOUT_SECONDS=9
+AGENT_TOOL_MAX_ATTEMPTS=6
 `))
 	withWorkingDir(t, tmp)
 
@@ -83,6 +93,12 @@ MODELSCOPE_MCP_TIMEOUT_SECONDS=45
 	}
 	if cfg.ModelScope.MCPTimeoutSeconds != 45 {
 		t.Fatalf("MCPTimeoutSeconds = %d, want 45", cfg.ModelScope.MCPTimeoutSeconds)
+	}
+	if cfg.Agent.ToolTimeoutSeconds != 9 {
+		t.Fatalf("ToolTimeoutSeconds = %d, want 9", cfg.Agent.ToolTimeoutSeconds)
+	}
+	if cfg.Agent.ToolMaxAttempts != 6 {
+		t.Fatalf("ToolMaxAttempts = %d, want 6", cfg.Agent.ToolMaxAttempts)
 	}
 }
 
@@ -121,6 +137,8 @@ func clearConfigEnv(t *testing.T) {
 		"VARIFLIGHT_URL",
 		"MODELSCOPE_MCP_TIMEOUT_SECONDS",
 		"AGENT_JSON_OUTPUT_TRIGGER_KEYWORD",
+		"AGENT_TOOL_TIMEOUT_SECONDS",
+		"AGENT_TOOL_MAX_ATTEMPTS",
 	}
 	original := make(map[string]string, len(keys))
 	present := make(map[string]bool, len(keys))

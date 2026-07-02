@@ -18,24 +18,26 @@ import (
 
 type ConversationIDLookup func(ctx context.Context) (string, bool)
 
-const (
-	maxToolRunAttempts = 3
-	failedToolCacheTTL = 5 * time.Second
-)
+const defaultToolRunAttempts = 3
 
-func WrapToolResultCachedTools(in []tool.BaseTool, cache ToolResultCache, logger *slog.Logger, lookup ConversationIDLookup) []tool.BaseTool {
+type ToolRuntimePolicy struct {
+	MaxAttempts    int
+	TimeoutPerCall time.Duration
+}
+
+func WrapToolResultCachedTools(in []tool.BaseTool, cache ToolResultCache, logger *slog.Logger, lookup ConversationIDLookup, policy ToolRuntimePolicy) []tool.BaseTool {
 	if cache == nil || lookup == nil {
 		return in
 	}
 
 	out := make([]tool.BaseTool, 0, len(in))
 	for _, baseTool := range in {
-		out = append(out, wrapToolResultCachedTool(baseTool, cache, logger, lookup))
+		out = append(out, wrapToolResultCachedTool(baseTool, cache, logger, lookup, policy))
 	}
 	return out
 }
 
-func wrapToolResultCachedTool(baseTool tool.BaseTool, cache ToolResultCache, logger *slog.Logger, lookup ConversationIDLookup) tool.BaseTool {
+func wrapToolResultCachedTool(baseTool tool.BaseTool, cache ToolResultCache, logger *slog.Logger, lookup ConversationIDLookup, policy ToolRuntimePolicy) tool.BaseTool {
 	invokable, ok := baseTool.(tool.InvokableTool)
 	if !ok {
 		return baseTool
@@ -45,6 +47,7 @@ func wrapToolResultCachedTool(baseTool tool.BaseTool, cache ToolResultCache, log
 		cache:                cache,
 		logger:               logger,
 		conversationIDLookup: lookup,
+		policy:               normalizeToolRuntimePolicy(policy),
 	}
 }
 
@@ -53,6 +56,7 @@ type cachedInvokableTool struct {
 	cache                ToolResultCache
 	logger               *slog.Logger
 	conversationIDLookup ConversationIDLookup
+	policy               ToolRuntimePolicy
 }
 
 func (t *cachedInvokableTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
@@ -98,25 +102,30 @@ func (t *cachedInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON 
 		runErr      error
 		attemptUsed int
 	)
-	for attempt := 1; attempt <= maxToolRunAttempts; attempt++ {
+	for attempt := 1; attempt <= t.policy.MaxAttempts; attempt++ {
 		attemptUsed = attempt
-		result, runErr = t.tool.InvokableRun(ctx, argumentsInJSON, opts...)
+		attemptCtx, cancel := context.WithCancel(ctx)
+		if t.policy.TimeoutPerCall > 0 {
+			attemptCtx, cancel = context.WithTimeout(ctx, t.policy.TimeoutPerCall)
+		}
+		result, runErr = t.tool.InvokableRun(attemptCtx, argumentsInJSON, opts...)
+		cancel()
 		if runErr == nil {
 			break
 		}
-		if attempt < maxToolRunAttempts && t.logger != nil {
+		if attempt < t.policy.MaxAttempts && t.logger != nil {
 			t.logger.WarnContext(ctx, "tool_run_retrying",
 				slog.String("tool", toolName),
 				slog.String("conversation_id", conversationID),
 				slog.Int("attempt", attempt),
-				slog.Int("max_attempts", maxToolRunAttempts),
+				slog.Int("max_attempts", t.policy.MaxAttempts),
 				slog.Any("error", runErr),
 			)
 		}
 	}
 	if runErr != nil {
 		failurePayload := buildToolFailureObservation(toolName, runErr)
-		if err := t.cache.SaveWithTTL(ctx, CachedToolCallResult{
+		if err := t.cache.Save(ctx, CachedToolCallResult{
 			ConversationID: conversationID,
 			ToolName:       toolName,
 			ToolArguments:  normalizedArguments,
@@ -126,7 +135,7 @@ func (t *cachedInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON 
 			Retryable:      true,
 			AttemptCount:   attemptUsed,
 			CreatedAt:      time.Now(),
-		}, failedToolCacheTTL); err != nil {
+		}); err != nil {
 			t.logCacheIssue(ctx, "tool_cache_save_failed", toolName, err)
 		}
 		return failurePayload, nil
@@ -145,6 +154,16 @@ func (t *cachedInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON 
 	}
 
 	return result, nil
+}
+
+func normalizeToolRuntimePolicy(policy ToolRuntimePolicy) ToolRuntimePolicy {
+	if policy.MaxAttempts <= 0 {
+		policy.MaxAttempts = defaultToolRunAttempts
+	}
+	if policy.TimeoutPerCall < 0 {
+		policy.TimeoutPerCall = 0
+	}
+	return policy
 }
 
 func (t *cachedInvokableTool) toolName(ctx context.Context) string {

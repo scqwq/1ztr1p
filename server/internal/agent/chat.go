@@ -78,7 +78,7 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 	}
 	// 获取工具目录和清理函数
 	toolResultCache := database.NewRedisToolResultCache(redisClient, time.Duration(databaseCfg.RedisToolResultTTLMinutes)*time.Minute)
-	toolsCatalog, cleanup, err := tools.ToolsCatalog(toolResultCache, modelScopeCfg, logger)
+	toolsCatalog, cleanup, err := tools.ToolsCatalog(toolResultCache, agentCfg, modelScopeCfg, logger)
 	if err != nil {
 		return nil, fmt.Errorf("create tools catalog: %w", err)
 	}
