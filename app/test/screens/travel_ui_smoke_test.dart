@@ -1456,6 +1456,7 @@ class _AuthenticatedApi extends ApiService {
   Future<AsyncTaskList> listAsyncTasks({
     int page = 1,
     int pageSize = 20,
+    bool forceRefresh = false,
   }) async {
     return const AsyncTaskList(tasks: []);
   }
@@ -1559,12 +1560,13 @@ class _HomePlansApi extends _AuthenticatedApi {
   Future<AsyncTaskList> listAsyncTasks({
     int page = 1,
     int pageSize = 20,
+    bool forceRefresh = false,
   }) async {
     return AsyncTaskList(
       tasks: [
         AsyncTask(
           asyncId: 'trip-plan-1',
-          planType: 'async_plan',
+          planType: 'trip_async_plan',
           status: 'succeeded',
           title: '杭州周末松弛计划',
           prompt: '帮我规划杭州周末游',
@@ -1592,7 +1594,7 @@ class _HomePlansApi extends _AuthenticatedApi {
         ),
         const AsyncTask(
           asyncId: 'trip-plan-running',
-          planType: 'async_plan',
+          planType: 'trip_async_plan',
           status: 'running',
           title: '苏州园林一日',
           chunks: [],
@@ -1619,7 +1621,10 @@ class _HomePlansApi extends _AuthenticatedApi {
   }
 
   @override
-  Future<AsyncTask> getAsyncTask(String asyncId) async {
+  Future<AsyncTask> getAsyncTask(
+    String asyncId, {
+    bool forceRefresh = false,
+  }) async {
     return AsyncTask(
       asyncId: asyncId,
       planType: 'async_plan',
@@ -1771,6 +1776,7 @@ class _UnauthenticatedApi extends ApiService {
   Future<AsyncTaskList> listAsyncTasks({
     int page = 1,
     int pageSize = 20,
+    bool forceRefresh = false,
   }) async {
     return const AsyncTaskList(tasks: []);
   }
@@ -1859,7 +1865,10 @@ class _FakeAsyncApiService extends _AuthenticatedApi {
   }
 
   @override
-  Future<AsyncTask> getAsyncTask(String asyncId) async {
+  Future<AsyncTask> getAsyncTask(
+    String asyncId, {
+    bool forceRefresh = false,
+  }) async {
     queriedIds.add(asyncId);
     final error = queryError;
     if (error != null) {
@@ -1884,6 +1893,7 @@ class _FakeAsyncApiService extends _AuthenticatedApi {
   Future<AsyncTaskList> listAsyncTasks({
     int page = 1,
     int pageSize = 20,
+    bool forceRefresh = false,
   }) async {
     return const AsyncTaskList(tasks: []);
   }

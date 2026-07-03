@@ -35,7 +35,7 @@ final _homeTravelPlansProvider =
     FutureProvider.autoDispose<List<_TravelPlanSummary>>((ref) async {
       final taskList = await ref
           .watch(apiServiceProvider)
-          .listAsyncTasks(pageSize: 20);
+          .listAsyncTasks(pageSize: 50);
       return taskList.tasks
           .map(_TravelPlanSummary.tryFromTask)
           .whereType<_TravelPlanSummary>()
@@ -570,7 +570,9 @@ class _TravelPlanSummary {
   });
 
   static _TravelPlanSummary? tryFromTask(AsyncTask task) {
-    if (task.planType != 'async_plan') return null;
+    if (task.planType != 'async_plan' && task.planType != 'trip_async_plan') {
+      return null;
+    }
     if (task.status != 'pending' &&
         task.status != 'running' &&
         task.status != 'succeeded') {

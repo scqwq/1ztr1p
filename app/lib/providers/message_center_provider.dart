@@ -7,7 +7,6 @@ import 'package:f_1ztrip/services/api_error.dart';
 import 'package:f_1ztrip/services/api_service.dart';
 import 'package:f_1ztrip/services/local_message_store.dart';
 import 'package:f_1ztrip/services/local_notification_service.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final localMessageStoreProvider = Provider<LocalMessageStore>((ref) {

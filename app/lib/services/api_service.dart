@@ -7,6 +7,7 @@ import 'package:f_1ztrip/models/trip_plan_request.dart';
 import 'package:f_1ztrip/models/trip_route.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:f_1ztrip/services/api_error.dart';
+import 'package:f_1ztrip/services/async_task_cache_service.dart';
 import 'package:f_1ztrip/services/chat_sse_decoder.dart';
 
 class ApiService {
@@ -17,11 +18,13 @@ class ApiService {
   );
 
   late final Dio _dio;
+  late final AsyncTaskCacheService _asyncTaskCache;
   String? _token;
 
   Dio get dio => _dio;
 
-  ApiService() {
+  ApiService({AsyncTaskCacheService? asyncTaskCache}) {
+    _asyncTaskCache = asyncTaskCache ?? AsyncTaskCacheService();
     _dio = Dio(BaseOptions(baseUrl: _baseUrl));
     _dio.interceptors.add(
       InterceptorsWrapper(
@@ -147,12 +150,16 @@ class ApiService {
         ],
       },
     );
-    return AsyncTask.fromJson(_envelopeDataMap(resp));
+    final data = _envelopeDataMap(resp);
+    await _cacheAsyncTask(data);
+    return AsyncTask.fromJson(data);
   }
 
   Future<AsyncTask> createTripAsyncPlan(TripPlanRequest request) async {
     final resp = await _dio.post('/agent/trips/async', data: request.toJson());
-    return AsyncTask.fromJson(_envelopeDataMap(resp));
+    final data = _envelopeDataMap(resp);
+    await _cacheAsyncTask(data);
+    return AsyncTask.fromJson(data);
   }
 
   Future<AsyncTask> createTicketAsyncPlan(TicketPlanRequest request) async {
@@ -160,28 +167,64 @@ class ApiService {
       '/agent/tickets/async',
       data: request.toJson(),
     );
-    return AsyncTask.fromJson(_envelopeDataMap(resp));
+    final data = _envelopeDataMap(resp);
+    await _cacheAsyncTask(data);
+    return AsyncTask.fromJson(data);
   }
 
-  Future<AsyncTask> getAsyncTask(String asyncId) async {
+  Future<AsyncTask> getAsyncTask(
+    String asyncId, {
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh) {
+      final cached = await _asyncTaskCache.readTaskData(asyncId);
+      if (cached != null && _isTerminalAsyncStatus(cached['status'])) {
+        return AsyncTask.fromJson(cached);
+      }
+    }
     final resp = await _dio.get('/async/$asyncId');
-    return AsyncTask.fromJson(_envelopeDataMap(resp));
+    final data = _envelopeDataMap(resp);
+    await _asyncTaskCache.writeTaskData(data);
+    await _asyncTaskCache.upsertTaskInCachedLists(data);
+    return AsyncTask.fromJson(data);
   }
 
   Future<AsyncTaskList> listAsyncTasks({
     int page = 1,
     int pageSize = 20,
+    bool forceRefresh = false,
   }) async {
+    if (!forceRefresh) {
+      final cached = await _asyncTaskCache.readListData(
+        page: page,
+        pageSize: pageSize,
+      );
+      if (cached != null) {
+        return AsyncTaskList.fromJson(cached);
+      }
+    }
     final resp = await _dio.get(
       '/async/tasks',
       queryParameters: {'page': page, 'page_size': pageSize},
     );
-    return AsyncTaskList.fromJson(_envelopeDataMap(resp));
+    final data = _envelopeDataMap(resp);
+    await _asyncTaskCache.writeListData(
+      page: page,
+      pageSize: pageSize,
+      data: data,
+    );
+    return AsyncTaskList.fromJson(data);
   }
 
   Future<void> deleteAsyncTask(String asyncId) async {
     final resp = await _dio.delete('/async/$asyncId');
     _envelopeData(resp);
+    await _asyncTaskCache.deleteTask(asyncId);
+  }
+
+  Future<void> _cacheAsyncTask(Map<String, dynamic> data) async {
+    await _asyncTaskCache.writeTaskData(data);
+    await _asyncTaskCache.upsertTaskInCachedLists(data);
   }
 
   Future<CitySearchResponse> searchCities(String query) async {
@@ -364,6 +407,10 @@ class ApiService {
       data: null,
     );
   }
+}
+
+bool _isTerminalAsyncStatus(Object? status) {
+  return status == 'succeeded' || status == 'failed';
 }
 
 class PaginationMeta {
