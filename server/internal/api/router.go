@@ -62,6 +62,7 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 		}
 	}
 	asyncHandler := handler.NewAsyncHandler(chatHandler, asyncManager)
+	ticketAsyncHandler := handler.NewTicketAsyncHandler(asyncManager)
 	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 10, time.Minute, logger)
 
 	// 保留OpenAI Compatible接口
@@ -73,6 +74,7 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	agentGroup.Use(middleware.AuthMiddleware(authService), userRateLimiter)
 	agentGroup.POST("/v1/chat/completions", chatHandler.CreateCompletion)
 	agentGroup.POST("/v1/chat/completions/async", asyncHandler.CreateChatCompletion)
+	agentGroup.POST("/tickets/async", ticketAsyncHandler.Create)
 
 	if len(genuiServices) > 0 && genuiServices[0] != nil {
 		// Register the GenUI endpoint for raw LLM streaming with A2UI tool calls.

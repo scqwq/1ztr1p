@@ -2,6 +2,7 @@ import 'package:f_1ztrip/genui/catalog_items.dart';
 import 'package:f_1ztrip/main.dart';
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
 import 'package:f_1ztrip/models/map_search.dart';
+import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
 import 'package:f_1ztrip/providers/message_center_provider.dart';
 import 'package:f_1ztrip/router/app_router.dart';
@@ -326,17 +327,15 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(api.createdPrompts, hasLength(1));
-    final prompt = api.createdPrompts.single;
-    expect(prompt, contains('智能查询车票路线'));
-    expect(prompt, contains('origin: 北京'));
-    expect(prompt, contains('destination: 上海'));
-    expect(prompt, contains('12306 MCP'));
-    expect(prompt, contains('Pareto frontier'));
-    expect(prompt, contains('MILP-style'));
-    expect(prompt, contains('validate_ticket_plan'));
-    expect(prompt, contains('plan_presentation'));
-    expect(prompt, contains('presentation_schema_version'));
+    expect(api.createdPrompts, isEmpty);
+    expect(api.createdTicketRequests, hasLength(1));
+    final request = api.createdTicketRequests.single;
+    expect(request.origin, '北京');
+    expect(request.destination, '上海');
+    expect(request.travelDate, isNotEmpty);
+    expect(request.preference, isNotEmpty);
+    expect(request.toJson(), containsPair('dest', '北京'));
+    expect(request.toJson(), containsPair('arrival', '上海'));
     expect(find.text('本次查询条件'), findsOneWidget);
     expect(find.textContaining('出发地：'), findsOneWidget);
     expect(find.textContaining('到达地：'), findsOneWidget);
@@ -1546,6 +1545,7 @@ class _FakeAsyncApiService extends _AuthenticatedApi {
   final List<AsyncTask> queryTasks;
   final Object? queryError;
   final List<String> createdPrompts = [];
+  final List<TicketPlanRequest> createdTicketRequests = [];
   final List<String> queriedIds = [];
 
   _FakeAsyncApiService({
@@ -1564,6 +1564,12 @@ class _FakeAsyncApiService extends _AuthenticatedApi {
   @override
   Future<AsyncTask> createAsyncPlan(String prompt) async {
     createdPrompts.add(prompt);
+    return createTask;
+  }
+
+  @override
+  Future<AsyncTask> createTicketAsyncPlan(TicketPlanRequest request) async {
+    createdTicketRequests.add(request);
     return createTask;
   }
 

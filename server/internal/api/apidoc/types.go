@@ -135,6 +135,7 @@ type AsyncSnapshot struct {
 	Result         string                          `json:"result" example:"Trip plan content"`
 	Graph          asyncjob.AsyncGraph             `json:"graph"`
 	Presentation   *asyncjob.AsyncPlanPresentation `json:"presentation,omitempty"`
+	TicketChoices  *asyncjob.TicketChoices         `json:"ticket_choices,omitempty"`
 	Error          *asyncjob.TaskError             `json:"error,omitempty"`
 	CreatedAt      time.Time                       `json:"created_at"`
 	StartedAt      *time.Time                      `json:"started_at,omitempty"`

@@ -284,6 +284,63 @@ const docTemplate = `{
                 }
             }
         },
+        "/agent/tickets/async": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Starts a train-ticket planning task from structured ticket fields. The server renders the Agent prompt with Go text/template and returns an async task snapshot.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "async"
+                ],
+                "summary": "Create async ticket planning task",
+                "parameters": [
+                    {
+                        "description": "Ticket planning request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/model.TicketAsyncRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.AsyncSnapshotResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/agent/v1/chat/completions": {
             "post": {
                 "security": [
@@ -1296,6 +1353,9 @@ const docTemplate = `{
                     ],
                     "example": "running"
                 },
+                "ticket_choices": {
+                    "$ref": "#/definitions/asyncjob.TicketChoices"
+                },
                 "updated_at": {
                     "type": "string"
                 }
@@ -2162,6 +2222,49 @@ const docTemplate = `{
                 }
             }
         },
+        "asyncjob.TicketChoice": {
+            "type": "object",
+            "properties": {
+                "arrival": {
+                    "type": "string"
+                },
+                "dest": {
+                    "type": "string"
+                },
+                "duration": {
+                    "type": "string"
+                },
+                "price": {
+                    "type": "string"
+                },
+                "risk": {
+                    "type": "string"
+                },
+                "seat": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "time": {
+                    "type": "string"
+                },
+                "train_number": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TicketChoices": {
+            "type": "object",
+            "properties": {
+                "choices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TicketChoice"
+                    }
+                }
+            }
+        },
         "constants.ErrCode": {
             "type": "integer",
             "enum": [
@@ -2547,6 +2650,51 @@ const docTemplate = `{
                 },
                 "use_tools": {
                     "type": "boolean"
+                }
+            }
+        },
+        "model.TicketAsyncRequest": {
+            "type": "object",
+            "properties": {
+                "accept_transfer": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "arrival": {
+                    "type": "string",
+                    "example": "大连北"
+                },
+                "conversation_id": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
+                },
+                "dest": {
+                    "type": "string",
+                    "example": "北京南"
+                },
+                "latest_arrival": {
+                    "type": "string",
+                    "example": "20:00"
+                },
+                "max_budget_cny": {
+                    "type": "string",
+                    "example": "800"
+                },
+                "notes": {
+                    "type": "string",
+                    "example": "尽量少换乘"
+                },
+                "preference": {
+                    "type": "string",
+                    "example": "价格优先"
+                },
+                "seat_types": {
+                    "type": "string",
+                    "example": "二等座"
+                },
+                "travel_date": {
+                    "type": "string",
+                    "example": "2026-07-10"
                 }
             }
         },

@@ -630,19 +630,18 @@ class _TicketPlanningTabState extends State<TicketPlanningTab> {
       destination: destination,
       departureDate: departureDate,
     );
-    final prompt = buildTicketPlanPrompt(request);
     final title = '$origin 到 $destination 车票规划';
     pushAppRoute<void>(
       context,
       AppRoutes.asyncPlan,
       extra: AsyncPlanRouteExtra(
-        initialPrompt: prompt,
+        initialPrompt: title,
         autoSubmit: true,
         initialTitle: title,
         ticketRequest: request,
       ),
       fallbackBuilder: (_) => AsyncPlanScreen(
-        initialPrompt: prompt,
+        initialPrompt: title,
         autoSubmit: true,
         initialTitle: title,
         ticketRequest: request,

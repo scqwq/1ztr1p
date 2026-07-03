@@ -75,6 +75,8 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
       if (widget.autoSubmit) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _submitPlan());
       }
+    } else if (widget.ticketRequest != null && widget.autoSubmit) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _submitPlan());
     }
     final initialAsyncId = widget.initialAsyncId?.trim();
     if (initialAsyncId != null && initialAsyncId.isNotEmpty) {
@@ -137,7 +139,8 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
 
   Future<void> _submitPlan() async {
     final prompt = _promptController.text.trim();
-    if (prompt.isEmpty || _isSubmitting) return;
+    final ticketRequest = widget.ticketRequest;
+    if ((prompt.isEmpty && ticketRequest == null) || _isSubmitting) return;
 
     _stopPolling();
     setState(() {
@@ -149,13 +152,15 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
 
     try {
       final api = ref.read(apiServiceProvider);
-      final task = await api.createAsyncPlan(prompt);
+      final task = ticketRequest == null
+          ? await api.createAsyncPlan(prompt)
+          : await api.createTicketAsyncPlan(ticketRequest);
       if (!mounted) return;
       final checkedAt = DateTime.now();
       setState(() {
         _selectTask(
           task,
-          title: _taskTitleFromPrompt(prompt),
+          title: _initialTaskTitle(prompt, ticketRequest),
           checkedAt: checkedAt,
         );
       });
@@ -333,10 +338,9 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
   }
 
   void _selectTask(AsyncTask task, {String? title, DateTime? checkedAt}) {
-    final effectiveTitle = title ??
-        (task.title?.trim().isNotEmpty == true
-            ? task.title!.trim()
-            : null) ??
+    final effectiveTitle =
+        title ??
+        (task.title?.trim().isNotEmpty == true ? task.title!.trim() : null) ??
         _taskById(task.asyncId)?.title ??
         '异步规划任务';
     final tracked = _TrackedAsyncTask(
@@ -644,6 +648,13 @@ String _taskTitleFromPrompt(String prompt) {
   final compact = prompt.replaceAll(RegExp(r'\s+'), ' ').trim();
   if (compact.isEmpty) return '异步规划任务';
   return compact.length > 18 ? '${compact.substring(0, 18)}...' : compact;
+}
+
+String _initialTaskTitle(String prompt, TicketPlanRequest? ticketRequest) {
+  if (ticketRequest != null) {
+    return '${ticketRequest.origin} 到 ${ticketRequest.destination} 车票规划';
+  }
+  return _taskTitleFromPrompt(prompt);
 }
 
 class _AsyncTaskDrawer extends StatelessWidget {
@@ -1859,9 +1870,12 @@ class _ResultPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final task = this.task;
+    final ticketChoices = task?.ticketChoices;
     final presentation = task == null
         ? null
         : AsyncPlanPresentation.fromTask(task);
+    final hasTicketChoices =
+        ticketChoices != null && ticketChoices.choices.isNotEmpty;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLowest,
@@ -1880,7 +1894,7 @@ class _ResultPanel extends StatelessWidget {
               ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
             ),
             const Gap(10),
-            if (presentation == null)
+            if (task == null)
               Text(
                 '暂无结果',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -1890,9 +1904,10 @@ class _ResultPanel extends StatelessWidget {
             else
               PlanHtmlWebView(
                 key: ValueKey(
-                  'plan_html_${task!.asyncId}_${task.updatedAt?.toIso8601String() ?? task.result.length}',
+                  'plan_html_${task.asyncId}_${task.updatedAt?.toIso8601String() ?? task.result.length}_${hasTicketChoices ? 'ticket' : 'plan'}',
                 ),
-                presentation: presentation,
+                presentation: hasTicketChoices ? null : presentation,
+                ticketChoices: hasTicketChoices ? ticketChoices : null,
               ),
             if (surfaceIds.isNotEmpty) ...[
               const Gap(12),

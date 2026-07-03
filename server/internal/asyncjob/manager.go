@@ -39,6 +39,7 @@ type Snapshot struct {
 	Result         string                 `json:"result"`
 	Graph          AsyncGraph             `json:"graph"`
 	Presentation   *AsyncPlanPresentation `json:"presentation,omitempty"`
+	TicketChoices  *TicketChoices         `json:"ticket_choices,omitempty"`
 	Error          *TaskError             `json:"error,omitempty"`
 	CreatedAt      time.Time              `json:"created_at"`
 	StartedAt      *time.Time             `json:"started_at,omitempty"`
@@ -470,7 +471,8 @@ func (m *Manager) logPersistError(message string, asyncID string, err error) {
 func cloneSnapshot(snapshot Snapshot) Snapshot {
 	snapshot.Chunks = append([]agent.ChatChunk(nil), snapshot.Chunks...)
 	snapshot.Presentation = BuildAsyncPresentation(snapshot.Result)
-	snapshot.Result = StripPlanPresentationBlocks(snapshot.Result)
+	snapshot.TicketChoices = BuildTicketChoices(snapshot.Result)
+	snapshot.Result = StripTicketChoicesBlocks(StripPlanPresentationBlocks(snapshot.Result))
 	snapshot.Graph = BuildAsyncGraph(snapshot)
 	return snapshot
 }

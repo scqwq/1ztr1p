@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:f_1ztrip/models/map_search.dart';
+import 'package:f_1ztrip/models/ticket_choices.dart';
+import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:f_1ztrip/services/api_error.dart';
 import 'package:f_1ztrip/services/chat_sse_decoder.dart';
@@ -141,6 +143,14 @@ class ApiService {
           {'role': 'user', 'content': prompt},
         ],
       },
+    );
+    return AsyncTask.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<AsyncTask> createTicketAsyncPlan(TicketPlanRequest request) async {
+    final resp = await _dio.post(
+      '/agent/tickets/async',
+      data: request.toJson(),
     );
     return AsyncTask.fromJson(_envelopeDataMap(resp));
   }
@@ -478,6 +488,7 @@ class AsyncTask {
   final List<AsyncTaskChunk> chunks;
   final String result;
   final Map<String, dynamic>? presentation;
+  final TicketChoicesPayload? ticketChoices;
   final AsyncTaskGraph graph;
   final AsyncTaskError? error;
   final DateTime? createdAt;
@@ -491,6 +502,7 @@ class AsyncTask {
     required this.chunks,
     required this.result,
     this.presentation,
+    this.ticketChoices,
     this.graph = const AsyncTaskGraph(
       version: 'fallback',
       phaseNodes: [],
@@ -530,6 +542,11 @@ class AsyncTask {
       result: result,
       presentation: json['presentation'] is Map
           ? Map<String, dynamic>.from(json['presentation'] as Map)
+          : null,
+      ticketChoices: json['ticket_choices'] is Map
+          ? TicketChoicesPayload.fromJson(
+              Map<String, dynamic>.from(json['ticket_choices'] as Map),
+            )
           : null,
       graph: json['graph'] is Map
           ? AsyncTaskGraph.fromJson(Map<String, dynamic>.from(json['graph']))

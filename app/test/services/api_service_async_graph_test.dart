@@ -1,5 +1,8 @@
 import 'package:f_1ztrip/models/async_plan_presentation.dart';
+import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:f_1ztrip/services/api_service.dart';
+import 'package:f_1ztrip/widgets/plan_html_webview.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -108,5 +111,93 @@ void main() {
     expect(presentation.ticketOptions, hasLength(1));
     expect(presentation.ticketOptions.single.label, contains('南京南'));
     expect(presentation.testText, isNot(contains('MCP 工具调用')));
+  });
+
+  test('TicketPlanRequest serializes structured ticket fields', () {
+    const request = TicketPlanRequest(
+      origin: '北京南',
+      destination: '大连北',
+      travelDate: '2026-07-10',
+      displayDate: '2026年07月10日',
+      objective: '查询车票',
+      preference: '价格优先',
+      acceptTransfer: true,
+      budget: '800',
+      seat: '二等座',
+      latestArrival: '20:00',
+      notes: '少换乘',
+    );
+
+    expect(request.toJson(), {
+      'dest': '北京南',
+      'arrival': '大连北',
+      'travel_date': '2026-07-10',
+      'preference': '价格优先',
+      'accept_transfer': true,
+      'max_budget_cny': '800',
+      'seat_types': '二等座',
+      'latest_arrival': '20:00',
+      'notes': '少换乘',
+    });
+  });
+
+  test('AsyncTask parses ticket choices from backend response', () {
+    final task = AsyncTask.fromJson({
+      'async_id': 'async-ticket',
+      'status': 'succeeded',
+      'chunks': const [],
+      'result': '',
+      'ticket_choices': {
+        'choices': [
+          {
+            'dest': '北京南',
+            'arrival': '大连北',
+            'time': '2026-07-10 08:20-12:10',
+            'train_number': 'G123',
+            'seat': '二等座',
+            'price': '553元',
+            'duration': '3小时50分',
+            'risk': '需复核余票',
+            'source': '12306 MCP',
+          },
+        ],
+      },
+    });
+
+    expect(task.ticketChoices, isNotNull);
+    expect(task.ticketChoices!.choices, hasLength(1));
+    expect(task.ticketChoices!.choices.single.price, '553元');
+  });
+
+  testWidgets('PlanHtmlWebView preview renders ticket choices in tests', (
+    tester,
+  ) async {
+    final task = AsyncTask.fromJson({
+      'async_id': 'async-ticket',
+      'status': 'succeeded',
+      'chunks': const [],
+      'result': '',
+      'ticket_choices': {
+        'choices': [
+          {
+            'dest': '北京南',
+            'arrival': '大连北',
+            'time': '2026-07-10 08:20-12:10',
+            'price': '553元',
+          },
+        ],
+      },
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlanHtmlWebView(ticketChoices: task.ticketChoices),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('北京南 -> 大连北'), findsOneWidget);
+    expect(find.textContaining('553元'), findsOneWidget);
   });
 }

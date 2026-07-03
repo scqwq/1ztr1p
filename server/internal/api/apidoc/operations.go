@@ -190,6 +190,21 @@ func AgentChatCompletion() {}
 // @Router /agent/v1/chat/completions/async [post]
 func AgentAsyncChatCompletion() {}
 
+// AgentTicketAsyncPlanning documents dedicated ticket async planning.
+// @Summary Create async ticket planning task
+// @Description Starts a train-ticket planning task from structured ticket fields. The server renders the Agent prompt with Go text/template and returns an async task snapshot.
+// @Tags async
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body model.TicketAsyncRequest true "Ticket planning request"
+// @Success 202 {object} apidoc.AsyncSnapshotResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Router /agent/tickets/async [post]
+func AgentTicketAsyncPlanning() {}
+
 // AgentGenuiChatCompletion documents GenUI streaming chat.
 // @Summary Create GenUI streaming chat completion
 // @Description Streams raw LLM output with A2UI tool calls as text/event-stream. Stream errors are SSE JSON payloads containing errcode, errmsg, and data.
