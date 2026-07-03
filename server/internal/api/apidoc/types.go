@@ -129,8 +129,11 @@ type AsyncSnapshotResponse struct {
 
 type AsyncSnapshot struct {
 	AsyncID            string                          `json:"async_id" example:"550e8400-e29b-41d4-a716-446655440000"`
+	PlanType           string                          `json:"plan_type" example:"async_plan"`
 	Status             asyncjob.Status                 `json:"status" example:"running"`
 	ConversationID     *string                         `json:"conversation_id,omitempty" example:"550e8400-e29b-41d4-a716-446655440001"`
+	Title              string                          `json:"title,omitempty" example:"杭州两日游"`
+	Prompt             string                          `json:"prompt,omitempty" example:"帮我规划杭州两日游"`
 	Chunks             []agent.ChatChunk               `json:"chunks"`
 	Result             string                          `json:"result" example:"Trip plan content"`
 	Graph              asyncjob.AsyncGraph             `json:"graph"`

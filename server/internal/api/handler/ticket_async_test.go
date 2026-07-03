@@ -93,8 +93,14 @@ func TestTicketAsyncCreateSubmitsRenderedPrompt(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"async_id":"`+asyncID+`"`) {
 		t.Fatalf("body missing async id: %s", rec.Body.String())
 	}
+	if !strings.Contains(rec.Body.String(), `"plan_type":"ticket_async_plan"`) {
+		t.Fatalf("body missing ticket plan type: %s", rec.Body.String())
+	}
 
 	body := waitForTicketAsyncStatus(t, router, "/async/"+asyncID, "succeeded")
+	if body.Data.PlanType != "ticket_async_plan" {
+		t.Fatalf("plan type = %q, want ticket_async_plan", body.Data.PlanType)
+	}
 	if !strings.Contains(preparedPrompt, "dest: 北京南") || !strings.Contains(preparedPrompt, "arrival: 大连北") {
 		t.Fatalf("prepared prompt missing rendered fields:\n%s", preparedPrompt)
 	}
@@ -274,6 +280,7 @@ func newTicketAsyncTestRouter(handler *TicketAsyncHandler, userID string) *gin.E
 
 type ticketAsyncTestResponse struct {
 	Data struct {
+		PlanType           string                          `json:"plan_type"`
 		Status             string                          `json:"status"`
 		Result             string                          `json:"result"`
 		TicketChoices      *asyncjob.TicketChoices         `json:"ticket_choices"`

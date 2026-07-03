@@ -1335,8 +1335,16 @@ const docTemplate = `{
                 "graph": {
                     "$ref": "#/definitions/asyncjob.AsyncGraph"
                 },
+                "plan_type": {
+                    "type": "string",
+                    "example": "async_plan"
+                },
                 "presentation": {
                     "$ref": "#/definitions/asyncjob.AsyncPlanPresentation"
+                },
+                "prompt": {
+                    "type": "string",
+                    "example": "帮我规划杭州两日游"
                 },
                 "result": {
                     "type": "string",
@@ -1358,6 +1366,10 @@ const docTemplate = `{
                 },
                 "ticket_choices_error": {
                     "$ref": "#/definitions/asyncjob.StructuredResultError"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "杭州两日游"
                 },
                 "updated_at": {
                     "type": "string"

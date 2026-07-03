@@ -75,6 +75,7 @@ void main() {
   test('AsyncTask parses structured presentation from backend response', () {
     final task = AsyncTask.fromJson({
       'async_id': 'async-3',
+      'plan_type': 'ticket_async_plan',
       'status': 'succeeded',
       'chunks': const [],
       'result': '',
@@ -105,6 +106,7 @@ void main() {
       },
     });
 
+    expect(task.planType, 'ticket_async_plan');
     final presentation = AsyncPlanPresentation.fromTask(task);
 
     expect(presentation.structured, isTrue);
@@ -165,6 +167,7 @@ void main() {
     });
 
     expect(task.ticketChoices, isNotNull);
+    expect(task.planType, 'async_plan');
     expect(task.ticketChoices!.choices, hasLength(1));
     expect(task.ticketChoices!.choices.single.price, '553元');
   });

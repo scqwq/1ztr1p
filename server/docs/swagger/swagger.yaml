@@ -39,8 +39,14 @@ definitions:
         $ref: '#/definitions/asyncjob.TaskError'
       graph:
         $ref: '#/definitions/asyncjob.AsyncGraph'
+      plan_type:
+        example: async_plan
+        type: string
       presentation:
         $ref: '#/definitions/asyncjob.AsyncPlanPresentation'
+      prompt:
+        example: 帮我规划杭州两日游
+        type: string
       result:
         example: Trip plan content
         type: string
@@ -54,6 +60,9 @@ definitions:
         $ref: '#/definitions/asyncjob.TicketChoices'
       ticket_choices_error:
         $ref: '#/definitions/asyncjob.StructuredResultError'
+      title:
+        example: 杭州两日游
+        type: string
       updated_at:
         type: string
     type: object

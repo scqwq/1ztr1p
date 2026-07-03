@@ -256,8 +256,13 @@ func snapshotFromModel(row model.AsyncPlanTask) (Snapshot, error) {
 		value := row.ConversationID.String()
 		convID = &value
 	}
+	planType := strings.TrimSpace(row.PlanType)
+	if planType == "" {
+		planType = defaultPlanType
+	}
 	return cloneSnapshot(Snapshot{
 		AsyncID:        row.AsyncID.String(),
+		PlanType:       planType,
 		Status:         Status(row.Status),
 		UserID:         row.UserID,
 		ConversationID: convID,

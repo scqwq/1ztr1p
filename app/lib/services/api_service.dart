@@ -481,6 +481,7 @@ class AsyncTaskList {
 
 class AsyncTask {
   final String asyncId;
+  final String planType;
   final String status;
   final String? conversationId;
   final String? title;
@@ -502,6 +503,7 @@ class AsyncTask {
     required this.status,
     required this.chunks,
     required this.result,
+    this.planType = 'async_plan',
     this.presentation,
     this.ticketChoices,
     this.ticketChoicesError,
@@ -536,6 +538,7 @@ class AsyncTask {
     final updatedAt = _parseDateTime(json['updated_at']);
     return AsyncTask(
       asyncId: json['async_id'] as String? ?? '',
+      planType: json['plan_type'] as String? ?? 'async_plan',
       status: status,
       conversationId: json['conversation_id'] as String?,
       title: json['title'] as String?,

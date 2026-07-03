@@ -37,6 +37,7 @@ type StructuredResultError struct {
 
 type Snapshot struct {
 	AsyncID            string                 `json:"async_id"`
+	PlanType           string                 `json:"plan_type"`
 	Status             Status                 `json:"status"`
 	UserID             uint                   `json:"-"`
 	ConversationID     *string                `json:"conversation_id,omitempty"`
@@ -170,6 +171,7 @@ func (m *Manager) submit(userID uint, conversationID *string, messages []*schema
 	t := &task{
 		Snapshot: Snapshot{
 			AsyncID:   id,
+			PlanType:  opts.planType,
 			Status:    StatusPending,
 			UserID:    userID,
 			Title:     title,

@@ -1,15 +1,20 @@
 import 'dart:async';
 
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
+import 'package:f_1ztrip/models/async_plan_presentation.dart';
 import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
+import 'package:f_1ztrip/providers/auth_provider.dart';
 import 'package:f_1ztrip/providers/map_search_provider.dart';
 import 'package:f_1ztrip/router/app_router.dart';
 import 'package:f_1ztrip/router/navigation.dart';
+import 'package:f_1ztrip/screens/async_plan_screen.dart';
 import 'package:f_1ztrip/screens/destination_search_screen.dart';
 import 'package:f_1ztrip/screens/ticket_async_plan_screen.dart';
 import 'package:f_1ztrip/screens/user_profile_screen.dart';
+import 'package:f_1ztrip/services/api_service.dart';
 import 'package:f_1ztrip/services/location_service.dart';
+import 'package:f_1ztrip/utils/date_format.dart';
 import 'package:f_1ztrip/widgets/app_toast.dart';
 import 'package:f_1ztrip/widgets/mock_map_canvas.dart';
 import 'package:flutter/material.dart';
@@ -25,6 +30,17 @@ const _jianTeal = Color(0xff33d7bd);
 const _jianInk = Color(0xff073f5f);
 const _jianMuted = Color(0xff6d8796);
 const _jianSurface = Color(0xfff2fbff);
+
+final _homeTravelPlansProvider =
+    FutureProvider.autoDispose<List<_TravelPlanSummary>>((ref) async {
+      final taskList = await ref
+          .watch(apiServiceProvider)
+          .listAsyncTasks(pageSize: 20);
+      return taskList.tasks
+          .map(_TravelPlanSummary.tryFromTask)
+          .whereType<_TravelPlanSummary>()
+          .toList();
+    });
 
 class TripShellScreen extends ConsumerStatefulWidget {
   const TripShellScreen({super.key});
@@ -94,7 +110,7 @@ class _TripShellScreenState extends ConsumerState<TripShellScreen> {
   }
 }
 
-class TripHomeScreen extends StatelessWidget {
+class TripHomeScreen extends ConsumerWidget {
   final VoidCallback onCreatePlan;
 
   const TripHomeScreen({super.key, required this.onCreatePlan});
@@ -107,20 +123,30 @@ class TripHomeScreen extends StatelessWidget {
     );
   }
 
-  void _openPlan(BuildContext context, MockTravelPlan plan) {
-    Navigator.push(
+  void _openAllPlans(BuildContext context) {
+    pushAppRoute<void>(
       context,
-      MaterialPageRoute(
-        builder: (_) => _FeaturePlaceholderScreen(
-          title: plan.title,
-          body: '这里会展示${plan.destination}的计划详情、地点清单和路线进度。',
-        ),
+      AppRoutes.asyncPlan,
+      fallbackBuilder: (_) => const AsyncPlanScreen(),
+    );
+  }
+
+  void _openPlan(BuildContext context, _TravelPlanSummary plan) {
+    pushAppRoute<void>(
+      context,
+      AppRoutes.asyncPlan,
+      extra: AsyncPlanRouteExtra(
+        initialAsyncId: plan.id,
+        initialTitle: plan.title,
       ),
+      fallbackBuilder: (_) =>
+          AsyncPlanScreen(initialAsyncId: plan.id, initialTitle: plan.title),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final plans = ref.watch(_homeTravelPlansProvider);
     return SafeArea(
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -138,47 +164,234 @@ class TripHomeScreen extends StatelessWidget {
               const Gap(24),
               _HomePlanBanner(onCreatePlan: onCreatePlan),
               const Gap(28),
-              Row(
-                children: [
-                  Text(
-                    '我的计划',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: _jianInk,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: () {},
-                    label: const Text('查看全部'),
-                    icon: const Icon(Icons.chevron_right_rounded),
-                    iconAlignment: IconAlignment.end,
-                    style: TextButton.styleFrom(foregroundColor: _jianBlue),
-                  ),
-                ],
-              ),
-              const Gap(14),
-              SizedBox(
-                height: 238,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: mockTravelPlans.length,
-                  separatorBuilder: (_, _) => const Gap(16),
-                  itemBuilder: (context, index) {
-                    final plan = mockTravelPlans[index];
-                    return SizedBox(
-                      width: constraints.maxWidth >= 640 ? 360 : 284,
-                      child: _PlanCard(
-                        plan: plan,
-                        onTap: () => _openPlan(context, plan),
-                      ),
-                    );
-                  },
-                ),
+              _MyPlansSection(
+                plans: plans,
+                wide: constraints.maxWidth >= 640,
+                onCreatePlan: onCreatePlan,
+                onOpenAll: () => _openAllPlans(context),
+                onOpenPlan: (plan) => _openPlan(context, plan),
+                onRetry: () => ref.invalidate(_homeTravelPlansProvider),
               ),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _MyPlansSection extends StatelessWidget {
+  final AsyncValue<List<_TravelPlanSummary>> plans;
+  final bool wide;
+  final VoidCallback onCreatePlan;
+  final VoidCallback onOpenAll;
+  final ValueChanged<_TravelPlanSummary> onOpenPlan;
+  final VoidCallback onRetry;
+
+  const _MyPlansSection({
+    required this.plans,
+    required this.wide,
+    required this.onCreatePlan,
+    required this.onOpenAll,
+    required this.onOpenPlan,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              '我的计划',
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                color: _jianInk,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const Spacer(),
+            TextButton.icon(
+              key: const Key('home_view_all_plans_button'),
+              onPressed: onOpenAll,
+              label: const Text('查看全部'),
+              icon: const Icon(Icons.chevron_right_rounded),
+              iconAlignment: IconAlignment.end,
+              style: TextButton.styleFrom(foregroundColor: _jianBlue),
+            ),
+          ],
+        ),
+        const Gap(14),
+        plans.when(
+          loading: () => const _PlanLoadingState(),
+          error: (_, _) => _PlanErrorState(onRetry: onRetry),
+          data: (items) => items.isEmpty
+              ? _PlanEmptyState(onCreatePlan: onCreatePlan)
+              : SizedBox(
+                  height: 238,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const Gap(16),
+                    itemBuilder: (context, index) {
+                      final plan = items[index];
+                      return SizedBox(
+                        width: wide ? 360 : 284,
+                        child: _PlanCard(
+                          plan: plan,
+                          onTap: () => onOpenPlan(plan),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PlanLoadingState extends StatelessWidget {
+  const _PlanLoadingState();
+
+  @override
+  Widget build(BuildContext context) {
+    return _PlanStatePanel(
+      key: const Key('home_plans_loading'),
+      icon: Icons.sync_rounded,
+      title: '正在同步计划',
+      body: '稍等一下，简旅正在整理你最近制定的行程。',
+      child: const Padding(
+        padding: EdgeInsets.only(top: 14),
+        child: LinearProgressIndicator(
+          minHeight: 6,
+          color: _jianBlue,
+          backgroundColor: Color(0xffe5f5fb),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanEmptyState extends StatelessWidget {
+  final VoidCallback onCreatePlan;
+
+  const _PlanEmptyState({required this.onCreatePlan});
+
+  @override
+  Widget build(BuildContext context) {
+    return _PlanStatePanel(
+      key: const Key('home_plans_empty'),
+      icon: Icons.add_location_alt_rounded,
+      title: '还没有行程计划',
+      body: '先从一个目的地开始，生成后的行程会出现在这里。',
+      child: Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: FilledButton.icon(
+          key: const Key('home_empty_create_plan_button'),
+          onPressed: onCreatePlan,
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('创建计划'),
+          style: FilledButton.styleFrom(
+            backgroundColor: _jianBlue,
+            foregroundColor: Colors.white,
+            shape: const StadiumBorder(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanErrorState extends StatelessWidget {
+  final VoidCallback onRetry;
+
+  const _PlanErrorState({required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return _PlanStatePanel(
+      key: const Key('home_plans_error'),
+      icon: Icons.cloud_off_rounded,
+      title: '计划暂时加载失败',
+      body: '请稍后重试，已完成的任务还可以从异步规划页查看。',
+      child: Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: OutlinedButton.icon(
+          key: const Key('home_retry_plans_button'),
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh_rounded),
+          label: const Text('重试'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _jianBlue,
+            side: BorderSide(color: _jianBlue.withValues(alpha: 0.38)),
+            shape: const StadiumBorder(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanStatePanel extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String body;
+  final Widget child;
+
+  const _PlanStatePanel({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: _jianBlue.withValues(alpha: 0.10)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 28,
+              backgroundColor: const Color(0xffe8f8ff),
+              foregroundColor: _jianBlue,
+              child: Icon(icon, size: 30),
+            ),
+            const Gap(14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: _jianInk,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const Gap(5),
+                  Text(
+                    body,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: _jianMuted,
+                      height: 1.35,
+                    ),
+                  ),
+                  child,
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -335,8 +548,114 @@ class _HomePlanBanner extends StatelessWidget {
   }
 }
 
+class _TravelPlanSummary {
+  final String id;
+  final String title;
+  final String summary;
+  final String statusLabel;
+  final String routeHint;
+  final String updatedLabel;
+  final int? placeCount;
+  final double progress;
+
+  const _TravelPlanSummary({
+    required this.id,
+    required this.title,
+    required this.summary,
+    required this.statusLabel,
+    required this.routeHint,
+    required this.updatedLabel,
+    required this.progress,
+    this.placeCount,
+  });
+
+  static _TravelPlanSummary? tryFromTask(AsyncTask task) {
+    if (task.planType != 'async_plan') return null;
+    if (task.status != 'pending' &&
+        task.status != 'running' &&
+        task.status != 'succeeded') {
+      return null;
+    }
+
+    final presentation = AsyncPlanPresentation.tryParse(task.presentation);
+    final title = _compact(
+      _firstText([presentation?.title, task.title, task.prompt]),
+      fallback: '异步规划任务',
+      maxLength: 24,
+    );
+    final resultText = _plainResult(task.result);
+    final summary = _compact(
+      _firstText([
+        presentation?.summary,
+        _firstParagraph(resultText),
+        task.prompt,
+      ]),
+      fallback: task.isRunning ? '计划正在生成中，完成后会自动整理成结果。' : '已生成行程计划。',
+      maxLength: 58,
+    );
+    final sections = presentation?.sections ?? const <PlanTimelineSection>[];
+    final section = sections.isNotEmpty ? sections.first : null;
+    final routeHint = _compact(
+      _firstText([section?.subtitle, section?.title]),
+      fallback: '行程规划',
+      maxLength: 18,
+    );
+    final placeCount = presentation == null
+        ? null
+        : sections.fold<int>(0, (sum, section) => sum + section.items.length);
+
+    return _TravelPlanSummary(
+      id: task.asyncId,
+      title: title,
+      summary: summary,
+      statusLabel: task.status == 'succeeded' ? '已完成' : '生成中',
+      routeHint: routeHint,
+      updatedLabel: formatDisplayDateTime(task.updatedAt) ?? '刚刚更新',
+      placeCount: placeCount == 0 ? null : placeCount,
+      progress: switch (task.status) {
+        'pending' => 0.2,
+        'running' => 0.55,
+        _ => 1.0,
+      },
+    );
+  }
+
+  static String _firstText(List<String?> values) {
+    for (final value in values) {
+      final text = value?.trim();
+      if (text != null && text.isNotEmpty) return text;
+    }
+    return '';
+  }
+
+  static String _plainResult(String value) {
+    return stripPlanPresentationBlocks(value)
+        .replaceAll(RegExp(r'```[\s\S]*?```'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  static String _firstParagraph(String value) {
+    final text = value.trim();
+    if (text.isEmpty) return '';
+    return text.split(RegExp(r'(?:\r?\n){2,}|。')).first.trim();
+  }
+
+  static String _compact(
+    String value, {
+    required String fallback,
+    required int maxLength,
+  }) {
+    final text = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text.isEmpty) return fallback;
+    final runes = text.runes.toList();
+    if (runes.length <= maxLength) return text;
+    return '${String.fromCharCodes(runes.take(maxLength))}...';
+  }
+}
+
 class _PlanCard extends StatelessWidget {
-  final MockTravelPlan plan;
+  final _TravelPlanSummary plan;
   final VoidCallback onTap;
 
   const _PlanCard({required this.plan, required this.onTap});
@@ -372,14 +691,23 @@ class _PlanCard extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(18),
-                        child: Image.asset(
-                          plan.assetPath,
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [_jianTeal, _jianCyan, _jianBlue],
+                          ),
+                        ),
+                        child: const SizedBox(
                           width: 72,
                           height: 72,
-                          fit: BoxFit.cover,
-                          semanticLabel: plan.title,
+                          child: Icon(
+                            Icons.route_rounded,
+                            color: Colors.white,
+                            size: 34,
+                          ),
                         ),
                       ),
                       const Gap(12),
@@ -453,12 +781,12 @@ class _PlanCard extends StatelessWidget {
                     children: [
                       _PlanMetaChip(
                         icon: Icons.place_rounded,
-                        label: plan.destination,
+                        label: plan.routeHint,
                       ),
                       const Gap(8),
                       _PlanMetaChip(
                         icon: Icons.calendar_month_rounded,
-                        label: plan.dateRange,
+                        label: plan.updatedLabel,
                       ),
                     ],
                   ),
@@ -466,7 +794,9 @@ class _PlanCard extends StatelessWidget {
                   Row(
                     children: [
                       Text(
-                        '${plan.placeCount} 个地点',
+                        plan.placeCount == null
+                            ? 'AI 行程'
+                            : '${plan.placeCount} 个地点',
                         style: Theme.of(context).textTheme.labelLarge?.copyWith(
                           color: _jianInk,
                           fontWeight: FontWeight.w800,
@@ -474,7 +804,7 @@ class _PlanCard extends StatelessWidget {
                       ),
                       const Spacer(),
                       Text(
-                        plan.updatedLabel,
+                        '查看详情',
                         style: Theme.of(
                           context,
                         ).textTheme.labelMedium?.copyWith(color: _jianMuted),
@@ -2465,55 +2795,6 @@ class _JianTripLogo extends StatelessWidget {
               child: const Icon(Icons.route_rounded, color: Colors.white),
             );
           },
-        ),
-      ),
-    );
-  }
-}
-
-class _FeaturePlaceholderScreen extends StatelessWidget {
-  final String title;
-  final String body;
-
-  const _FeaturePlaceholderScreen({required this.title, required this.body});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.construction_rounded, size: 48),
-                    const Gap(14),
-                    Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w900),
-                    ),
-                    const Gap(8),
-                    Text(
-                      body,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        height: 1.45,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
         ),
       ),
     );

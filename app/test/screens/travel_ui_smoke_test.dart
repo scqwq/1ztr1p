@@ -587,22 +587,31 @@ void main() {
     expect(find.byKey(const Key('map_poi_west_lake')), findsOneWidget);
   });
 
-  testWidgets('trip home shows my plans and opens a plan preview', (
+  testWidgets('trip home shows user travel plans and opens async detail', (
     tester,
   ) async {
     _useTallTestSurface(tester);
-    await tester.pumpWidget(_wrap(const TripShellScreen()));
+    await tester.pumpWidget(
+      _wrap(
+        const TripShellScreen(),
+        overrides: [apiServiceProvider.overrideWithValue(_HomePlansApi())],
+      ),
+    );
+    await tester.pump();
     await tester.pump();
 
     expect(find.text('我的计划'), findsOneWidget);
-    expect(find.text('大连周末慢旅行'), findsOneWidget);
-    expect(find.byKey(const Key('plan_card_dalian-weekend')), findsOneWidget);
+    expect(find.text('杭州周末松弛计划'), findsOneWidget);
+    expect(find.text('生成中'), findsOneWidget);
+    expect(find.text('北京到大连车票规划'), findsNothing);
+    expect(find.text('失败任务'), findsNothing);
+    expect(find.byKey(const Key('plan_card_trip-plan-1')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('plan_card_dalian-weekend')));
+    await tester.tap(find.byKey(const Key('plan_card_trip-plan-1')));
     await tester.pumpAndSettle();
 
-    expect(find.text('大连周末慢旅行'), findsWidgets);
-    expect(find.textContaining('计划详情'), findsOneWidget);
+    expect(find.byType(AsyncPlanScreen), findsOneWidget);
+    expect(find.text('杭州周末松弛计划'), findsWidgets);
   });
 
   testWidgets('async home screen shows plan and query controls', (
@@ -1539,6 +1548,83 @@ class _AuthenticatedApi extends ApiService {
     return _fakePois.firstWhere(
       (poi) => poi.poiId == poiId,
       orElse: () => _fakeNearbyPois.firstWhere((poi) => poi.poiId == poiId),
+    );
+  }
+}
+
+class _HomePlansApi extends _AuthenticatedApi {
+  @override
+  Future<AsyncTaskList> listAsyncTasks({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    return AsyncTaskList(
+      tasks: [
+        AsyncTask(
+          asyncId: 'trip-plan-1',
+          planType: 'async_plan',
+          status: 'succeeded',
+          title: '杭州周末松弛计划',
+          prompt: '帮我规划杭州周末游',
+          chunks: const [],
+          result: '西湖和灵隐寺轻松两日游。',
+          presentation: const {
+            'presentation_schema_version': 'async_plan_v1',
+            'plan_type': 'travel_plan',
+            'title': '杭州周末松弛计划',
+            'summary': '西湖、灵隐寺和咖啡馆，两天不赶路。',
+            'notices': [],
+            'ticket_options': [],
+            'timeline_sections': [
+              {
+                'title': '第一天',
+                'subtitle': '西湖慢走',
+                'items': [
+                  {'title': '西湖'},
+                  {'title': '湖滨咖啡'},
+                ],
+              },
+            ],
+          },
+          updatedAt: DateTime(2026, 7, 3, 10, 20),
+        ),
+        const AsyncTask(
+          asyncId: 'trip-plan-running',
+          planType: 'async_plan',
+          status: 'running',
+          title: '苏州园林一日',
+          chunks: [],
+          result: '',
+        ),
+        const AsyncTask(
+          asyncId: 'ticket-plan-1',
+          planType: 'ticket_async_plan',
+          status: 'succeeded',
+          title: '北京到大连车票规划',
+          chunks: [],
+          result: '',
+        ),
+        const AsyncTask(
+          asyncId: 'failed-plan-1',
+          planType: 'async_plan',
+          status: 'failed',
+          title: '失败任务',
+          chunks: [],
+          result: '',
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<AsyncTask> getAsyncTask(String asyncId) async {
+    return AsyncTask(
+      asyncId: asyncId,
+      planType: 'async_plan',
+      status: 'succeeded',
+      title: '杭州周末松弛计划',
+      chunks: const [],
+      result: '西湖和灵隐寺轻松两日游。',
     );
   }
 }
