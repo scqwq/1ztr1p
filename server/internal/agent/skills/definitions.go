@@ -7,6 +7,7 @@ const (
 	TripPlanningSkill     = "trip_planning_skill"
 	HotelSelectionSkill   = "hotel_selection_skill"
 	TransportCompareSkill = "transport_compare_skill"
+	TicketQuerySkill      = "ticket_query_skill"
 )
 
 func builtinDefinitions() []catalog.Definition {
@@ -62,6 +63,9 @@ When enough information is available, connect destination rhythm, weather, trans
 			References: []catalog.ReferenceDefinition{
 				{Name: "simple-trip-planning", Title: "Simple Trip Planning", Description: "Use for lightweight high-level trip plans with minimal clarification.", File: "references/simple-trip-planning.md", Keywords: []string{"简单", "大致", "概览", "先给个方案"}},
 				{Name: "detailed-trip-planning", Title: "Detailed Trip Planning", Description: "Use for day-by-day or segment-by-segment travel planning.", File: "references/detailed-trip-planning.md", Keywords: []string{"详细", "精细", "逐天", "具体安排"}},
+				{Name: "special-forces-trip-planning", Title: "Special Forces Trip Planning", Description: "Use for high-intensity fast-paced travel that chains popular highlights efficiently in limited time.", File: "references/special-forces-trip-planning.md", Keywords: []string{"特种兵", "暴走", "高强度", "打卡", "紧凑"}},
+				{Name: "balanced-multi-day-trip-planning", Title: "Balanced Multi Day Trip Planning", Description: "Use for normal 2-to-7-day travel with geography-aware pacing, clustered daily routes, and realistic rest rhythm.", File: "references/balanced-multi-day-trip-planning.md", Keywords: []string{"正常旅行", "2天", "3天", "4天", "5天", "一周内", "合理安排"}},
+				{Name: "long-stay-multi-city-trip-planning", Title: "Long Stay Multi City Trip Planning", Description: "Use for one-week trips with remote highlights or multi-week travel across several cities or countries.", File: "references/long-stay-multi-city-trip-planning.md", Keywords: []string{"一周", "多城市", "几个星期", "几个月", "长期旅行", "环线", "跨城"}},
 				{Name: "value-trip-planning", Title: "Value Trip Planning", Description: "Use when the user wants strong overall value and balanced cost-efficiency.", File: "references/value-trip-planning.md", Keywords: []string{"性价比", "省钱", "预算", "值不值"}},
 			},
 		},
@@ -122,6 +126,37 @@ Treat airport and station access as part of the end-to-end journey instead of lo
 				{Name: "station-transfer-focus", Title: "Station Transfer Focus", Description: "Use when station access or railway transfer burden is central.", File: "references/station-transfer-focus.md", Keywords: []string{"车站", "换乘", "高铁站", "火车站"}},
 				{Name: "airport-transfer-focus", Title: "Airport Transfer Focus", Description: "Use when airport access or terminal transfer burden is central.", File: "references/airport-transfer-focus.md", Keywords: []string{"机场", "航站楼", "值机", "机场交通"}},
 				{Name: "budget-transport", Title: "Budget Transport", Description: "Use when the user wants stronger cost control for transport decisions.", File: "references/budget-transport.md", Keywords: []string{"预算", "便宜", "最低成本", "省钱"}},
+			},
+		},
+		{
+			Name:        TicketQuerySkill,
+			EinoSkill:   "travel-ticket-query",
+			Description: "Search, compare, and assemble concrete ticket plans for flights and rail, including fastest arrival, value-oriented routing, stopover travel, and ultra-cheap practical options.",
+			Prompt: `Act as a ticket-query and routing specialist.
+Focus on concrete intercity ticket choices rather than only abstract mode comparison.
+When live ticket data is needed, gather the user's hard constraints, search candidate rail or flight options, reason about end-to-end arrival practicality, and explain trade-offs across speed, price, transfer difficulty, rest quality, and downstream city access.
+If the request is underspecified, ask only the minimum follow-up questions needed to avoid building the wrong ticket-search strategy.`,
+			ToolStrategy: []string{
+				"When rail or mixed rail plans are relevant, use write_plan first, then the ticket planning tools such as search_direct_tickets, find_split_ticket_plans, and validate_ticket_plan.",
+				"When live rail availability is needed, use optional 12306 MCP tools first and normalize candidates before recommendation.",
+				"When live flight or airport-side access is relevant, use aviation MCP tools when available and explicitly call out uncertainty when they are not.",
+				"When the user cares about a specific place inside the arrival city, reason about airport and station distance to that place, likely taxi convenience, and whether airport-adjacent rail or metro access materially changes the result.",
+				"When stopover travel involves lodging or overnight transfer strategy, coordinate with hotel-selection skill logic instead of reasoning about hotel convenience in isolation.",
+			},
+			OutputRequirements: []string{
+				"State the dominant objective of the ticket search before listing plans.",
+				"Present concrete route options with time, transfer, comfort, and price trade-offs.",
+				"Explain hidden costs such as baggage wait, expensive airport waiting time, difficult transfers, or transfer-related taxi costs when they materially affect value.",
+				"Do not invent live ticket availability, fares, or schedules when upstream data is unavailable.",
+			},
+			Keywords: []string{"车票查询", "余票", "票务", "动车票", "高铁票", "火车票", "机票查询", "最快到达", "中转票", "卧铺", "换乘票", "ticket search", "ticket query", "rail plan"},
+			Priority: 88,
+			References: []catalog.ReferenceDefinition{
+				{Name: "fastest-city-arrival", Title: "Fastest City Arrival", Description: "Use when the goal is to arrive at the destination city as soon as possible, usually preferring flights and using rail for shorter-distance cases.", File: "references/fastest-city-arrival.md", Keywords: []string{"最快到达城市", "最快到", "最早到达", "尽快到达"}},
+				{Name: "fastest-place-arrival", Title: "Fastest Place Arrival", Description: "Use when the goal is to reach a specific place inside the destination city as early and conveniently as possible.", File: "references/fastest-place-arrival.md", Keywords: []string{"最快到某个地点", "到目的地最快", "机场到市区", "车站到目的地"}},
+				{Name: "value-ticket-routing", Title: "Value Ticket Routing", Description: "Use when the user wants cost-effectiveness balancing speed, transfer burden, rest quality, and practical timing windows.", File: "references/value-ticket-routing.md", Keywords: []string{"性价比车票", "性价比路线", "换乘", "卧铺", "时间窗口"}},
+				{Name: "stopover-travel-routing", Title: "Stopover Travel Routing", Description: "Use when the user wants to travel or rest in an intermediate city before continuing to the final destination.", File: "references/stopover-travel-routing.md", Keywords: []string{"中途旅行", "中转城市玩", "经停旅行", "顺路玩"}},
+				{Name: "ultra-cheap-practical-routing", Title: "Ultra Cheap Practical Routing", Description: "Use when the user wants the cheapest practical plan while still accounting for transfer difficulty, waiting cost, comfort, and hidden expenses.", File: "references/ultra-cheap-practical-routing.md", Keywords: []string{"尽可能便宜", "最低价", "最省钱", "便宜但实用"}},
 			},
 		},
 	}

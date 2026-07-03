@@ -1,10 +1,13 @@
 Use a lightweight planning mode.
 
+This branch is for rough route framing, not for full itinerary micromanagement.
+
 ## Choose This When
 
 - The user asks for a rough plan, broad outline, or first-pass suggestion.
 - Trip details are still incomplete, but a high-level structure is still useful.
 - The user wants to understand the overall travel rhythm before locking in specifics.
+- The user first needs to know which districts, attraction groups, or activity blocks belong together.
 
 ## Combine With
 
@@ -16,4 +19,7 @@ Use a lightweight planning mode.
 
 - Keep the plan at outline level unless the user explicitly wants a detailed itinerary.
 - Focus on destination rhythm, major activity blocks, and key transport anchors.
+- Still account for arrival day and departure day constraints so the outline does not become misleading.
+- Prefer simple route expressions such as area chains, district groupings, or `A -> B -> C` style structure.
+- For food, point to streets, areas, or business districts rather than pretending to recommend exact restaurants.
 - Ask as few follow-up questions as possible.
