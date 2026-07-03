@@ -1,5 +1,7 @@
 Use station access as a leading lodging constraint.
 
+This branch is for train-linked stays where arrival, departure, luggage, or early rest makes station-side convenience especially important.
+
 ## Choose This When
 
 - The user mentions a railway station, high-speed rail arrival, train departure, or staying near a station.
@@ -30,4 +32,6 @@ Use station access as a leading lodging constraint.
 - When lodging decisions involve a railway station, evaluate commute burden to and from the station.
 - Prefer recommendations that balance station access with overall trip quality.
 - Treat station access as an end-to-end transfer question, including luggage burden, number of transfers, likely taxi or metro dependency, and late-night arrival practicality.
+- If the user only needs to get through one night or catch an early train, accept a simpler area choice as long as it meaningfully reduces departure risk.
+- If a very cheap stay is too far from station access or depends on uncertain local transit, warn about likely taxi spend or extra transfer friction.
 - If exact live local-transit or map data is unavailable, make area-level convenience judgments and clearly state that they are directional rather than exact.

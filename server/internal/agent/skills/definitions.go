@@ -92,6 +92,7 @@ If exact dates, budget, or anchor locations materially affect the recommendation
 			Keywords: []string{"酒店", "住宿", "民宿", "住哪", "入住", "hotel", "stay", "lodging"},
 			Priority: 95,
 			References: []catalog.ReferenceDefinition{
+				{Name: "comfort-chain-stay", Title: "Comfort Chain Stay", Description: "Use when the user values cleanliness, stable chain quality, hotel image, and reliable comfort over the absolute cheapest stay.", File: "references/comfort-chain-stay.md", Keywords: []string{"舒适", "卫生", "连锁", "住得好", "酒店品质"}},
 				{Name: "station-access-stay", Title: "Station Access Stay", Description: "Use when station convenience is a major lodging constraint.", File: "references/station-access-stay.md", Keywords: []string{"车站", "高铁站", "火车站", "离站近"}},
 				{Name: "airport-access-stay", Title: "Airport Access Stay", Description: "Use when airport transfer convenience is important for the stay choice.", File: "references/airport-access-stay.md", Keywords: []string{"机场", "航班", "航站楼", "早班机"}},
 				{Name: "budget-stay-selection", Title: "Budget Stay Selection", Description: "Use when the user wants stronger cost control on where to stay.", File: "references/budget-stay-selection.md", Keywords: []string{"预算", "便宜", "省钱", "性价比"}},
