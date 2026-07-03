@@ -106,6 +106,125 @@ func TestTicketAsyncCreateSubmitsRenderedPrompt(t *testing.T) {
 	}
 }
 
+func TestTicketAsyncRepairsInvalidStructuredOutput(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	asyncID := "00000000-0000-0000-0000-000000000302"
+	var streamCalls int
+	var repairPrompt string
+	service := fakeChatService{
+		streamFunc: func(_ context.Context, messages []*schema.Message) agent.ChatStream {
+			streamCalls++
+			if len(messages) > 0 {
+				repairPrompt = messages[len(messages)-1].Content
+			}
+			chunks := make(chan agent.ChatChunk, 1)
+			errs := make(chan error)
+			if streamCalls == 1 {
+				chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json ticket_choices\n" + `{"choices":[{"dest":"北京南","arrival":"大连北","time":"08:20","extra":"bad"}]}` + "\n```"}
+			} else {
+				chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json ticket_choices\n" + `{
+  "choices": [{
+    "dest": "北京南",
+    "arrival": "大连北",
+    "time": "2026-07-10 08:20-12:10",
+    "train_number": "G123",
+    "price": "553元"
+  }]
+}` + "\n```"}
+			}
+			close(chunks)
+			close(errs)
+			return agent.ChatStream{Chunks: chunks, Errors: errs}
+		},
+	}
+	manager := asyncjob.NewManager(
+		service,
+		nil,
+		asyncjob.WithIDGenerator(func() string { return asyncID }),
+		asyncjob.WithTimeout(time.Second),
+	)
+	handler := NewTicketAsyncHandler(manager)
+	router := newTicketAsyncTestRouter(handler, "1")
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/agent/tickets/async", strings.NewReader(`{
+  "dest": "北京南",
+  "arrival": "大连北",
+  "travel_date": "2026-07-10"
+}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusAccepted, rec.Body.String())
+	}
+
+	body := waitForTicketAsyncStatus(t, router, "/async/"+asyncID, "succeeded")
+	if streamCalls != 2 {
+		t.Fatalf("stream calls = %d, want 2", streamCalls)
+	}
+	if !strings.Contains(repairPrompt, "校验错误") || !strings.Contains(repairPrompt, "extra") {
+		t.Fatalf("repair prompt missing validation details:\n%s", repairPrompt)
+	}
+	if body.Data.TicketChoices == nil || body.Data.TicketChoices.Choices[0].Price != "553元" {
+		t.Fatalf("ticket choices not repaired: %+v", body.Data.TicketChoices)
+	}
+	if body.Data.TicketChoicesError != nil {
+		t.Fatalf("ticket choices error should be cleared: %+v", body.Data.TicketChoicesError)
+	}
+}
+
+func TestTicketAsyncFailsAfterRepairExhausted(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	asyncID := "00000000-0000-0000-0000-000000000303"
+	var streamCalls int
+	service := fakeChatService{
+		streamFunc: func(context.Context, []*schema.Message) agent.ChatStream {
+			streamCalls++
+			chunks := make(chan agent.ChatChunk, 1)
+			errs := make(chan error)
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json ticket_choices\n" + `{"choices":[]}` + "\n```"}
+			close(chunks)
+			close(errs)
+			return agent.ChatStream{Chunks: chunks, Errors: errs}
+		},
+	}
+	manager := asyncjob.NewManager(
+		service,
+		nil,
+		asyncjob.WithIDGenerator(func() string { return asyncID }),
+		asyncjob.WithTimeout(time.Second),
+	)
+	handler := NewTicketAsyncHandler(manager)
+	router := newTicketAsyncTestRouter(handler, "1")
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/agent/tickets/async", strings.NewReader(`{
+  "dest": "北京南",
+  "arrival": "大连北",
+  "travel_date": "2026-07-10"
+}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusAccepted, rec.Body.String())
+	}
+
+	body := waitForTicketAsyncStatus(t, router, "/async/"+asyncID, "failed")
+	if streamCalls != 3 {
+		t.Fatalf("stream calls = %d, want initial + 2 repair attempts", streamCalls)
+	}
+	if body.Data.Error == nil || body.Data.Error.ErrMsg != "车票方案结构校验失败，请重试查询。" {
+		t.Fatalf("task error = %+v", body.Data.Error)
+	}
+	if body.Data.TicketChoicesError == nil || body.Data.TicketChoicesError.Attempt != 2 {
+		t.Fatalf("ticket choices error missing final validation detail: %+v", body.Data.TicketChoicesError)
+	}
+}
+
 func TestTicketAsyncCreateRejectsInvalidRequests(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -153,22 +272,20 @@ func newTicketAsyncTestRouter(handler *TicketAsyncHandler, userID string) *gin.E
 	return router
 }
 
-func waitForTicketAsyncStatus(t *testing.T, router *gin.Engine, path string, want string) struct {
+type ticketAsyncTestResponse struct {
 	Data struct {
-		Status        string                  `json:"status"`
-		Result        string                  `json:"result"`
-		TicketChoices *asyncjob.TicketChoices `json:"ticket_choices"`
+		Status             string                          `json:"status"`
+		Result             string                          `json:"result"`
+		TicketChoices      *asyncjob.TicketChoices         `json:"ticket_choices"`
+		TicketChoicesError *asyncjob.StructuredResultError `json:"ticket_choices_error"`
+		Error              *asyncjob.TaskError             `json:"error"`
 	} `json:"data"`
-} {
+}
+
+func waitForTicketAsyncStatus(t *testing.T, router *gin.Engine, path string, want string) ticketAsyncTestResponse {
 	t.Helper()
 
-	var body struct {
-		Data struct {
-			Status        string                  `json:"status"`
-			Result        string                  `json:"result"`
-			TicketChoices *asyncjob.TicketChoices `json:"ticket_choices"`
-		} `json:"data"`
-	}
+	var body ticketAsyncTestResponse
 	deadline := time.Now().Add(time.Second)
 	for {
 		rec := httptest.NewRecorder()

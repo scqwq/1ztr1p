@@ -1356,6 +1356,9 @@ const docTemplate = `{
                 "ticket_choices": {
                     "$ref": "#/definitions/asyncjob.TicketChoices"
                 },
+                "ticket_choices_error": {
+                    "$ref": "#/definitions/asyncjob.StructuredResultError"
+                },
                 "updated_at": {
                     "type": "string"
                 }
@@ -2210,6 +2213,20 @@ const docTemplate = `{
                 "StatusSucceeded",
                 "StatusFailed"
             ]
+        },
+        "asyncjob.StructuredResultError": {
+            "type": "object",
+            "properties": {
+                "attempt": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
         },
         "asyncjob.TaskError": {
             "type": "object",

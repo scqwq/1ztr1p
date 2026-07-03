@@ -441,6 +441,11 @@ class _TicketResultPanel extends StatelessWidget {
                     key: ValueKey('ticket_choices_${task!.asyncId}'),
                     ticketChoices: choices,
                   )
+                : task?.isRunning == true && task?.ticketChoicesError != null
+                ? _TicketRepairingResult(
+                    key: ValueKey('repairing_${task!.asyncId}'),
+                    error: task.ticketChoicesError!,
+                  )
                 : task?.status == 'succeeded'
                 ? _TicketEmptyResult(
                     key: ValueKey('empty_${task!.asyncId}'),
@@ -599,6 +604,22 @@ class _TicketWaitingResult extends StatelessWidget {
       icon: Icons.hourglass_top_rounded,
       title: isSubmitting ? '正在提交车票查询' : '正在等待 Agent 返回车票方案',
       body: '查询完成后，这里会直接展示通过结构校验的车票卡片。',
+    );
+  }
+}
+
+class _TicketRepairingResult extends StatelessWidget {
+  final StructuredResultError error;
+
+  const _TicketRepairingResult({super.key, required this.error});
+
+  @override
+  Widget build(BuildContext context) {
+    final attemptText = error.attempt > 0 ? '第 ${error.attempt} 次修复中' : '正在修复';
+    return _SoftStateBox(
+      icon: Icons.auto_fix_high_rounded,
+      title: '正在修复车票方案格式',
+      body: '$attemptText，后端已把结构校验错误返回给 Agent 重新输出。',
     );
   }
 }
@@ -906,6 +927,9 @@ enum _TicketStepVisualStatus { done, active, pending, failed }
 
 String _taskErrorMessage(AsyncTaskError? error) {
   if (error == null) return '任务执行失败，请稍后重试。';
+  if (error.errmsg == '车票方案结构校验失败，请重试查询。') {
+    return error.errmsg;
+  }
   return AppError.from(
     ApiEnvelopeException(
       errcode: error.errcode,

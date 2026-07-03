@@ -128,19 +128,20 @@ type AsyncSnapshotResponse struct {
 }
 
 type AsyncSnapshot struct {
-	AsyncID        string                          `json:"async_id" example:"550e8400-e29b-41d4-a716-446655440000"`
-	Status         asyncjob.Status                 `json:"status" example:"running"`
-	ConversationID *string                         `json:"conversation_id,omitempty" example:"550e8400-e29b-41d4-a716-446655440001"`
-	Chunks         []agent.ChatChunk               `json:"chunks"`
-	Result         string                          `json:"result" example:"Trip plan content"`
-	Graph          asyncjob.AsyncGraph             `json:"graph"`
-	Presentation   *asyncjob.AsyncPlanPresentation `json:"presentation,omitempty"`
-	TicketChoices  *asyncjob.TicketChoices         `json:"ticket_choices,omitempty"`
-	Error          *asyncjob.TaskError             `json:"error,omitempty"`
-	CreatedAt      time.Time                       `json:"created_at"`
-	StartedAt      *time.Time                      `json:"started_at,omitempty"`
-	UpdatedAt      time.Time                       `json:"updated_at"`
-	CompletedAt    *time.Time                      `json:"completed_at,omitempty"`
+	AsyncID            string                          `json:"async_id" example:"550e8400-e29b-41d4-a716-446655440000"`
+	Status             asyncjob.Status                 `json:"status" example:"running"`
+	ConversationID     *string                         `json:"conversation_id,omitempty" example:"550e8400-e29b-41d4-a716-446655440001"`
+	Chunks             []agent.ChatChunk               `json:"chunks"`
+	Result             string                          `json:"result" example:"Trip plan content"`
+	Graph              asyncjob.AsyncGraph             `json:"graph"`
+	Presentation       *asyncjob.AsyncPlanPresentation `json:"presentation,omitempty"`
+	TicketChoices      *asyncjob.TicketChoices         `json:"ticket_choices,omitempty"`
+	TicketChoicesError *asyncjob.StructuredResultError `json:"ticket_choices_error,omitempty"`
+	Error              *asyncjob.TaskError             `json:"error,omitempty"`
+	CreatedAt          time.Time                       `json:"created_at"`
+	StartedAt          *time.Time                      `json:"started_at,omitempty"`
+	UpdatedAt          time.Time                       `json:"updated_at"`
+	CompletedAt        *time.Time                      `json:"completed_at,omitempty"`
 }
 
 type PaginationMeta struct {

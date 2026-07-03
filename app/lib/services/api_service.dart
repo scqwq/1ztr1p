@@ -489,6 +489,7 @@ class AsyncTask {
   final String result;
   final Map<String, dynamic>? presentation;
   final TicketChoicesPayload? ticketChoices;
+  final StructuredResultError? ticketChoicesError;
   final AsyncTaskGraph graph;
   final AsyncTaskError? error;
   final DateTime? createdAt;
@@ -503,6 +504,7 @@ class AsyncTask {
     required this.result,
     this.presentation,
     this.ticketChoices,
+    this.ticketChoicesError,
     this.graph = const AsyncTaskGraph(
       version: 'fallback',
       phaseNodes: [],
@@ -546,6 +548,11 @@ class AsyncTask {
       ticketChoices: json['ticket_choices'] is Map
           ? TicketChoicesPayload.fromJson(
               Map<String, dynamic>.from(json['ticket_choices'] as Map),
+            )
+          : null,
+      ticketChoicesError: json['ticket_choices_error'] is Map
+          ? StructuredResultError.fromJson(
+              Map<String, dynamic>.from(json['ticket_choices_error'] as Map),
             )
           : null,
       graph: json['graph'] is Map
@@ -769,6 +776,26 @@ class AsyncTaskError {
     return AsyncTaskError(
       errcode: json['errcode'] as int? ?? 10000,
       errmsg: json['errmsg'] as String? ?? 'unknown error',
+    );
+  }
+}
+
+class StructuredResultError {
+  final String type;
+  final String message;
+  final int attempt;
+
+  const StructuredResultError({
+    required this.type,
+    required this.message,
+    required this.attempt,
+  });
+
+  factory StructuredResultError.fromJson(Map<String, dynamic> json) {
+    return StructuredResultError(
+      type: json['type'] as String? ?? '',
+      message: json['message'] as String? ?? '',
+      attempt: json['attempt'] as int? ?? 0,
     );
   }
 }

@@ -106,7 +106,7 @@ func (h *TicketAsyncHandler) Create(c *gin.Context) {
 		return
 	}
 	messages := []*schema.Message{{Role: schema.User, Content: prompt}}
-	snapshot := h.manager.Submit(userID, req.ConversationID, messages)
+	snapshot := h.manager.SubmitTicket(userID, req.ConversationID, messages)
 	writeSuccess(c, http.StatusAccepted, snapshot)
 }
 

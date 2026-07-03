@@ -3,6 +3,7 @@ package asyncjob
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -28,23 +29,30 @@ type TaskError struct {
 	ErrMsg  string            `json:"errmsg"`
 }
 
+type StructuredResultError struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+	Attempt int    `json:"attempt"`
+}
+
 type Snapshot struct {
-	AsyncID        string                 `json:"async_id"`
-	Status         Status                 `json:"status"`
-	UserID         uint                   `json:"-"`
-	ConversationID *string                `json:"conversation_id,omitempty"`
-	Title          string                 `json:"title,omitempty"`
-	Prompt         string                 `json:"prompt,omitempty"`
-	Chunks         []agent.ChatChunk      `json:"chunks"`
-	Result         string                 `json:"result"`
-	Graph          AsyncGraph             `json:"graph"`
-	Presentation   *AsyncPlanPresentation `json:"presentation,omitempty"`
-	TicketChoices  *TicketChoices         `json:"ticket_choices,omitempty"`
-	Error          *TaskError             `json:"error,omitempty"`
-	CreatedAt      time.Time              `json:"created_at"`
-	StartedAt      *time.Time             `json:"started_at,omitempty"`
-	UpdatedAt      time.Time              `json:"updated_at"`
-	CompletedAt    *time.Time             `json:"completed_at,omitempty"`
+	AsyncID            string                 `json:"async_id"`
+	Status             Status                 `json:"status"`
+	UserID             uint                   `json:"-"`
+	ConversationID     *string                `json:"conversation_id,omitempty"`
+	Title              string                 `json:"title,omitempty"`
+	Prompt             string                 `json:"prompt,omitempty"`
+	Chunks             []agent.ChatChunk      `json:"chunks"`
+	Result             string                 `json:"result"`
+	Graph              AsyncGraph             `json:"graph"`
+	Presentation       *AsyncPlanPresentation `json:"presentation,omitempty"`
+	TicketChoices      *TicketChoices         `json:"ticket_choices,omitempty"`
+	TicketChoicesError *StructuredResultError `json:"ticket_choices_error,omitempty"`
+	Error              *TaskError             `json:"error,omitempty"`
+	CreatedAt          time.Time              `json:"created_at"`
+	StartedAt          *time.Time             `json:"started_at,omitempty"`
+	UpdatedAt          time.Time              `json:"updated_at"`
+	CompletedAt        *time.Time             `json:"completed_at,omitempty"`
 }
 
 type Manager struct {
@@ -65,6 +73,13 @@ type task struct {
 	Snapshot
 	conversationIDInput *string
 	messages            []*schema.Message
+	options             submitOptions
+}
+
+type submitOptions struct {
+	planType                 string
+	repairTicketChoices      bool
+	ticketChoicesMaxAttempts int
 }
 
 type Option func(*Manager)
@@ -133,10 +148,25 @@ func NewManager(chatService agent.ChatService, logger *slog.Logger, opts ...Opti
 }
 
 func (m *Manager) Submit(userID uint, conversationID *string, messages []*schema.Message) Snapshot {
+	return m.submit(userID, conversationID, messages, submitOptions{planType: defaultPlanType})
+}
+
+func (m *Manager) SubmitTicket(userID uint, conversationID *string, messages []*schema.Message) Snapshot {
+	return m.submit(userID, conversationID, messages, submitOptions{
+		planType:                 ticketPlanType,
+		repairTicketChoices:      true,
+		ticketChoicesMaxAttempts: 2,
+	})
+}
+
+func (m *Manager) submit(userID uint, conversationID *string, messages []*schema.Message, opts submitOptions) Snapshot {
 	id := m.newID()
 	now := m.now()
 	prompt := promptFromMessages(messages)
 	title := titleFromPrompt(prompt)
+	if opts.planType == "" {
+		opts.planType = defaultPlanType
+	}
 	t := &task{
 		Snapshot: Snapshot{
 			AsyncID:   id,
@@ -150,6 +180,7 @@ func (m *Manager) Submit(userID uint, conversationID *string, messages []*schema
 		},
 		conversationIDInput: conversationID,
 		messages:            messages,
+		options:             opts,
 	}
 
 	m.mu.Lock()
@@ -159,7 +190,7 @@ func (m *Manager) Submit(userID uint, conversationID *string, messages []*schema
 	snapshot := cloneSnapshot(t.Snapshot)
 	m.mu.Unlock()
 
-	m.persistCreate(snapshot, conversationID, messages)
+	m.persistCreate(snapshot, conversationID, messages, opts.planType)
 	go m.run(id)
 	return snapshot
 }
@@ -251,7 +282,24 @@ func (m *Manager) run(asyncID string) {
 		m.setConversationID(asyncID, &convID)
 	}
 
-	stream := m.chatService.Stream(ctx, t.messages)
+	result, err := m.streamTask(ctx, asyncID, t.messages)
+	if err != nil {
+		m.failStreamError(asyncID, err)
+		return
+	}
+	if t.options.repairTicketChoices {
+		result, err = m.repairTicketChoices(ctx, asyncID, t.messages, result, t.options.ticketChoicesMaxAttempts)
+		if err != nil {
+			m.failWithStructuredError(asyncID, constants.CodeAgentResponseFailed, ticketChoicesFailureMessage, err)
+			return
+		}
+	}
+
+	m.succeed(asyncID, result)
+}
+
+func (m *Manager) streamTask(ctx context.Context, asyncID string, messages []*schema.Message) (string, error) {
+	stream := m.chatService.Stream(ctx, messages)
 	chunks := stream.Chunks
 	errs := stream.Errors
 	var result string
@@ -259,12 +307,7 @@ func (m *Manager) run(asyncID string) {
 	for chunks != nil || errs != nil {
 		select {
 		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				m.fail(asyncID, constants.CodeLLMServiceTimeout)
-			} else {
-				m.fail(asyncID, constants.CodeRequestFailed)
-			}
-			return
+			return result, ctx.Err()
 		case chunk, ok := <-chunks:
 			if !ok {
 				chunks = nil
@@ -280,13 +323,66 @@ func (m *Manager) run(asyncID string) {
 				continue
 			}
 			if err != nil {
-				m.failWithError(asyncID, err)
-				return
+				return result, err
 			}
 		}
 	}
+	return result, nil
+}
 
-	m.succeed(asyncID, result)
+func (m *Manager) repairTicketChoices(ctx context.Context, asyncID string, baseMessages []*schema.Message, result string, maxAttempts int) (string, error) {
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+	if _, err := ParseTicketChoices(result); err == nil {
+		m.clearTicketChoicesError(asyncID)
+		return result, nil
+	}
+
+	var lastErr error
+	current := result
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if _, err := ParseTicketChoices(current); err == nil {
+			m.clearTicketChoicesError(asyncID)
+			return current, nil
+		} else {
+			lastErr = err
+			m.setTicketChoicesError(asyncID, attempt, err)
+		}
+
+		repairMessages := buildTicketChoicesRepairMessages(baseMessages, current, lastErr, attempt, maxAttempts)
+		next, err := m.streamTask(ctx, asyncID, repairMessages)
+		if err != nil {
+			return current, err
+		}
+		current = next
+	}
+	if _, err := ParseTicketChoices(current); err == nil {
+		m.clearTicketChoicesError(asyncID)
+		return current, nil
+	} else {
+		lastErr = err
+		m.setTicketChoicesError(asyncID, maxAttempts, err)
+	}
+	return current, fmt.Errorf("ticket_choices validation failed after %d repair attempts: %w", maxAttempts, lastErr)
+}
+
+func buildTicketChoicesRepairMessages(baseMessages []*schema.Message, previousResult string, validationErr error, attempt int, maxAttempts int) []*schema.Message {
+	messages := append([]*schema.Message(nil), baseMessages...)
+	messages = append(messages, &schema.Message{
+		Role:    schema.Assistant,
+		Content: previousResult,
+	})
+	messages = append(messages, &schema.Message{
+		Role: schema.User,
+		Content: BuildTicketChoicesRepairPrompt(TicketChoicesRepairInput{
+			ValidationError: validationErr,
+			PreviousResult:  previousResult,
+			Attempt:         attempt,
+			MaxAttempts:     maxAttempts,
+		}),
+	})
+	return messages
 }
 
 func (m *Manager) acquire() bool {
@@ -382,6 +478,30 @@ func (m *Manager) failWithError(asyncID string, err error) {
 	m.failWithCode(asyncID, code, constants.ErrCodeMessage(code))
 }
 
+func (m *Manager) failStreamError(asyncID string, err error) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		m.fail(asyncID, constants.CodeLLMServiceTimeout)
+		return
+	}
+	if errors.Is(err, context.Canceled) {
+		m.fail(asyncID, constants.CodeRequestFailed)
+		return
+	}
+	m.failWithError(asyncID, err)
+}
+
+func (m *Manager) failWithStructuredError(asyncID string, code constants.ErrCode, message string, err error) {
+	if m.logger != nil {
+		m.logger.WarnContext(context.Background(), "async_structured_result_validation_failed",
+			slog.String("async_id", asyncID),
+			slog.Int("errcode", int(code)),
+			slog.String("message", message),
+			slog.Any("error", err),
+		)
+	}
+	m.failWithCode(asyncID, code, message)
+}
+
 func (m *Manager) failWithCode(asyncID string, code constants.ErrCode, message string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -396,6 +516,35 @@ func (m *Manager) failWithCode(asyncID string, code constants.ErrCode, message s
 	}
 }
 
+func (m *Manager) setTicketChoicesError(asyncID string, attempt int, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if t, ok := m.tasks[asyncID]; ok {
+		now := m.now()
+		t.TicketChoicesError = &StructuredResultError{
+			Type:    "ticket_choices",
+			Message: err.Error(),
+			Attempt: attempt,
+		}
+		t.UpdatedAt = now
+	}
+}
+
+func (m *Manager) clearTicketChoicesError(asyncID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if t, ok := m.tasks[asyncID]; ok {
+		if t.TicketChoicesError == nil {
+			return
+		}
+		now := m.now()
+		t.TicketChoicesError = nil
+		t.UpdatedAt = now
+	}
+}
+
 func (m *Manager) evictLocked() {
 	for len(m.insertionList) > m.maxTasks {
 		oldest := m.insertionList[0]
@@ -404,11 +553,11 @@ func (m *Manager) evictLocked() {
 	}
 }
 
-func (m *Manager) persistCreate(snapshot Snapshot, conversationID *string, messages []*schema.Message) {
+func (m *Manager) persistCreate(snapshot Snapshot, conversationID *string, messages []*schema.Message, planType string) {
 	if m.store == nil {
 		return
 	}
-	if err := m.store.Create(context.Background(), snapshot, snapshot.Title, snapshot.Prompt, requestPayloadFromMessages(conversationID, messages), defaultPlanType); err != nil {
+	if err := m.store.Create(context.Background(), snapshot, snapshot.Title, snapshot.Prompt, requestPayloadFromMessages(conversationID, messages), planType); err != nil {
 		m.logPersistError("async_task_persist_create_failed", snapshot.AsyncID, err)
 	}
 }

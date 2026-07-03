@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -25,6 +26,15 @@ type TicketChoice struct {
 	Risk        string `json:"risk,omitempty"`
 	Source      string `json:"source,omitempty"`
 }
+
+type TicketChoicesRepairInput struct {
+	ValidationError error
+	PreviousResult  string
+	Attempt         int
+	MaxAttempts     int
+}
+
+const ticketChoicesFailureMessage = "车票方案结构校验失败，请重试查询。"
 
 var (
 	ticketChoicesFencePattern = regexp.MustCompile("(?is)```json\\s+ticket_choices\\s*(\\{.*?\\})\\s*```")
@@ -74,6 +84,50 @@ func StripTicketChoicesBlocks(result string) string {
 	return strings.TrimSpace(ticketChoicesFencePattern.ReplaceAllString(result, ""))
 }
 
+func BuildTicketChoicesRepairPrompt(input TicketChoicesRepairInput) string {
+	attempt := input.Attempt
+	if attempt < 1 {
+		attempt = 1
+	}
+	maxAttempts := input.MaxAttempts
+	if maxAttempts < attempt {
+		maxAttempts = attempt
+	}
+	errText := "unknown validation error"
+	if input.ValidationError != nil {
+		errText = input.ValidationError.Error()
+	}
+	previous := truncateForRepairPrompt(input.PreviousResult, 4000)
+	template := "车票结构化结果没有通过后端严格校验，请修正最终输出。这是第 %d/%d 次修复机会。\n\n" +
+		"校验错误：\n%s\n\n" +
+		"必须遵守：\n" +
+		"1. 如果上一轮已经有真实且通过 validate_ticket_plan 的候选，请只重新输出一个 fenced JSON 块，格式必须是 ```json ticket_choices。\n" +
+		"2. JSON 顶层只能有 choices；每个 choice 只能包含 dest、arrival、time、train_number、seat、price、duration、risk、source。\n" +
+		"3. choices 至少 1 条；dest、arrival、time 必填且是非空字符串。\n" +
+		"4. 不要加入 unknown 字段，不要在 choice 字段里写工具调用、工具状态、校验过程、source_status、数据不可用声明。\n" +
+		"5. 如果没有真实且已校验候选，不要编造车票；用一句中文说明无法形成结构化方案。\n\n" +
+		"正确格式示例：\n" +
+		"```json ticket_choices\n" +
+		"{\n" +
+		"  \"choices\": [\n" +
+		"    {\n" +
+		"      \"dest\": \"北京南\",\n" +
+		"      \"arrival\": \"南京南\",\n" +
+		"      \"time\": \"2026-07-10 08:20-12:10\",\n" +
+		"      \"train_number\": \"G123\",\n" +
+		"      \"seat\": \"二等座\",\n" +
+		"      \"price\": \"553元\",\n" +
+		"      \"duration\": \"3小时50分\",\n" +
+		"      \"risk\": \"需复核余票\",\n" +
+		"      \"source\": \"12306 MCP\"\n" +
+		"    }\n" +
+		"  ]\n" +
+		"}\n" +
+		"```\n\n" +
+		"上一轮输出：\n%s"
+	return fmt.Sprintf(template, attempt, maxAttempts, errText, previous)
+}
+
 func extractTicketChoicesJSON(result string) ([]byte, error) {
 	matches := ticketChoicesFencePattern.FindAllStringSubmatch(result, -1)
 	if len(matches) == 0 {
@@ -86,6 +140,18 @@ func extractTicketChoicesJSON(result string) ([]byte, error) {
 		return nil, errors.New("ticket_choices JSON not found")
 	}
 	return []byte(strings.TrimSpace(matches[0][1])), nil
+}
+
+func truncateForRepairPrompt(value string, maxRunes int) string {
+	value = strings.TrimSpace(value)
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(value)
+	if len(runes) <= maxRunes {
+		return value
+	}
+	return string(runes[:maxRunes]) + "\n...[truncated]"
 }
 
 func compileTicketChoicesSchema() (*jsonschema.Schema, error) {

@@ -52,6 +52,8 @@ definitions:
         example: running
       ticket_choices:
         $ref: '#/definitions/asyncjob.TicketChoices'
+      ticket_choices_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
       updated_at:
         type: string
     type: object
@@ -615,6 +617,15 @@ definitions:
     - StatusRunning
     - StatusSucceeded
     - StatusFailed
+  asyncjob.StructuredResultError:
+    properties:
+      attempt:
+        type: integer
+      message:
+        type: string
+      type:
+        type: string
+    type: object
   asyncjob.TaskError:
     properties:
       errcode:

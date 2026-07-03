@@ -169,6 +169,25 @@ void main() {
     expect(task.ticketChoices!.choices.single.price, '553元');
   });
 
+  test('AsyncTask parses ticket choices validation error', () {
+    final task = AsyncTask.fromJson({
+      'async_id': 'async-ticket',
+      'status': 'running',
+      'chunks': const [],
+      'result': '',
+      'ticket_choices_error': {
+        'type': 'ticket_choices',
+        'message': 'choices must not be empty',
+        'attempt': 1,
+      },
+    });
+
+    expect(task.ticketChoicesError, isNotNull);
+    expect(task.ticketChoicesError!.type, 'ticket_choices');
+    expect(task.ticketChoicesError!.message, 'choices must not be empty');
+    expect(task.ticketChoicesError!.attempt, 1);
+  });
+
   testWidgets('PlanHtmlWebView preview renders ticket choices in tests', (
     tester,
   ) async {

@@ -945,6 +945,45 @@ void main() {
     expect(find.textContaining('553元'), findsOneWidget);
   });
 
+  testWidgets('ticket async page shows structured result repair status', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    final api = _FakeAsyncApiService(
+      createTask: const AsyncTask(
+        asyncId: 'ticket-repairing',
+        status: 'running',
+        chunks: [],
+        result: '',
+      ),
+      queryTasks: const [
+        AsyncTask(
+          asyncId: 'ticket-repairing',
+          status: 'running',
+          chunks: [AsyncTaskChunk(type: 'text', content: '首次结构化输出无效')],
+          result: '',
+          ticketChoicesError: StructuredResultError(
+            type: 'ticket_choices',
+            message: 'choices must not be empty',
+            attempt: 1,
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      _wrap(
+        TicketAsyncPlanScreen(request: _sampleTicketRequest()),
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('正在修复车票方案格式'), findsOneWidget);
+    expect(find.textContaining('第 1 次修复中'), findsOneWidget);
+  });
+
   testWidgets(
     'ticket async page shows failure and retries structured request',
     (tester) async {
