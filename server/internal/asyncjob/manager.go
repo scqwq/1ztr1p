@@ -52,6 +52,8 @@ type Snapshot struct {
 	TicketChoicesError *StructuredResultError `json:"ticket_choices_error,omitempty"`
 	TripChoices        *TripChoices           `json:"trip_choices,omitempty"`
 	TripChoicesError   *StructuredResultError `json:"trip_choices_error,omitempty"`
+	TripRoute          *TripRoute             `json:"trip_route,omitempty"`
+	TripRouteError     *StructuredResultError `json:"trip_route_error,omitempty"`
 	Error              *TaskError             `json:"error,omitempty"`
 	CreatedAt          time.Time              `json:"created_at"`
 	StartedAt          *time.Time             `json:"started_at,omitempty"`
@@ -88,6 +90,8 @@ type submitOptions struct {
 	ticketChoicesMaxAttempts int
 	repairTripChoices        bool
 	tripChoicesMaxAttempts   int
+	repairTripRoute          bool
+	tripRouteMaxAttempts     int
 }
 
 type Option func(*Manager)
@@ -175,11 +179,11 @@ func (m *Manager) SubmitTicketWithTitle(userID uint, conversationID *string, mes
 
 func (m *Manager) SubmitTrip(userID uint, conversationID *string, messages []*schema.Message, title string, requestPayload []byte) Snapshot {
 	return m.submit(userID, conversationID, messages, submitOptions{
-		planType:               tripPlanType,
-		title:                  title,
-		requestPayload:         requestPayload,
-		repairTripChoices:      true,
-		tripChoicesMaxAttempts: 2,
+		planType:             tripPlanType,
+		title:                title,
+		requestPayload:       requestPayload,
+		repairTripRoute:      true,
+		tripRouteMaxAttempts: 2,
 	})
 }
 
@@ -329,6 +333,13 @@ func (m *Manager) run(asyncID string) {
 			return
 		}
 	}
+	if t.options.repairTripRoute {
+		result, err = m.repairTripRoute(ctx, asyncID, t.messages, result, t.options.tripRouteMaxAttempts)
+		if err != nil {
+			m.failWithStructuredError(asyncID, constants.CodeAgentResponseFailed, tripRouteFailureMessage, err)
+			return
+		}
+	}
 
 	m.succeed(asyncID, result)
 }
@@ -466,6 +477,61 @@ func buildTripChoicesRepairMessages(baseMessages []*schema.Message, previousResu
 	messages = append(messages, &schema.Message{
 		Role: schema.User,
 		Content: BuildTripChoicesRepairPrompt(TripChoicesRepairInput{
+			ValidationError: validationErr,
+			PreviousResult:  previousResult,
+			Attempt:         attempt,
+			MaxAttempts:     maxAttempts,
+		}),
+	})
+	return messages
+}
+
+func (m *Manager) repairTripRoute(ctx context.Context, asyncID string, baseMessages []*schema.Message, result string, maxAttempts int) (string, error) {
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+	if _, err := ParseTripRoute(result); err == nil {
+		m.clearTripRouteError(asyncID)
+		return result, nil
+	}
+
+	var lastErr error
+	current := result
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if _, err := ParseTripRoute(current); err == nil {
+			m.clearTripRouteError(asyncID)
+			return current, nil
+		} else {
+			lastErr = err
+			m.setTripRouteError(asyncID, attempt, err)
+		}
+
+		repairMessages := buildTripRouteRepairMessages(baseMessages, current, lastErr, attempt, maxAttempts)
+		next, err := m.streamTask(ctx, asyncID, repairMessages)
+		if err != nil {
+			return current, err
+		}
+		current = next
+	}
+	if _, err := ParseTripRoute(current); err == nil {
+		m.clearTripRouteError(asyncID)
+		return current, nil
+	} else {
+		lastErr = err
+		m.setTripRouteError(asyncID, maxAttempts, err)
+	}
+	return current, fmt.Errorf("trip_route validation failed after %d repair attempts: %w", maxAttempts, lastErr)
+}
+
+func buildTripRouteRepairMessages(baseMessages []*schema.Message, previousResult string, validationErr error, attempt int, maxAttempts int) []*schema.Message {
+	messages := append([]*schema.Message(nil), baseMessages...)
+	messages = append(messages, &schema.Message{
+		Role:    schema.Assistant,
+		Content: previousResult,
+	})
+	messages = append(messages, &schema.Message{
+		Role: schema.User,
+		Content: BuildTripRouteRepairPrompt(TripRouteRepairInput{
 			ValidationError: validationErr,
 			PreviousResult:  previousResult,
 			Attempt:         attempt,
@@ -664,6 +730,35 @@ func (m *Manager) clearTripChoicesError(asyncID string) {
 	}
 }
 
+func (m *Manager) setTripRouteError(asyncID string, attempt int, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if t, ok := m.tasks[asyncID]; ok {
+		now := m.now()
+		t.TripRouteError = &StructuredResultError{
+			Type:    "trip_route",
+			Message: err.Error(),
+			Attempt: attempt,
+		}
+		t.UpdatedAt = now
+	}
+}
+
+func (m *Manager) clearTripRouteError(asyncID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if t, ok := m.tasks[asyncID]; ok {
+		if t.TripRouteError == nil {
+			return
+		}
+		now := m.now()
+		t.TripRouteError = nil
+		t.UpdatedAt = now
+	}
+}
+
 func (m *Manager) evictLocked() {
 	for len(m.insertionList) > m.maxTasks {
 		oldest := m.insertionList[0]
@@ -744,7 +839,8 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 	snapshot.Presentation = BuildAsyncPresentation(snapshot.Result)
 	snapshot.TicketChoices = BuildTicketChoices(snapshot.Result)
 	snapshot.TripChoices = BuildTripChoices(snapshot.Result)
-	snapshot.Result = StripTripChoicesBlocks(StripTicketChoicesBlocks(StripPlanPresentationBlocks(snapshot.Result)))
+	snapshot.TripRoute = BuildTripRoute(snapshot.Result)
+	snapshot.Result = StripTripRouteBlocks(StripTripChoicesBlocks(StripTicketChoicesBlocks(StripPlanPresentationBlocks(snapshot.Result))))
 	snapshot.Graph = BuildAsyncGraph(snapshot)
 	return snapshot
 }

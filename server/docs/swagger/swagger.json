@@ -1431,6 +1431,12 @@
                 "trip_choices_error": {
                     "$ref": "#/definitions/asyncjob.StructuredResultError"
                 },
+                "trip_route": {
+                    "$ref": "#/definitions/asyncjob.TripRoute"
+                },
+                "trip_route_error": {
+                    "$ref": "#/definitions/asyncjob.StructuredResultError"
+                },
                 "updated_at": {
                     "type": "string"
                 }
@@ -2382,6 +2388,124 @@
                     "items": {
                         "$ref": "#/definitions/asyncjob.TripChoice"
                     }
+                }
+            }
+        },
+        "asyncjob.TripRoute": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TripRouteDay"
+                    }
+                },
+                "destination": {
+                    "type": "string"
+                },
+                "source_status": {
+                    "$ref": "#/definitions/asyncjob.TripRouteSourceStatus"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TripRouteDay": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TripRouteSegment"
+                    }
+                },
+                "stops": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TripRouteStop"
+                    }
+                },
+                "theme": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TripRouteSegment": {
+            "type": "object",
+            "properties": {
+                "distance_meters": {
+                    "type": "integer"
+                },
+                "duration": {
+                    "type": "string"
+                },
+                "from_id": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "to_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TripRouteSourceStatus": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "live_data_available": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "asyncjob.TripRouteStop": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "duration": {
+                    "type": "string"
+                },
+                "end_time": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "lat": {
+                    "type": "number"
+                },
+                "lng": {
+                    "type": "number"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "poi_id": {
+                    "type": "string"
+                },
+                "start_time": {
+                    "type": "string"
                 }
             }
         },

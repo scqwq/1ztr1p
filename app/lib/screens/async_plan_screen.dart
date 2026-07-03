@@ -15,10 +15,10 @@ import 'package:f_1ztrip/screens/user_profile_screen.dart';
 import 'package:f_1ztrip/services/api_error.dart';
 import 'package:f_1ztrip/services/api_service.dart';
 import 'package:f_1ztrip/utils/date_format.dart';
-import 'package:f_1ztrip/widgets/app_markdown.dart';
 import 'package:f_1ztrip/widgets/app_toast.dart';
 import 'package:f_1ztrip/widgets/plan_html_webview.dart';
 import 'package:f_1ztrip/widgets/travel_ui.dart';
+import 'package:f_1ztrip/widgets/trip_route_map_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_advanced_drawer/flutter_advanced_drawer.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -562,43 +562,60 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
                       key: const Key('async_plan_scroll'),
                       controller: _scrollController,
                       padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
-                      children: [
-                        _PlanRequestPanel(
-                          destController: _destController,
-                          notesController: _notesController,
-                          selectedDateRange: _selectedDateRange,
-                          selectedPreferences: _selectedPreferences,
-                          isSubmitting: _isSubmitting,
-                          onSubmit: _submitPlan,
-                          onSelectDateRange: _selectDateRange,
-                          onTogglePreference: _togglePreference,
-                        ),
-                        if (widget.ticketRequest != null) ...[
-                          const Gap(12),
-                          _TicketRequestSummary(request: widget.ticketRequest!),
-                        ],
-                        if (_retryFailure != null) ...[
-                          const Gap(12),
-                          _RetryNotice(
-                            label: _retryFailure == 'submit'
-                                ? '下发没有成功'
-                                : '查询没有成功',
-                            onRetry: _retryFailure == 'submit'
-                                ? _submitPlan
-                                : () => _queryTask(),
-                          ),
-                        ],
-                        const Gap(16),
-                        _TaskSummary(task: task, lastCheckedAt: _lastCheckedAt),
-                        const Gap(12),
-                        _AsyncPlanningGraphView(task: task),
-                        const Gap(12),
-                        _ResultPanel(
-                          task: task,
-                          surfaceController: _surfaceController,
-                          surfaceIds: _surfaceIds,
-                        ),
-                      ],
+                      children: task == null
+                          ? [
+                              _PlanRequestPanel(
+                                destController: _destController,
+                                notesController: _notesController,
+                                selectedDateRange: _selectedDateRange,
+                                selectedPreferences: _selectedPreferences,
+                                isSubmitting: _isSubmitting,
+                                onSubmit: _submitPlan,
+                                onSelectDateRange: _selectDateRange,
+                                onTogglePreference: _togglePreference,
+                              ),
+                              if (widget.ticketRequest != null) ...[
+                                const Gap(12),
+                                _TicketRequestSummary(
+                                  request: widget.ticketRequest!,
+                                ),
+                              ],
+                              if (_retryFailure != null) ...[
+                                const Gap(12),
+                                _RetryNotice(
+                                  label: _retryFailure == 'submit'
+                                      ? '下发没有成功'
+                                      : '查询没有成功',
+                                  onRetry: _retryFailure == 'submit'
+                                      ? _submitPlan
+                                      : () => _queryTask(),
+                                ),
+                              ],
+                            ]
+                          : [
+                              _TaskSummary(
+                                task: task,
+                                lastCheckedAt: _lastCheckedAt,
+                              ),
+                              if (_retryFailure != null) ...[
+                                const Gap(12),
+                                _RetryNotice(
+                                  label: _retryFailure == 'submit'
+                                      ? '下发没有成功'
+                                      : '查询没有成功',
+                                  onRetry: _retryFailure == 'submit'
+                                      ? _submitPlan
+                                      : () => _queryTask(),
+                                ),
+                              ],
+                              const Gap(12),
+                              _ResultPanel(
+                                task: task,
+                                destination: _destController.text,
+                                surfaceController: _surfaceController,
+                                surfaceIds: _surfaceIds,
+                              ),
+                            ],
                     ),
                   ),
                 );
@@ -1532,331 +1549,15 @@ class _MetaLine extends StatelessWidget {
   }
 }
 
-class _AsyncPlanningGraphView extends StatelessWidget {
-  final AsyncTask? task;
-
-  const _AsyncPlanningGraphView({required this.task});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final graph = task == null
-        ? null
-        : task!.graph.isEmpty
-        ? AsyncTaskGraph.fallback(
-            status: task!.status,
-            chunks: task!.chunks,
-            result: task!.result,
-            updatedAt: task!.updatedAt,
-          )
-        : task!.graph;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
-          child: graph == null || graph.isEmpty
-              ? _EmptyGraphState(key: ValueKey(task?.asyncId ?? 'empty'))
-              : Column(
-                  key: ValueKey('${task?.asyncId}_${graph.updatedAt}'),
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Agent 节点图',
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                        _StatusChip(status: task?.status ?? 'idle'),
-                      ],
-                    ),
-                    const Gap(12),
-                    _GraphSection(
-                      title: '规划过程',
-                      nodes: graph.phaseNodes,
-                      emptyText: '等待 Agent 开始规划',
-                    ),
-                    const Gap(14),
-                    _GraphSection(
-                      title: '路线结果',
-                      nodes: graph.routeNodes,
-                      emptyText: '路线节点会在结果生成后出现',
-                    ),
-                  ],
-                ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyGraphState extends StatelessWidget {
-  const _EmptyGraphState({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Agent 节点图',
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const Gap(10),
-        Row(
-          children: [
-            Icon(Icons.account_tree_rounded, color: colorScheme.primary),
-            const Gap(8),
-            Expanded(
-              child: Text(
-                '下发规划后，这里会按节点展示 Agent 的执行过程。',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _GraphSection extends StatelessWidget {
-  final String title;
-  final List<AsyncGraphNode> nodes;
-  final String emptyText;
-
-  const _GraphSection({
-    required this.title,
-    required this.nodes,
-    required this.emptyText,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const Gap(8),
-        if (nodes.isEmpty)
-          Text(
-            emptyText,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          )
-        else
-          for (var i = 0; i < nodes.length; i++)
-            _GraphNodeTile(
-              node: nodes[i],
-              isFirst: i == 0,
-              isLast: i == nodes.length - 1,
-            ),
-      ],
-    );
-  }
-}
-
-class _GraphNodeTile extends StatelessWidget {
-  final AsyncGraphNode node;
-  final bool isFirst;
-  final bool isLast;
-
-  const _GraphNodeTile({
-    required this.node,
-    required this.isFirst,
-    required this.isLast,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final nodeColor = _nodeColor(colorScheme, node.status);
-    return Padding(
-      padding: EdgeInsets.only(bottom: isLast ? 0 : 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 34,
-            child: Column(
-              children: [
-                if (!isFirst)
-                  Container(
-                    width: 2,
-                    height: 8,
-                    color: colorScheme.outlineVariant,
-                  ),
-                _StatusDot(status: node.status, color: nodeColor),
-                if (!isLast)
-                  Container(
-                    width: 2,
-                    height: 42,
-                    color: colorScheme.outlineVariant,
-                  ),
-              ],
-            ),
-          ),
-          const Gap(8),
-          Expanded(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOut,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: node.status == 'running'
-                    ? colorScheme.primaryContainer.withValues(alpha: 0.36)
-                    : colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: node.status == 'running'
-                      ? colorScheme.primary
-                      : colorScheme.outlineVariant,
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(_nodeIcon(node.icon), size: 20, color: nodeColor),
-                  const Gap(10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AppMarkdown(
-                          node.label,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        if (node.subtitle.trim().isNotEmpty) ...[
-                          const Gap(3),
-                          AppMarkdown(
-                            node.subtitle,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                  height: 1.35,
-                                ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatusDot extends StatelessWidget {
-  final String status;
-  final Color color;
-
-  const _StatusDot({required this.status, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: status == 'running' ? 1 : 0),
-      duration: const Duration(milliseconds: 520),
-      builder: (context, value, child) {
-        final pulse = status == 'running' ? 4.0 + (value * 4) : 0.0;
-        return Container(
-          width: 26,
-          height: 26,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: status == 'pending'
-                ? colorScheme.surfaceContainerLowest
-                : color,
-            border: Border.all(color: color, width: 2),
-            boxShadow: pulse == 0
-                ? null
-                : [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.22),
-                      blurRadius: pulse,
-                      spreadRadius: pulse / 2,
-                    ),
-                  ],
-          ),
-          child: Icon(
-            status == 'succeeded'
-                ? Icons.check_rounded
-                : status == 'failed'
-                ? Icons.close_rounded
-                : status == 'running'
-                ? Icons.more_horiz_rounded
-                : Icons.circle_outlined,
-            size: 15,
-            color: status == 'pending'
-                ? colorScheme.outline
-                : colorScheme.onPrimary,
-          ),
-        );
-      },
-    );
-  }
-}
-
-Color _nodeColor(ColorScheme colorScheme, String status) {
-  return switch (status) {
-    'succeeded' => colorScheme.primary,
-    'running' => colorScheme.primary,
-    'failed' => colorScheme.error,
-    _ => colorScheme.outline,
-  };
-}
-
-IconData _nodeIcon(String icon) {
-  return switch (icon) {
-    'search' => Icons.manage_search_rounded,
-    'build' => Icons.build_circle_rounded,
-    'route' => Icons.alt_route_rounded,
-    'check' => Icons.fact_check_rounded,
-    'flag' => Icons.flag_rounded,
-    'calendar' => Icons.calendar_month_rounded,
-    'place' => Icons.place_rounded,
-    _ => Icons.account_tree_rounded,
-  };
-}
-
 class _ResultPanel extends StatelessWidget {
   final AsyncTask? task;
+  final String destination;
   final genui.SurfaceController surfaceController;
   final List<String> surfaceIds;
 
   const _ResultPanel({
     required this.task,
+    required this.destination,
     required this.surfaceController,
     required this.surfaceIds,
   });
@@ -1867,6 +1568,7 @@ class _ResultPanel extends StatelessWidget {
     final task = this.task;
     final ticketChoices = task?.ticketChoices;
     final tripChoices = task?.tripChoices;
+    final tripRoute = task?.tripRoute;
     final presentation = task == null
         ? null
         : AsyncPlanPresentation.fromTask(task);
@@ -1898,6 +1600,21 @@ class _ResultPanel extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
+              )
+            else if (tripRoute != null && !tripRoute.isEmpty)
+              TripRouteMapView(
+                key: ValueKey(
+                  'trip_route_${task.asyncId}_${task.updatedAt?.toIso8601String() ?? task.result.length}',
+                ),
+                route: tripRoute,
+              )
+            else if (task.isRunning || task.tripRouteError != null)
+              TripRoutePlanningView(
+                key: ValueKey(
+                  'trip_route_progress_${task.asyncId}_${task.updatedAt?.toIso8601String() ?? task.status}',
+                ),
+                destination: destination,
+                status: task.status,
               )
             else
               PlanHtmlWebView(

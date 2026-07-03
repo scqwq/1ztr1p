@@ -4,6 +4,7 @@ import 'package:f_1ztrip/models/ticket_choices.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:f_1ztrip/models/trip_choices.dart';
 import 'package:f_1ztrip/models/trip_plan_request.dart';
+import 'package:f_1ztrip/models/trip_route.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:f_1ztrip/services/api_error.dart';
 import 'package:f_1ztrip/services/chat_sse_decoder.dart';
@@ -500,6 +501,8 @@ class AsyncTask {
   final StructuredResultError? ticketChoicesError;
   final TripChoicesPayload? tripChoices;
   final StructuredResultError? tripChoicesError;
+  final TripRoutePayload? tripRoute;
+  final StructuredResultError? tripRouteError;
   final AsyncTaskGraph graph;
   final AsyncTaskError? error;
   final DateTime? createdAt;
@@ -518,6 +521,8 @@ class AsyncTask {
     this.ticketChoicesError,
     this.tripChoices,
     this.tripChoicesError,
+    this.tripRoute,
+    this.tripRouteError,
     this.graph = const AsyncTaskGraph(
       version: 'fallback',
       phaseNodes: [],
@@ -577,6 +582,16 @@ class AsyncTask {
       tripChoicesError: json['trip_choices_error'] is Map
           ? StructuredResultError.fromJson(
               Map<String, dynamic>.from(json['trip_choices_error'] as Map),
+            )
+          : null,
+      tripRoute: json['trip_route'] is Map
+          ? TripRoutePayload.fromJson(
+              Map<String, dynamic>.from(json['trip_route'] as Map),
+            )
+          : null,
+      tripRouteError: json['trip_route_error'] is Map
+          ? StructuredResultError.fromJson(
+              Map<String, dynamic>.from(json['trip_route_error'] as Map),
             )
           : null,
       graph: json['graph'] is Map

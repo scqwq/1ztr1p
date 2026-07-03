@@ -67,6 +67,10 @@ definitions:
         $ref: '#/definitions/asyncjob.TripChoices'
       trip_choices_error:
         $ref: '#/definitions/asyncjob.StructuredResultError'
+      trip_route:
+        $ref: '#/definitions/asyncjob.TripRoute'
+      trip_route_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
       updated_at:
         type: string
     type: object
@@ -693,6 +697,83 @@ definitions:
         items:
           $ref: '#/definitions/asyncjob.TripChoice'
         type: array
+    type: object
+  asyncjob.TripRoute:
+    properties:
+      days:
+        items:
+          $ref: '#/definitions/asyncjob.TripRouteDay'
+        type: array
+      destination:
+        type: string
+      source_status:
+        $ref: '#/definitions/asyncjob.TripRouteSourceStatus'
+      summary:
+        type: string
+      title:
+        type: string
+    type: object
+  asyncjob.TripRouteDay:
+    properties:
+      date:
+        type: string
+      label:
+        type: string
+      segments:
+        items:
+          $ref: '#/definitions/asyncjob.TripRouteSegment'
+        type: array
+      stops:
+        items:
+          $ref: '#/definitions/asyncjob.TripRouteStop'
+        type: array
+      theme:
+        type: string
+    type: object
+  asyncjob.TripRouteSegment:
+    properties:
+      distance_meters:
+        type: integer
+      duration:
+        type: string
+      from_id:
+        type: string
+      mode:
+        type: string
+      to_id:
+        type: string
+    type: object
+  asyncjob.TripRouteSourceStatus:
+    properties:
+      description:
+        type: string
+      live_data_available:
+        type: boolean
+    type: object
+  asyncjob.TripRouteStop:
+    properties:
+      category:
+        type: string
+      description:
+        type: string
+      duration:
+        type: string
+      end_time:
+        type: string
+      id:
+        type: string
+      index:
+        type: integer
+      lat:
+        type: number
+      lng:
+        type: number
+      name:
+        type: string
+      poi_id:
+        type: string
+      start_time:
+        type: string
     type: object
   constants.ErrCode:
     enum:

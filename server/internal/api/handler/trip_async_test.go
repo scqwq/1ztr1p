@@ -29,7 +29,7 @@ func TestBuildTripAsyncPromptFillsTemplateFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildTripAsyncPrompt() error = %v", err)
 	}
-	for _, want := range []string{"dest: 大连市", "start_date: 2026-07-10", "preferences: 经典必玩、吃吃喝喝", "trip_choices"} {
+	for _, want := range []string{"dest: 大连市", "start_date: 2026-07-10", "preferences: 经典必玩、吃吃喝喝", "trip_route"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
 		}
@@ -54,15 +54,7 @@ func TestTripAsyncCreateSubmitsRenderedPrompt(t *testing.T) {
 		streamFunc: func(context.Context, []*schema.Message) agent.ChatStream {
 			chunks := make(chan agent.ChatChunk, 1)
 			errs := make(chan error)
-			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_choices\n" + `{
-  "choices": [{
-    "place": "星海广场",
-    "index": 1,
-    "category": "城市地标",
-    "time": "第 1 天 上午",
-    "duration": "2 小时"
-  }]
-}` + "\n```"}
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_route\n" + validTripAsyncRouteJSON() + "\n```"}
 			close(chunks)
 			close(errs)
 			return agent.ChatStream{Chunks: chunks, Errors: errs}
@@ -102,14 +94,14 @@ func TestTripAsyncCreateSubmitsRenderedPrompt(t *testing.T) {
 	if body.Data.PlanType != "trip_async_plan" {
 		t.Fatalf("plan type = %q, want trip_async_plan", body.Data.PlanType)
 	}
-	if !strings.Contains(preparedPrompt, "dest: 大连市") || !strings.Contains(preparedPrompt, "trip_choices") {
+	if !strings.Contains(preparedPrompt, "dest: 大连市") || !strings.Contains(preparedPrompt, "trip_route") {
 		t.Fatalf("prepared prompt missing rendered fields:\n%s", preparedPrompt)
 	}
-	if body.Data.TripChoices == nil || len(body.Data.TripChoices.Choices) != 1 {
-		t.Fatalf("trip choices not parsed: %+v", body.Data.TripChoices)
+	if body.Data.TripRoute == nil || len(body.Data.TripRoute.Days) != 1 || len(body.Data.TripRoute.Days[0].Stops) != 1 {
+		t.Fatalf("trip route not parsed: %+v", body.Data.TripRoute)
 	}
-	if strings.Contains(body.Data.Result, "trip_choices") {
-		t.Fatalf("result should not expose trip_choices block: %q", body.Data.Result)
+	if strings.Contains(body.Data.Result, "trip_route") {
+		t.Fatalf("result should not expose trip_route block: %q", body.Data.Result)
 	}
 }
 
@@ -124,17 +116,30 @@ func TestTripAsyncRepairsInvalidStructuredOutput(t *testing.T) {
 			chunks := make(chan agent.ChatChunk, 1)
 			errs := make(chan error)
 			if streamCalls == 1 {
-				chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_choices\n" + `{"choices":[{"place":"星海广场","index":1,"category":"地标","time":"上午","duration":"2小时","extra":"bad"}]}` + "\n```"}
-			} else {
-				chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_choices\n" + `{
-  "choices": [{
-    "place": "星海广场",
-    "index": 1,
-    "category": "城市地标",
-    "time": "第 1 天 上午",
-    "duration": "2 小时"
+				chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_route\n" + `{
+  "destination": "大连市",
+  "title": "大连路线",
+  "summary": "轻量路线。",
+  "days": [{
+    "date": "2026-07-10",
+    "label": "Day 1",
+    "theme": "滨海慢游",
+    "stops": [{
+      "id": "day1_stop1",
+      "index": 1,
+      "name": "星海广场",
+      "category": "地标",
+      "start_time": "09:00",
+      "end_time": "11:00",
+      "duration": "2 小时",
+      "description": "上午慢逛。",
+      "lat": 0,
+      "lng": 0
+    }]
   }]
 }` + "\n```"}
+			} else {
+				chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_route\n" + validTripAsyncRouteJSON() + "\n```"}
 			}
 			close(chunks)
 			close(errs)
@@ -162,8 +167,8 @@ func TestTripAsyncRepairsInvalidStructuredOutput(t *testing.T) {
 	if streamCalls != 2 {
 		t.Fatalf("stream calls = %d, want 2", streamCalls)
 	}
-	if body.Data.TripChoices == nil || body.Data.TripChoices.Choices[0].Place != "星海广场" {
-		t.Fatalf("trip choices not repaired: %+v", body.Data.TripChoices)
+	if body.Data.TripRoute == nil || body.Data.TripRoute.Days[0].Stops[0].Name != "星海广场" {
+		t.Fatalf("trip route not repaired: %+v", body.Data.TripRoute)
 	}
 }
 
@@ -220,6 +225,8 @@ type tripAsyncTestResponse struct {
 		Result           string                          `json:"result"`
 		TripChoices      *asyncjob.TripChoices           `json:"trip_choices"`
 		TripChoicesError *asyncjob.StructuredResultError `json:"trip_choices_error"`
+		TripRoute        *asyncjob.TripRoute             `json:"trip_route"`
+		TripRouteError   *asyncjob.StructuredResultError `json:"trip_route_error"`
 		Error            *asyncjob.TaskError             `json:"error"`
 	} `json:"data"`
 }
@@ -247,4 +254,39 @@ func waitForTripAsyncStatus(t *testing.T, router *gin.Engine, path string, want 
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func validTripAsyncRouteJSON() string {
+	return `{
+  "destination": "大连市",
+  "title": "大连 1 日滨海路线",
+  "summary": "围绕星海湾安排的轻量路线。",
+  "days": [
+    {
+      "date": "2026-07-10",
+      "label": "Day 1",
+      "theme": "星海湾沿海",
+      "stops": [
+        {
+          "id": "day1_stop1",
+          "index": 1,
+          "name": "星海广场",
+          "category": "城市地标",
+          "start_time": "09:00",
+          "end_time": "11:00",
+          "duration": "2 小时",
+          "description": "适合上午慢逛的滨海广场。",
+          "lat": 38.880426,
+          "lng": 121.588739,
+          "poi_id": "amap:B019B13TYL"
+        }
+      ],
+      "segments": []
+    }
+  ],
+  "source_status": {
+    "live_data_available": true,
+    "description": "基于可用地点信息生成。"
+  }
+}`
 }

@@ -142,6 +142,8 @@ type AsyncSnapshot struct {
 	TicketChoicesError *asyncjob.StructuredResultError `json:"ticket_choices_error,omitempty"`
 	TripChoices        *asyncjob.TripChoices           `json:"trip_choices,omitempty"`
 	TripChoicesError   *asyncjob.StructuredResultError `json:"trip_choices_error,omitempty"`
+	TripRoute          *asyncjob.TripRoute             `json:"trip_route,omitempty"`
+	TripRouteError     *asyncjob.StructuredResultError `json:"trip_route_error,omitempty"`
 	Error              *asyncjob.TaskError             `json:"error,omitempty"`
 	CreatedAt          time.Time                       `json:"created_at"`
 	StartedAt          *time.Time                      `json:"started_at,omitempty"`

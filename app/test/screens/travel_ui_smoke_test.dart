@@ -5,6 +5,7 @@ import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/models/ticket_choices.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:f_1ztrip/models/trip_plan_request.dart';
+import 'package:f_1ztrip/models/trip_route.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
 import 'package:f_1ztrip/providers/message_center_provider.dart';
 import 'package:f_1ztrip/router/app_router.dart';
@@ -707,67 +708,19 @@ void main() {
         result: '',
       ),
       queryTasks: [
-        const AsyncTask(
+        AsyncTask(
           asyncId: 'async-submit',
-          status: 'running',
-          graph: AsyncTaskGraph(
-            version: 'v1',
-            phaseNodes: [
-              AsyncGraphNode(
-                id: 'phase_understand',
-                label: '理解需求',
-                subtitle: '杭州三日游',
-                type: 'phase',
-                status: 'succeeded',
-                icon: 'search',
-              ),
-              AsyncGraphNode(
-                id: 'tool_planner',
-                label: 'planner',
-                subtitle: '正在调用规划工具',
-                type: 'tool',
-                status: 'running',
-                icon: 'build',
-              ),
-            ],
-            routeNodes: [
-              AsyncGraphNode(
-                id: 'route_01',
-                label: '**第一天到西湖**',
-                subtitle: '杭州路线',
-                type: 'route_stop',
-                status: 'running',
-                icon: 'place',
-              ),
-            ],
-            edges: [],
-          ),
-          chunks: [
+          status: 'succeeded',
+          chunks: const [
             AsyncTaskChunk(type: 'text', content: '好的'),
-            AsyncTaskChunk(type: 'text', content: '!'),
-            AsyncTaskChunk(type: 'text', content: '我先'),
-            AsyncTaskChunk(type: 'text', content: '获取'),
             AsyncTaskChunk(
               type: 'tool',
               content: '正在调用规划工具',
               toolName: 'planner',
             ),
-            AsyncTaskChunk(
-              type: 'genui',
-              toolName: 'genui_tool',
-              content:
-                  '{"version":"v0.9","createSurface":{"surfaceId":"route_map","catalogId":"com.1ztrip.travel_catalog"}}',
-            ),
-            AsyncTaskChunk(
-              type: 'genui',
-              toolName: 'genui_tool',
-              content:
-                  '{"version":"v0.9","updateComponents":{"surfaceId":"route_map","components":[{"id":"root","component":"RouteMapCard","title":"杭州路线地图","activeIndex":1,"points":[{"id":"a","name":"西湖","lat":30.246,"lng":120.1406},{"id":"b","name":"灵隐寺","lat":30.2401,"lng":120.1023}]}]}}',
-            ),
-            AsyncTaskChunk(type: 'text', content: '第一天'),
-            AsyncTaskChunk(type: 'text', content: '到西湖'),
           ],
-          result: '**好的**!我先获取第一天到西湖，第二天去灵隐寺。',
+          result: '',
+          tripRoute: _sampleTripRoute,
         ),
       ],
     );
@@ -789,21 +742,21 @@ void main() {
     expect(api.createdTripRequests.single.dest, '杭州三日游');
     expect(api.queryCount, 1);
     expect(find.text('async-submit'), findsNothing);
-    expect(find.text('Agent 节点图'), findsWidgets);
-    expect(find.text('规划过程'), findsOneWidget);
+    expect(find.text('Agent 节点图'), findsNothing);
+    expect(find.text('规划过程'), findsNothing);
     expect(find.text('好的'), findsNothing);
-    expect(find.text('正在调用规划工具', findRichText: true), findsOneWidget);
-    expect(find.textContaining('第一天到西湖', findRichText: true), findsWidgets);
-    expect(find.textContaining('**第一天到西湖**', findRichText: true), findsNothing);
-    expect(find.text('补充组件'), findsOneWidget);
+    expect(find.text('正在调用规划工具', findRichText: true), findsNothing);
     expect(find.text('杭州路线地图'), findsOneWidget);
+    expect(find.text('西湖'), findsWidgets);
+    expect(find.text('灵隐寺'), findsWidgets);
+    expect(find.text('补充组件'), findsNothing);
     expect(find.byType(FlutterMap), findsOneWidget);
 
     await tester.tap(find.byTooltip('打开任务抽屉'));
     await tester.pumpAndSettle();
 
-    expect(find.text('杭州三日游'), findsWidgets);
-    expect(find.text('运行中'), findsWidgets);
+    expect(find.textContaining('杭州三日游'), findsWidgets);
+    expect(find.text('已完成'), findsWidgets);
     expect(find.textContaining('年'), findsWidgets);
   });
 
@@ -1045,17 +998,19 @@ void main() {
         result: '',
       ),
       queryTasks: [
-        const AsyncTask(
+        AsyncTask(
           asyncId: 'manual-id',
-          status: 'running',
+          status: 'succeeded',
           chunks: [AsyncTaskChunk(type: 'text', content: '首次查询')],
-          result: '首次查询',
+          result: '',
+          tripRoute: _sampleTripRoute,
         ),
-        const AsyncTask(
+        AsyncTask(
           asyncId: 'manual-id',
           status: 'succeeded',
           chunks: [AsyncTaskChunk(type: 'text', content: '再次查询')],
-          result: '查询完成',
+          result: '',
+          tripRoute: _sampleTripRoute,
         ),
       ],
     );
@@ -1074,7 +1029,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(api.queriedIds, ['manual-id']);
-    expect(find.textContaining('首次查询'), findsOneWidget);
+    expect(find.text('杭州路线地图'), findsOneWidget);
 
     await tester.tap(find.byTooltip('打开任务抽屉'));
     await tester.pumpAndSettle();
@@ -1083,7 +1038,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(api.queriedIds, ['manual-id', 'manual-id']);
-    expect(find.textContaining('查询完成'), findsOneWidget);
+    expect(find.text('杭州路线地图'), findsOneWidget);
   });
 
   testWidgets(
@@ -1156,11 +1111,12 @@ void main() {
           chunks: [AsyncTaskChunk(type: 'text', content: '自动查询中')],
           result: '自动查询中',
         ),
-        const AsyncTask(
+        AsyncTask(
           asyncId: 'poll-id',
           status: 'succeeded',
           chunks: [AsyncTaskChunk(type: 'text', content: '自动查询完成')],
-          result: '自动查询最终结果',
+          result: '',
+          tripRoute: _sampleTripRoute,
         ),
       ],
     );
@@ -1187,12 +1143,12 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pump();
     expect(api.queryCount, 2);
-    expect(find.textContaining('自动查询中'), findsOneWidget);
+    expect(find.text('正在整理路线'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 10));
     await tester.pump();
     expect(api.queryCount, 3);
-    expect(find.textContaining('自动查询最终结果'), findsOneWidget);
+    expect(find.text('杭州路线地图'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 10));
     await tester.pump();
@@ -1413,7 +1369,7 @@ void _useTallTestSurface(WidgetTester tester) {
 Future<void> _cleanUpToasts(WidgetTester tester) async {
   toastification.dismissAll(delayForAnimation: false);
   await tester.pump(const Duration(milliseconds: 500));
-  await tester.pumpAndSettle();
+  await tester.pump(const Duration(milliseconds: 500));
 }
 
 String _formatTestDate(DateTime value) {
@@ -1433,6 +1389,58 @@ TicketPlanRequest _sampleTicketRequest() {
     seat: '二等座',
   );
 }
+
+const _sampleTripRoute = TripRoutePayload(
+  destination: '杭州市',
+  title: '杭州路线地图',
+  summary: '围绕西湖和灵隐寺安排的轻量路线。',
+  days: [
+    TripRouteDay(
+      date: '2026-07-10',
+      label: 'Day 1',
+      theme: '西湖慢游',
+      stops: [
+        TripRouteStop(
+          id: 'day1_stop1',
+          index: 1,
+          name: '西湖',
+          category: '自然风光',
+          startTime: '09:00',
+          endTime: '11:30',
+          duration: '2.5 小时',
+          description: '适合上午沿湖慢逛。',
+          lat: 30.246,
+          lng: 120.1406,
+        ),
+        TripRouteStop(
+          id: 'day1_stop2',
+          index: 2,
+          name: '灵隐寺',
+          category: '历史古建',
+          startTime: '14:00',
+          endTime: '16:00',
+          duration: '2 小时',
+          description: '下午前往寺院和飞来峰区域。',
+          lat: 30.2401,
+          lng: 120.1023,
+        ),
+      ],
+      segments: [
+        TripRouteSegment(
+          fromId: 'day1_stop1',
+          toId: 'day1_stop2',
+          mode: '打车',
+          duration: '25 分钟',
+          distanceMeters: 7600,
+        ),
+      ],
+    ),
+  ],
+  sourceStatus: TripRouteSourceStatus(
+    liveDataAvailable: true,
+    description: '基于可用地点信息生成。',
+  ),
+);
 
 class _AuthenticatedApi extends ApiService {
   @override
