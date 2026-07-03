@@ -135,7 +135,8 @@ func (s *EinoChatService) Conversation() *memory.ConversationMemory {
 }
 
 func (s *EinoChatService) Prepare(ctx context.Context, messages []*schema.Message) ([]*schema.Message, *memory.Session, error) {
-	return s.prepareMessages(ctx, messages)
+	runtimeMessages, session, _, _, err := s.prepareMessages(ctx, messages)
+	return runtimeMessages, session, err
 }
 
 func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) (ChatResult, error) {
@@ -143,11 +144,13 @@ func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) 
 	ctx = agentskill.WithRuntimeSkillTemplateData(ctx, messages)
 	// chat.go中串行，故加载之前一定能拿到占位符
 	// prepareMessages处理对话历史
-	runtimeMessages, session, err := s.prepareMessages(ctx, messages)
+	runtimeMessages, session, route, preparedCtx, err := s.prepareMessages(ctx, messages)
 	if err != nil {
 		s.logChatDebugError(ctx, "prepare_messages_failed", err)
 		return ChatResult{}, err
 	}
+	ctx = preparedCtx
+	ctx = agentskill.WithSelectedSkillReferences(ctx, route)
 
 	runner := adk.NewRunner(ctx, adk.RunnerConfig{Agent: s.agent})
 	iter := runner.Run(ctx, runtimeMessages)
@@ -220,12 +223,14 @@ func (s *EinoChatService) Stream(ctx context.Context, messages []*schema.Message
 
 func (s *EinoChatService) runStream(ctx context.Context, messages []*schema.Message, chunks chan ChatChunk, errs chan error) {
 	// prepareMessages处理对话历史
-	runtimeMessages, session, err := s.prepareMessages(ctx, messages)
+	runtimeMessages, session, route, preparedCtx, err := s.prepareMessages(ctx, messages)
 	if err != nil {
 		s.logChatDebugError(ctx, "prepare_messages_stream_failed", err)
 		sendError(ctx, errs, err)
 		return
 	}
+	ctx = preparedCtx
+	ctx = agentskill.WithSelectedSkillReferences(ctx, route)
 
 	// 创建一个Runner，作为Agent运行的入口
 	runner := adk.NewRunner(ctx, adk.RunnerConfig{
@@ -433,43 +438,41 @@ func genUIChunksFromMessage(msg *schema.Message) []ChatChunk {
 }
 
 // === memory ===
-func (s *EinoChatService) prepareMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, *memory.Session, error) {
-	promptedMessages, err := s.prepareSkillPromptMessages(ctx, messages)
+func (s *EinoChatService) prepareMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, *memory.Session, agentskill.RouteResult, context.Context, error) {
+	promptedMessages, route, err := s.prepareSkillPromptMessages(ctx, messages)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, agentskill.RouteResult{}, ctx, err
 	}
 	if s.conversation == nil {
-		return promptedMessages, nil, nil
+		return promptedMessages, nil, route, ctx, nil
 	}
 	runtimeMessages, session, err := s.conversation.Prepare(ctx, promptedMessages)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, agentskill.RouteResult{}, ctx, err
 	}
-	return runtimeMessages, session, nil
+	return runtimeMessages, session, route, ctx, nil
 }
 
 // 接入skill
-func (s *EinoChatService) prepareSkillPromptMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, error) {
+func (s *EinoChatService) prepareSkillPromptMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, agentskill.RouteResult, error) {
 	profiledMessages := buildPromptMessages(messages)
 	if s.executor == nil {
-		return profiledMessages, nil
+		return profiledMessages, agentskill.RouteResult{}, nil
 	}
-	// 准备一个默认route，这是最基础的情况，仅用于聊天
 	route := agentskill.RouteResult{
-		PrimarySkills: []string{agentskill.NormalChatSkill},
-		Source:        "default",
-		Confidence:    1,
-		Reason:        "executor_without_router",
+		Skills:     []string{agentskill.NormalChatSkill},
+		Source:     "default",
+		Confidence: 1,
+		Reason:     "executor_without_router",
 	}
 	if s.router != nil {
 		resolved, err := s.router.Route(ctx, messages)
 		if err != nil {
-			return nil, err
+			return nil, agentskill.RouteResult{}, err
 		}
 		route = resolved
 	}
-	// 拿到返回的resolved后拼装本轮专属的system prompt
-	return s.executor.BuildPromptMessages(profiledMessages, route), nil
+	return s.executor.BuildPromptMessages(profiledMessages, route), route, nil
 }
 
 func (s *EinoChatService) persistReply(session *memory.Session, messages []*schema.Message, generated []*schema.Message, reply string) error {

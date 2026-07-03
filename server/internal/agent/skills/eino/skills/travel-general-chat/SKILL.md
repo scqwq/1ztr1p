@@ -15,6 +15,12 @@ Answer the user's travel question naturally without forcing a planning workflow.
 - Ask only the minimum clarifying question needed to move forward.
 - Prefer direct guidance and next-step advice over long itineraries or rigid templates.
 
+## Reference Workflow
+
+- This skill may include selected playbooks from `references/` for the current request.
+- If selected references are appended below, prioritize them as the preferred answering style for this turn.
+- If no reference is selected, keep the answer lightweight and adaptive.
+
 ## Tool Strategy
 
 - Use tools only when the answer depends on location-specific, weather-specific, or live inventory-sensitive information.

@@ -1,6 +1,13 @@
 package catalog
 
-// Definition describes either a primary skill or an addon skill.
+type ReferenceDefinition struct {
+	Name        string
+	Title       string
+	Description string
+	File        string
+	Keywords    []string
+}
+
 type Definition struct {
 	Name               string
 	EinoSkill          string
@@ -10,5 +17,5 @@ type Definition struct {
 	OutputRequirements []string
 	Keywords           []string
 	Priority           int
-	Addon              bool
+	References         []ReferenceDefinition
 }

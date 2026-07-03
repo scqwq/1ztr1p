@@ -3,61 +3,36 @@ package skill
 import (
 	"sort"
 
-	"github.com/aimmetal-tech/1ztrip/server/internal/agent/skills/addon"
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/skills/catalog"
-	"github.com/aimmetal-tech/1ztrip/server/internal/agent/skills/primary"
-)
-
-const (
-	NormalChatSkill       = primary.NormalChatSkill
-	TripPlanningSkill     = primary.TripPlanningSkill
-	HotelSelectionSkill   = primary.HotelSelectionSkill
-	TransportCompareSkill = primary.TransportCompareSkill
-
-	WeatherAddonSkill         = addon.WeatherAddonSkill
-	StationDistanceAddonSkill = addon.StationDistanceAddonSkill
-	AirportDistanceAddonSkill = addon.AirportDistanceAddonSkill
-	BudgetControlAddonSkill   = addon.BudgetControlAddonSkill
 )
 
 type Definition = catalog.Definition
+type ReferenceDefinition = catalog.ReferenceDefinition
 
-// Registry 是内存中的技能注册表，统一管理所有主技能和 addon 技能。
 type Registry struct {
 	definitions map[string]Definition
 }
 
-// NewRegistry 会把 primary 和 addon 两套定义合并成一张按名字索引的注册表。
 func NewRegistry() Registry {
 	definitions := make(map[string]Definition)
-	for _, def := range primary.Definitions() {
+	for _, def := range builtinDefinitions() {
 		definitions[def.Name] = def
 	}
-	for _, def := range addon.Definitions() {
-		definitions[def.Name] = def
-	}
-
 	return Registry{definitions: definitions}
 }
 
-// Definition 根据技能名返回定义，以及该技能是否存在。
 func (r Registry) Definition(name string) (Definition, bool) {
 	def, ok := r.definitions[name]
 	return def, ok
 }
 
-// MustDefinition 适用于调用方已经能保证技能名合法的场景。
 func (r Registry) MustDefinition(name string) Definition {
 	return r.definitions[name]
 }
 
-// PrimaryDefinitions 返回所有主技能，并按优先级从高到低排序。
-func (r Registry) PrimaryDefinitions() []Definition {
+func (r Registry) Definitions() []Definition {
 	out := make([]Definition, 0, len(r.definitions))
 	for _, def := range r.definitions {
-		if def.Addon {
-			continue
-		}
 		out = append(out, def)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -69,29 +44,29 @@ func (r Registry) PrimaryDefinitions() []Definition {
 	return out
 }
 
-// AddonDefinitions 返回所有 addon 技能，并按名字排序，保证输出稳定。
-func (r Registry) AddonDefinitions() []Definition {
-	out := make([]Definition, 0, len(r.definitions))
-	for _, def := range r.definitions {
-		if !def.Addon {
-			continue
-		}
-		out = append(out, def)
+func (r Registry) RoutableDefinitions() []Definition {
+	return r.Definitions()
+}
+
+func (r Registry) Reference(skillName string, referenceName string) (ReferenceDefinition, bool) {
+	def, ok := r.definitions[skillName]
+	if !ok {
+		return ReferenceDefinition{}, false
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].Name < out[j].Name
-	})
-	return out
+	for _, reference := range def.References {
+		if reference.Name == referenceName {
+			return reference, true
+		}
+	}
+	return ReferenceDefinition{}, false
 }
 
-// IsValidPrimary 判断一个名字是否存在，且属于主技能。
-func (r Registry) IsValidPrimary(name string) bool {
-	def, ok := r.definitions[name]
-	return ok && !def.Addon
+func (r Registry) IsValidSkill(name string) bool {
+	_, ok := r.definitions[name]
+	return ok
 }
 
-// IsValidAddon 判断一个名字是否存在，且属于 addon 技能。
-func (r Registry) IsValidAddon(name string) bool {
-	def, ok := r.definitions[name]
-	return ok && def.Addon
+func (r Registry) IsValidReference(skillName string, referenceName string) bool {
+	_, ok := r.Reference(skillName, referenceName)
+	return ok
 }

@@ -16,7 +16,8 @@ func NewEinoMiddleware(ctx context.Context) (adk.ChatModelAgentMiddleware, error
 	}
 
 	handler, err := einoskill.NewMiddleware(ctx, &einoskill.Config{
-		Backend: backend,
+		Backend:      backend,
+		BuildContent: buildEmbeddedSkillResult,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create eino skill middleware: %w", err)

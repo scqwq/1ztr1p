@@ -1,4 +1,4 @@
-package primary
+package skill
 
 import "github.com/aimmetal-tech/1ztrip/server/internal/agent/skills/catalog"
 
@@ -9,8 +9,7 @@ const (
 	TransportCompareSkill = "transport_compare_skill"
 )
 
-// Definitions returns the built-in primary skill catalog.
-func Definitions() []catalog.Definition {
+func builtinDefinitions() []catalog.Definition {
 	return []catalog.Definition{
 		{
 			Name:        NormalChatSkill,
@@ -33,6 +32,10 @@ If the request is underspecified, ask only the minimum clarifying question neede
 				"Do not invent live prices, inventory, or exact operational status.",
 			},
 			Priority: 100,
+			References: []catalog.ReferenceDefinition{
+				{Name: "quick-answer", Title: "Quick Answer", Description: "Use when the user asks a lightweight travel question and wants a concise answer.", File: "references/quick-answer.md", Keywords: []string{"快速", "简短", "直接", "建议"}},
+				{Name: "clarify-and-guide", Title: "Clarify And Guide", Description: "Use when a short clarification will materially improve the answer.", File: "references/clarify-and-guide.md", Keywords: []string{"不明确", "补充", "澄清", "条件"}},
+			},
 		},
 		{
 			Name:        TripPlanningSkill,
@@ -56,6 +59,11 @@ When enough information is available, connect destination rhythm, weather, trans
 			},
 			Keywords: []string{"行程", "规划", "计划", "攻略", "路线", "几天", "怎么玩", "旅游计划", "plan", "itinerary", "trip"},
 			Priority: 90,
+			References: []catalog.ReferenceDefinition{
+				{Name: "simple-trip-planning", Title: "Simple Trip Planning", Description: "Use for lightweight high-level trip plans with minimal clarification.", File: "references/simple-trip-planning.md", Keywords: []string{"简单", "大致", "概览", "先给个方案"}},
+				{Name: "detailed-trip-planning", Title: "Detailed Trip Planning", Description: "Use for day-by-day or segment-by-segment travel planning.", File: "references/detailed-trip-planning.md", Keywords: []string{"详细", "精细", "逐天", "具体安排"}},
+				{Name: "value-trip-planning", Title: "Value Trip Planning", Description: "Use when the user wants strong overall value and balanced cost-efficiency.", File: "references/value-trip-planning.md", Keywords: []string{"性价比", "省钱", "预算", "值不值"}},
+			},
 		},
 		{
 			Name:        HotelSelectionSkill,
@@ -79,6 +87,12 @@ If exact dates, budget, or anchor locations materially affect the recommendation
 			},
 			Keywords: []string{"酒店", "住宿", "民宿", "住哪", "入住", "hotel", "stay", "lodging"},
 			Priority: 95,
+			References: []catalog.ReferenceDefinition{
+				{Name: "station-access-stay", Title: "Station Access Stay", Description: "Use when station convenience is a major lodging constraint.", File: "references/station-access-stay.md", Keywords: []string{"车站", "高铁站", "火车站", "离站近"}},
+				{Name: "airport-access-stay", Title: "Airport Access Stay", Description: "Use when airport transfer convenience is important for the stay choice.", File: "references/airport-access-stay.md", Keywords: []string{"机场", "航班", "航站楼", "早班机"}},
+				{Name: "budget-stay-selection", Title: "Budget Stay Selection", Description: "Use when the user wants stronger cost control on where to stay.", File: "references/budget-stay-selection.md", Keywords: []string{"预算", "便宜", "省钱", "性价比"}},
+				{Name: "sightseeing-area-stay", Title: "Sightseeing Area Stay", Description: "Use when attraction access and urban activity density matter most.", File: "references/sightseeing-area-stay.md", Keywords: []string{"景点", "商圈", "市中心", "逛街"}},
+			},
 		},
 		{
 			Name:        TransportCompareSkill,
@@ -103,6 +117,12 @@ Treat airport and station access as part of the end-to-end journey instead of lo
 			},
 			Keywords: []string{"车票", "高铁", "火车", "机票", "航班", "机场", "车站", "交通", "flight", "train", "ticket", "transport"},
 			Priority: 80,
+			References: []catalog.ReferenceDefinition{
+				{Name: "rail-vs-flight", Title: "Rail Vs Flight", Description: "Use when the user is deciding between train and flight.", File: "references/rail-vs-flight.md", Keywords: []string{"高铁还是飞机", "火车还是航班", "二选一"}},
+				{Name: "station-transfer-focus", Title: "Station Transfer Focus", Description: "Use when station access or railway transfer burden is central.", File: "references/station-transfer-focus.md", Keywords: []string{"车站", "换乘", "高铁站", "火车站"}},
+				{Name: "airport-transfer-focus", Title: "Airport Transfer Focus", Description: "Use when airport access or terminal transfer burden is central.", File: "references/airport-transfer-focus.md", Keywords: []string{"机场", "航站楼", "值机", "机场交通"}},
+				{Name: "budget-transport", Title: "Budget Transport", Description: "Use when the user wants stronger cost control for transport decisions.", File: "references/budget-transport.md", Keywords: []string{"预算", "便宜", "最低成本", "省钱"}},
+			},
 		},
 	}
 }
