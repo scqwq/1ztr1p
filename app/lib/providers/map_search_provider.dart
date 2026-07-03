@@ -1,5 +1,6 @@
 import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/errors/app_error.dart';
+import 'package:f_1ztrip/logging/app_logger.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -48,7 +49,7 @@ class CitySearchNotifier
         fallbackTitle: '搜索失败',
         fallbackMessage: '目的地搜索暂时不可用，请稍后重试。',
       );
-      logAppError(appError);
+      logAppError(appError, module: 'MapSearch');
       state = MapQueryState.error(state.data, appError.userMessage);
     }
   }
@@ -83,7 +84,7 @@ class PoiSearchNotifier
         fallbackTitle: '搜索失败',
         fallbackMessage: '地点搜索暂时不可用，请稍后重试。',
       );
-      logAppError(appError);
+      logAppError(appError, module: 'MapSearch');
       state = MapQueryState.error(state.data, appError.userMessage);
     }
   }
@@ -124,7 +125,7 @@ class NearbyPoiNotifier
         fallbackTitle: '搜索失败',
         fallbackMessage: '附近地点暂时不可用，请稍后重试。',
       );
-      logAppError(appError);
+      logAppError(appError, module: 'MapSearch');
       state = MapQueryState.error(state.data, appError.userMessage);
     }
   }

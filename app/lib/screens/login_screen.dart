@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:f_1ztrip/errors/app_error.dart';
+import 'package:f_1ztrip/logging/app_logger.dart';
 import 'package:f_1ztrip/widgets/app_toast.dart';
 import 'package:f_1ztrip/widgets/travel_ui.dart';
 import 'package:gap/gap.dart';
@@ -51,7 +52,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         fallbackTitle: _isLogin ? '登录失败' : '注册失败',
         fallbackMessage: _isLogin ? '登录没有成功，请检查账号信息后重试。' : '注册没有成功，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'Auth');
       if (mounted) {
         showErrorToast(context, error);
       }

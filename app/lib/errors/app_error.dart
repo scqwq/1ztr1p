@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:f_1ztrip/services/api_error.dart';
 
 class AppError {
@@ -247,15 +246,5 @@ class AppError {
       }
     }
     return null;
-  }
-}
-
-void logAppError(AppError error) {
-  if (kDebugMode) {
-    debugPrint('[${error.code}] ${error.title}: ${error.rawError}');
-    final stackTrace = error.stackTrace;
-    if (stackTrace != null) {
-      debugPrintStack(stackTrace: stackTrace);
-    }
   }
 }

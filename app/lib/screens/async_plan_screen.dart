@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:f_1ztrip/errors/app_error.dart';
+import 'package:f_1ztrip/logging/app_logger.dart';
 import 'package:f_1ztrip/genui/a2ui_helpers.dart';
 import 'package:f_1ztrip/genui/catalog_items.dart';
 import 'package:f_1ztrip/models/async_plan_presentation.dart';
@@ -48,6 +49,7 @@ class AsyncPlanScreen extends ConsumerStatefulWidget {
 }
 
 class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
+  static final _log = AppLogger.forModule('AsyncPlan');
   final _destController = TextEditingController();
   final _notesController = TextEditingController();
   final _scrollController = ScrollController();
@@ -136,7 +138,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
         fallbackTitle: '任务列表加载失败',
         fallbackMessage: '暂时无法加载历史任务。',
       );
-      logAppError(error);
+      logAppError(error, module: 'AsyncPlan');
       showErrorToast(context, error);
     } finally {
       if (mounted) {
@@ -160,6 +162,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
       _lastCheckedAt = null;
     });
 
+    _log.info('Submitting async plan task');
     try {
       final api = ref.read(apiServiceProvider);
       final task = ticketRequest == null
@@ -175,6 +178,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
         );
       });
       _syncPolling(task);
+      _log.info('Async plan task created asyncId=${task.asyncId}');
       await _queryTask(asyncId: task.asyncId);
     } catch (e, stackTrace) {
       if (!mounted) return;
@@ -185,7 +189,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
         fallbackTitle: '规划任务创建失败',
         fallbackMessage: '暂时无法下发规划任务，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'AsyncPlan');
       showErrorToast(context, error);
       setState(() => _retryFailure = 'submit');
     } finally {
@@ -224,7 +228,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
         fallbackTitle: '查询失败',
         fallbackMessage: '暂时无法查询规划任务，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'AsyncPlan');
       showErrorToast(context, error);
       _stopPolling();
       setState(() => _retryFailure = 'query');
@@ -245,6 +249,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
 
   void _startPolling() {
     if (_pollTimer?.isActive == true) return;
+    _log.info('Started async task polling');
     _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!_isQuerying && _selectedAsyncId != null) {
         _queryTask(asyncId: _selectedAsyncId);
@@ -253,6 +258,9 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
   }
 
   void _stopPolling() {
+    if (_pollTimer != null) {
+      _log.info('Stopped async task polling');
+    }
     _pollTimer?.cancel();
     _pollTimer = null;
   }
@@ -312,7 +320,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
         fallbackTitle: '删除失败',
         fallbackMessage: '暂时无法删除任务，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'AsyncPlan');
       showErrorToast(context, error);
       setState(() {
         final insertAt = index.clamp(0, _tasks.length);

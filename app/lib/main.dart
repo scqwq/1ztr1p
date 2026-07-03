@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:f_1ztrip/logging/app_logger.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:f_1ztrip/errors/app_error.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
@@ -14,6 +15,8 @@ import 'package:go_router/go_router.dart';
 import 'package:toastification/toastification.dart';
 
 void main() {
+  configureAppLogging();
+  AppLogger.app.info('Application starting');
   runApp(const ProviderScope(child: MyApp()));
 }
 
@@ -30,6 +33,7 @@ class _MyAppState extends ConsumerState<MyApp> {
   @override
   void initState() {
     super.initState();
+    AppLogger.forModule('App').info('Initializing notification service');
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final service = ref.read(localNotificationServiceProvider);
       service.initialize();
@@ -47,6 +51,7 @@ class _MyAppState extends ConsumerState<MyApp> {
 
   void _handleNotificationTap(String payload) {
     final data = decodeNotificationPayload(payload);
+    AppLogger.forModule('App').info('Notification tap payload=');
     final asyncId = data['async_id'] as String?;
     if (asyncId == null || asyncId.isEmpty) return;
     rootNavigatorKey.currentContext?.go(
@@ -100,3 +105,4 @@ class AuthGate extends ConsumerWidget {
     );
   }
 }
+

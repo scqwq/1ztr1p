@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:f_1ztrip/errors/app_error.dart';
+import 'package:f_1ztrip/logging/app_logger.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
 import 'package:f_1ztrip/providers/message_center_provider.dart';
@@ -37,6 +38,7 @@ class TicketAsyncPlanScreen extends ConsumerStatefulWidget {
 }
 
 class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
+  static final _log = AppLogger.forModule('TicketAsyncPlan');
   Timer? _pollTimer;
   AsyncTask? _task;
   String? _selectedAsyncId;
@@ -77,6 +79,7 @@ class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
       _lastCheckedAt = null;
     });
 
+    _log.info('Submitting ticket async plan');
     try {
       final task = await ref
           .read(apiServiceProvider)
@@ -88,6 +91,7 @@ class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
         _lastCheckedAt = DateTime.now();
       });
       _syncPolling(task);
+      _log.info('Ticket async task created asyncId=${task.asyncId}');
       await _queryTask(asyncId: task.asyncId);
     } catch (e, stackTrace) {
       if (!mounted) return;
@@ -98,7 +102,7 @@ class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
         fallbackTitle: '车票任务创建失败',
         fallbackMessage: '暂时无法下发车票查询，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'TicketAsyncPlan');
       setState(() => _failureMessage = error.userMessage);
     } finally {
       if (mounted) {
@@ -135,7 +139,7 @@ class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
         fallbackTitle: '查询失败',
         fallbackMessage: '暂时无法查询车票任务，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'TicketAsyncPlan');
       _stopPolling();
       setState(() => _failureMessage = error.userMessage);
     } finally {
@@ -155,6 +159,7 @@ class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
 
   void _startPolling() {
     if (_pollTimer?.isActive == true) return;
+    _log.info('Started ticket async polling');
     _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!_isQuerying && _selectedAsyncId != null) {
         _queryTask(asyncId: _selectedAsyncId);
@@ -163,6 +168,9 @@ class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
   }
 
   void _stopPolling() {
+    if (_pollTimer != null) {
+      _log.info('Stopped ticket async polling');
+    }
     _pollTimer?.cancel();
     _pollTimer = null;
   }

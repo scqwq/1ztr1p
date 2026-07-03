@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:f_1ztrip/errors/app_error.dart';
+import 'package:f_1ztrip/logging/app_logger.dart';
 import 'package:f_1ztrip/genui/a2ui_helpers.dart';
 import 'package:f_1ztrip/genui/catalog_items.dart';
 import 'package:f_1ztrip/genui/genui_transport.dart';
@@ -30,6 +31,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
+  static final _log = AppLogger.forModule('Chat');
   final _textController = TextEditingController();
   final _scrollController = ScrollController();
   final List<_ChatEntry> _entries = [];
@@ -69,6 +71,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       onError: _handleConversationStreamError,
     );
     if (_conversationId != null) {
+      _log.info('Restoring conversation $_conversationId');
       _loadHistory();
     }
   }
@@ -109,7 +112,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         fallbackTitle: '消息处理失败',
         fallbackMessage: '助手返回的内容暂时无法处理，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'Chat');
       showErrorToast(context, error);
       setState(() {
         _activeAssistantEntryIndex = null;
@@ -127,7 +130,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       fallbackTitle: '消息处理失败',
       fallbackMessage: '助手返回的内容暂时无法处理，请稍后重试。',
     );
-    logAppError(appError);
+    logAppError(appError, module: 'Chat');
     showErrorToast(context, appError);
     setState(() {
       _activeAssistantEntryIndex = null;
@@ -161,7 +164,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         fallbackTitle: '历史记录加载失败',
         fallbackMessage: '暂时无法加载这段会话的历史记录。',
       );
-      logAppError(error);
+      logAppError(error, module: 'Chat');
       if (mounted) {
         showErrorToast(context, error);
       }
@@ -216,9 +219,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
     _textController.clear();
     _scrollToBottom();
+    _log.info('Sending chat message');
 
     try {
       await _conversation.sendRequest(genui.ChatMessage.user(text));
+      _log.info('Chat message send finished');
       if (mounted) {
         setState(() {
           _activeAssistantEntryIndex = null;
@@ -233,7 +238,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         fallbackTitle: '消息发送失败',
         fallbackMessage: '消息没有发送成功，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'Chat');
       if (mounted) {
         showErrorToast(context, error);
         setState(() {
@@ -445,3 +450,4 @@ class _PlanningIndicator extends StatelessWidget {
     );
   }
 }
+
