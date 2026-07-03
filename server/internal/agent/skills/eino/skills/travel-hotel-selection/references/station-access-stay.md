@@ -1,5 +1,19 @@
 Use station access as a leading lodging constraint.
 
+## Choose This When
+
+- The user mentions a railway station, high-speed rail arrival, train departure, or staying near a station.
+- Luggage burden, late arrival after train travel, or minimizing post-rail transfers matters.
+- The choice of hotel area depends heavily on the selected station.
+
+## Combine With
+
+- Combine with `budget-stay-selection` when the user wants both station convenience and cost control.
+
+## Avoid This When
+
+- The user mainly cares about airport access or attraction density rather than railway-station convenience.
+
 ## Runtime Context
 
 - Latest user request: `{{latest_user_request}}`

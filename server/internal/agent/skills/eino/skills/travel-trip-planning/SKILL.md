@@ -21,6 +21,15 @@ Act as a trip planning specialist.
 - If selected references are appended below, treat them as the preferred planning mode and optimization target.
 - If multiple references are selected, merge them into one consistent plan instead of answering them separately.
 
+## Reference Selection Map
+
+- Prefer `simple-trip-planning` when the user wants a rough outline, a first-pass idea, or has not provided enough detail for a day-by-day plan.
+- Prefer `detailed-trip-planning` when the user asks for a concrete itinerary, daily schedule, timing, sequencing, or explicit step-by-step arrangements.
+- Prefer `value-trip-planning` when the user emphasizes budget sensitivity, cost-effectiveness, or wants a plan that balances experience against spending.
+- `simple-trip-planning` and `value-trip-planning` can be combined when the user wants a lightweight but cost-conscious overview.
+- `detailed-trip-planning` and `value-trip-planning` can be combined when the user wants a concrete itinerary under clear budget pressure.
+- If the user does not signal a strong budget or detail preference, choose the minimum reference set that best matches the request instead of loading all planning modes.
+
 ## Tool Strategy
 
 - Use `city-search` before weather tools or other location-dependent tools when you need a destination ID.

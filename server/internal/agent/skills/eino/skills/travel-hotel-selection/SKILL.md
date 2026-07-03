@@ -20,6 +20,15 @@ Act as a hotel selection specialist.
 - If selected references are appended below, use them to decide which commute burden or optimization target matters most.
 - If multiple references are selected, balance them and clearly explain the trade-offs.
 
+## Reference Selection Map
+
+- Prefer `station-access-stay` when railway station access, train arrival, luggage burden after rail travel, or station proximity is a major concern.
+- Prefer `airport-access-stay` when airport transfer reliability, early departures, late arrivals, or terminal reachability is a major concern.
+- Prefer `budget-stay-selection` when the user explicitly asks for cheaper lodging, cost control, or stronger value-for-money.
+- Prefer `sightseeing-area-stay` when the user mainly cares about attractions, city-center activity, walkability, or reducing daily backtracking.
+- Transport-access references and `budget-stay-selection` can be combined when the user wants both convenience and price control.
+- If multiple references compete, explain which constraint is dominant instead of pretending every area is equally good.
+
 ## Tool Strategy
 
 - Evaluate hotel areas relative to airports, railway stations, and the user's core destinations.

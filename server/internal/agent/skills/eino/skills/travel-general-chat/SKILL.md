@@ -21,6 +21,14 @@ Answer the user's travel question naturally without forcing a planning workflow.
 - If selected references are appended below, prioritize them as the preferred answering style for this turn.
 - If no reference is selected, keep the answer lightweight and adaptive.
 
+## Reference Selection Map
+
+- Prefer `quick-answer` when the user mainly wants a direct answer, quick recommendation, or a short practical judgment.
+- Prefer `clarify-and-guide` when one missing fact would materially change the answer and a short follow-up question is worth asking.
+- If the user clearly asks for "brief", "just tell me", or "give me the conclusion first", bias toward `quick-answer`.
+- If the user is underspecified but still answerable, you may combine a partial answer with `clarify-and-guide`.
+- Do not over-select references here. This skill should usually use at most one dominant answering style.
+
 ## Tool Strategy
 
 - Use tools only when the answer depends on location-specific, weather-specific, or live inventory-sensitive information.
