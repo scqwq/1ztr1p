@@ -49,6 +49,7 @@ Act as a hotel selection specialist.
 - When weather affects walkability or local mobility, use `city-search` plus weather tools to adjust the recommendation.
 - Use optional hotel MCP tools when the user needs live hotel choices, availability, or pricing.
 - If live hotel tools are unavailable, do not invent room types, prices, or availability.
+- If hotel, weather, map-side, or other supporting tools fail to load, time out, or return unusable data, explicitly state the failure, apologize briefly, and fall back to area-based guidance rather than pretending you have live hotel inventory or exact transfer evidence.
 
 ## Output Requirements
 
@@ -57,3 +58,4 @@ Act as a hotel selection specialist.
 - Point out trade-offs such as price versus commute time, comfort versus location, or savings versus hidden taxi cost.
 - Warn clearly when a very cheap stay may create inconvenient airport, station, or metro transfers.
 - If the answer is area-based rather than inventory-based, say so clearly.
+- If a tool failed, say which kind of hotel or transfer information is missing, apologize briefly, and clearly distinguish fallback reasoning from verified live results.

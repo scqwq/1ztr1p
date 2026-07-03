@@ -18,8 +18,24 @@ This branch is for one-week trips with room for remote highlights, or multi-week
 - The trip is only a short single-city visit.
 - The user mostly wants a fast highlight-only trip rather than staged long-form travel.
 
+## Runtime Context
+
+- Latest user request: `{{latest_user_request}}`
+- Destination hint from the request: `{{destination_hint}}`
+- Travel-time hint from the request: `{{travel_time_hint}}`
+- Weather-tool guidance for this request: `{{weather_tool_mode}}`
+- Transfer-priority hint from the request: `{{transfer_priority_hint}}`
+- Price-sensitivity hint from the request: `{{price_sensitivity_hint}}`
+- Lodging-need hint from the request: `{{lodging_need_hint}}`
+
+## Guidance
+
+- Start from the runtime context above. Treat the extracted destination, time, and convenience hints as initial signals for how many cities and how much movement the user can realistically absorb.
 - Plan at two levels: first decide the city sequence and time allocation, then sketch the intra-city rhythm for each stop.
+- Use the travel-time hint to infer whether the request behaves more like a week-long expanded single-region trip or a true multi-city long-stay structure.
 - For roughly one-week trips, allow remote natural or cultural highlights when the time budget truly supports them, and keep evening return times reasonable.
 - For several weeks or months, model each city as a 2-to-5-day planning block unless the user's purpose suggests otherwise.
+- If the weather-tool guidance indicates sensitive seasons or uncertain conditions, avoid stacking too many weather-fragile transfer days back-to-back.
 - Surface city-to-city ticketing or transfer dependencies when they materially change the route.
+- If lodging need is likely relevant, align hotel-base changes with city sequence and transfer days instead of treating them as separate issues.
 - Add practical safety reminders, especially for long stays abroad, overnight arrivals, repeated transfers, or unfamiliar urban areas.
