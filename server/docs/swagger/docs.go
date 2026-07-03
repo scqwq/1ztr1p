@@ -341,6 +341,63 @@ const docTemplate = `{
                 }
             }
         },
+        "/agent/trips/async": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Starts a travel planning task from structured trip fields. The server renders the Agent prompt with Go text/template and returns an async task snapshot.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "async"
+                ],
+                "summary": "Create async trip planning task",
+                "parameters": [
+                    {
+                        "description": "Trip planning request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/model.TripAsyncRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.AsyncSnapshotResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/agent/v1/chat/completions": {
             "post": {
                 "security": [
@@ -1371,6 +1428,12 @@ const docTemplate = `{
                     "type": "string",
                     "example": "杭州两日游"
                 },
+                "trip_choices": {
+                    "$ref": "#/definitions/asyncjob.TripChoices"
+                },
+                "trip_choices_error": {
+                    "$ref": "#/definitions/asyncjob.StructuredResultError"
+                },
                 "updated_at": {
                     "type": "string"
                 }
@@ -2294,6 +2357,37 @@ const docTemplate = `{
                 }
             }
         },
+        "asyncjob.TripChoice": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "duration": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "place": {
+                    "type": "string"
+                },
+                "time": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TripChoices": {
+            "type": "object",
+            "properties": {
+                "choices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TripChoice"
+                    }
+                }
+            }
+        },
         "constants.ErrCode": {
             "type": "integer",
             "enum": [
@@ -2741,6 +2835,41 @@ const docTemplate = `{
                 },
                 "type": {
                     "type": "string"
+                }
+            }
+        },
+        "model.TripAsyncRequest": {
+            "type": "object",
+            "properties": {
+                "conversation_id": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
+                },
+                "dest": {
+                    "type": "string",
+                    "example": "大连市"
+                },
+                "end_date": {
+                    "type": "string",
+                    "example": "2026-07-13"
+                },
+                "notes": {
+                    "type": "string",
+                    "example": "想要轻松一点的路线"
+                },
+                "preferences": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "经典必玩",
+                        "吃吃喝喝"
+                    ]
+                },
+                "start_date": {
+                    "type": "string",
+                    "example": "2026-07-10"
                 }
             }
         }

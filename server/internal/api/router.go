@@ -63,6 +63,7 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	}
 	asyncHandler := handler.NewAsyncHandler(chatHandler, asyncManager)
 	ticketAsyncHandler := handler.NewTicketAsyncHandler(asyncManager)
+	tripAsyncHandler := handler.NewTripAsyncHandler(asyncManager)
 	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 10, time.Minute, logger)
 
 	// 保留OpenAI Compatible接口
@@ -74,6 +75,7 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	agentGroup.Use(middleware.AuthMiddleware(authService), userRateLimiter)
 	agentGroup.POST("/v1/chat/completions", chatHandler.CreateCompletion)
 	agentGroup.POST("/v1/chat/completions/async", asyncHandler.CreateChatCompletion)
+	agentGroup.POST("/trips/async", tripAsyncHandler.Create)
 	agentGroup.POST("/tickets/async", ticketAsyncHandler.Create)
 
 	if len(genuiServices) > 0 && genuiServices[0] != nil {

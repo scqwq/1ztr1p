@@ -105,8 +105,13 @@ func (h *TicketAsyncHandler) Create(c *gin.Context) {
 		writeCodeErrorMessage(c, constants.CodeInternalServerError, err.Error())
 		return
 	}
+	payload, err := json.Marshal(req)
+	if err != nil {
+		writeCodeErrorMessage(c, constants.CodeInternalServerError, err.Error())
+		return
+	}
 	messages := []*schema.Message{{Role: schema.User, Content: prompt}}
-	snapshot := h.manager.SubmitTicket(userID, req.ConversationID, messages)
+	snapshot := h.manager.SubmitTicketWithTitle(userID, req.ConversationID, messages, ticketAsyncTitle(req), payload)
 	writeSuccess(c, http.StatusAccepted, snapshot)
 }
 
@@ -175,4 +180,13 @@ func optionalString(value *string) string {
 		return ""
 	}
 	return strings.TrimSpace(*value)
+}
+
+func ticketAsyncTitle(req model.TicketAsyncRequest) string {
+	dest := strings.TrimSpace(req.Dest)
+	arrival := strings.TrimSpace(req.Arrival)
+	if dest == "" || arrival == "" {
+		return "车票规划"
+	}
+	return dest + " 到 " + arrival + " 车票规划"
 }

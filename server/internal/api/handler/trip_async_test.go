@@ -1,0 +1,250 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
+	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
+	"github.com/aimmetal-tech/1ztrip/server/internal/asyncjob"
+	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
+	"github.com/cloudwego/eino/schema"
+	"github.com/gin-gonic/gin"
+)
+
+func TestBuildTripAsyncPromptFillsTemplateFields(t *testing.T) {
+	prompt, err := BuildTripAsyncPrompt(model.TripAsyncRequest{
+		Dest:        "大连市",
+		StartDate:   "2026-07-10",
+		EndDate:     "2026-07-13",
+		Preferences: []string{"经典必玩", "吃吃喝喝"},
+		Notes:       "轻松一点",
+	})
+	if err != nil {
+		t.Fatalf("BuildTripAsyncPrompt() error = %v", err)
+	}
+	for _, want := range []string{"dest: 大连市", "start_date: 2026-07-10", "preferences: 经典必玩、吃吃喝喝", "trip_choices"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, "{{.Dest}}") {
+		t.Fatalf("prompt still contains template placeholders:\n%s", prompt)
+	}
+}
+
+func TestTripAsyncCreateSubmitsRenderedPrompt(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	asyncID := "00000000-0000-0000-0000-000000000401"
+	var preparedPrompt string
+	service := fakeChatService{
+		prepareFunc: func(ctx context.Context, messages []*schema.Message) ([]*schema.Message, *agentmemory.Session, error) {
+			if len(messages) > 0 {
+				preparedPrompt = messages[0].Content
+			}
+			return messages, nil, nil
+		},
+		streamFunc: func(context.Context, []*schema.Message) agent.ChatStream {
+			chunks := make(chan agent.ChatChunk, 1)
+			errs := make(chan error)
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_choices\n" + `{
+  "choices": [{
+    "place": "星海广场",
+    "index": 1,
+    "category": "城市地标",
+    "time": "第 1 天 上午",
+    "duration": "2 小时"
+  }]
+}` + "\n```"}
+			close(chunks)
+			close(errs)
+			return agent.ChatStream{Chunks: chunks, Errors: errs}
+		},
+	}
+	manager := asyncjob.NewManager(
+		service,
+		nil,
+		asyncjob.WithIDGenerator(func() string { return asyncID }),
+		asyncjob.WithTimeout(time.Second),
+	)
+	handler := NewTripAsyncHandler(manager)
+	router := newTripAsyncTestRouter(handler, "1")
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/agent/trips/async", strings.NewReader(`{
+  "dest": "大连市",
+  "start_date": "2026-07-10",
+  "end_date": "2026-07-13",
+  "preferences": ["经典必玩", "吃吃喝喝"],
+  "notes": "轻松一点"
+}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusAccepted, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"plan_type":"trip_async_plan"`) {
+		t.Fatalf("body missing trip plan type: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"title":"大连市旅行规划"`) {
+		t.Fatalf("body missing friendly title: %s", rec.Body.String())
+	}
+
+	body := waitForTripAsyncStatus(t, router, "/async/"+asyncID, "succeeded")
+	if body.Data.PlanType != "trip_async_plan" {
+		t.Fatalf("plan type = %q, want trip_async_plan", body.Data.PlanType)
+	}
+	if !strings.Contains(preparedPrompt, "dest: 大连市") || !strings.Contains(preparedPrompt, "trip_choices") {
+		t.Fatalf("prepared prompt missing rendered fields:\n%s", preparedPrompt)
+	}
+	if body.Data.TripChoices == nil || len(body.Data.TripChoices.Choices) != 1 {
+		t.Fatalf("trip choices not parsed: %+v", body.Data.TripChoices)
+	}
+	if strings.Contains(body.Data.Result, "trip_choices") {
+		t.Fatalf("result should not expose trip_choices block: %q", body.Data.Result)
+	}
+}
+
+func TestTripAsyncRepairsInvalidStructuredOutput(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	asyncID := "00000000-0000-0000-0000-000000000402"
+	var streamCalls int
+	service := fakeChatService{
+		streamFunc: func(context.Context, []*schema.Message) agent.ChatStream {
+			streamCalls++
+			chunks := make(chan agent.ChatChunk, 1)
+			errs := make(chan error)
+			if streamCalls == 1 {
+				chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_choices\n" + `{"choices":[{"place":"星海广场","index":1,"category":"地标","time":"上午","duration":"2小时","extra":"bad"}]}` + "\n```"}
+			} else {
+				chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_choices\n" + `{
+  "choices": [{
+    "place": "星海广场",
+    "index": 1,
+    "category": "城市地标",
+    "time": "第 1 天 上午",
+    "duration": "2 小时"
+  }]
+}` + "\n```"}
+			}
+			close(chunks)
+			close(errs)
+			return agent.ChatStream{Chunks: chunks, Errors: errs}
+		},
+	}
+	manager := asyncjob.NewManager(
+		service,
+		nil,
+		asyncjob.WithIDGenerator(func() string { return asyncID }),
+		asyncjob.WithTimeout(time.Second),
+	)
+	handler := NewTripAsyncHandler(manager)
+	router := newTripAsyncTestRouter(handler, "1")
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/agent/trips/async", strings.NewReader(`{"dest":"大连市"}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusAccepted, rec.Body.String())
+	}
+	body := waitForTripAsyncStatus(t, router, "/async/"+asyncID, "succeeded")
+	if streamCalls != 2 {
+		t.Fatalf("stream calls = %d, want 2", streamCalls)
+	}
+	if body.Data.TripChoices == nil || body.Data.TripChoices.Choices[0].Place != "星海广场" {
+		t.Fatalf("trip choices not repaired: %+v", body.Data.TripChoices)
+	}
+}
+
+func TestTripAsyncCreateRejectsInvalidRequests(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	handler := NewTripAsyncHandler(asyncjob.NewManager(fakeChatService{}, nil))
+	router := newTripAsyncTestRouter(handler, "1")
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "missing dest", body: `{"start_date":"2026-07-10"}`},
+		{name: "invalid start date", body: `{"dest":"大连市","start_date":"2026/07/10"}`},
+		{name: "invalid range", body: `{"dest":"大连市","start_date":"2026-07-12","end_date":"2026-07-10"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/agent/trips/async", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+			}
+		})
+	}
+}
+
+func newTripAsyncTestRouter(handler *TripAsyncHandler, userID string) *gin.Engine {
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(middleware.ContextUserIDKey, userID)
+		c.Next()
+	})
+	router.POST("/agent/trips/async", handler.Create)
+	router.GET("/async/:async_id", func(c *gin.Context) {
+		asyncID := c.Param("async_id")
+		snapshot, ok := handler.manager.Get(asyncID)
+		if !ok {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		writeSuccess(c, http.StatusOK, snapshot)
+	})
+	return router
+}
+
+type tripAsyncTestResponse struct {
+	Data struct {
+		PlanType         string                          `json:"plan_type"`
+		Status           string                          `json:"status"`
+		Result           string                          `json:"result"`
+		TripChoices      *asyncjob.TripChoices           `json:"trip_choices"`
+		TripChoicesError *asyncjob.StructuredResultError `json:"trip_choices_error"`
+		Error            *asyncjob.TaskError             `json:"error"`
+	} `json:"data"`
+}
+
+func waitForTripAsyncStatus(t *testing.T, router *gin.Engine, path string, want string) tripAsyncTestResponse {
+	t.Helper()
+
+	var body tripAsyncTestResponse
+	deadline := time.Now().Add(time.Second)
+	for {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("query status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("response is not JSON: %v", err)
+		}
+		if body.Data.Status == want {
+			return body
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status = %q, want %q; body = %s", body.Data.Status, want, rec.Body.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

@@ -140,6 +140,8 @@ type AsyncSnapshot struct {
 	Presentation       *asyncjob.AsyncPlanPresentation `json:"presentation,omitempty"`
 	TicketChoices      *asyncjob.TicketChoices         `json:"ticket_choices,omitempty"`
 	TicketChoicesError *asyncjob.StructuredResultError `json:"ticket_choices_error,omitempty"`
+	TripChoices        *asyncjob.TripChoices           `json:"trip_choices,omitempty"`
+	TripChoicesError   *asyncjob.StructuredResultError `json:"trip_choices_error,omitempty"`
 	Error              *asyncjob.TaskError             `json:"error,omitempty"`
 	CreatedAt          time.Time                       `json:"created_at"`
 	StartedAt          *time.Time                      `json:"started_at,omitempty"`

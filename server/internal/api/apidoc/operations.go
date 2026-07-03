@@ -190,6 +190,21 @@ func AgentChatCompletion() {}
 // @Router /agent/v1/chat/completions/async [post]
 func AgentAsyncChatCompletion() {}
 
+// AgentTripAsyncPlanning documents dedicated trip async planning.
+// @Summary Create async trip planning task
+// @Description Starts a travel planning task from structured trip fields. The server renders the Agent prompt with Go text/template and returns an async task snapshot.
+// @Tags async
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body model.TripAsyncRequest true "Trip planning request"
+// @Success 202 {object} apidoc.AsyncSnapshotResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Router /agent/trips/async [post]
+func AgentTripAsyncPlanning() {}
+
 // AgentTicketAsyncPlanning documents dedicated ticket async planning.
 // @Summary Create async ticket planning task
 // @Description Starts a train-ticket planning task from structured ticket fields. The server renders the Agent prompt with Go text/template and returns an async task snapshot.

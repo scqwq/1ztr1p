@@ -1,5 +1,6 @@
 import 'package:f_1ztrip/models/async_plan_presentation.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
+import 'package:f_1ztrip/models/trip_plan_request.dart';
 import 'package:f_1ztrip/services/api_service.dart';
 import 'package:f_1ztrip/widgets/plan_html_webview.dart';
 import 'package:flutter/material.dart';
@@ -143,6 +144,24 @@ void main() {
     });
   });
 
+  test('TripPlanRequest serializes structured trip fields', () {
+    const request = TripPlanRequest(
+      dest: '大连市',
+      startDate: '2026-07-10',
+      endDate: '2026-07-13',
+      preferences: ['经典必玩', '吃吃喝喝'],
+      notes: '轻松一点',
+    );
+
+    expect(request.toJson(), {
+      'dest': '大连市',
+      'start_date': '2026-07-10',
+      'end_date': '2026-07-13',
+      'preferences': ['经典必玩', '吃吃喝喝'],
+      'notes': '轻松一点',
+    });
+  });
+
   test('AsyncTask parses ticket choices from backend response', () {
     final task = AsyncTask.fromJson({
       'async_id': 'async-ticket',
@@ -191,6 +210,30 @@ void main() {
     expect(task.ticketChoicesError!.attempt, 1);
   });
 
+  test('AsyncTask parses trip choices from backend response', () {
+    final task = AsyncTask.fromJson({
+      'async_id': 'async-trip',
+      'status': 'succeeded',
+      'chunks': const [],
+      'result': '',
+      'trip_choices': {
+        'choices': [
+          {
+            'place': '星海广场',
+            'index': 1,
+            'category': '城市地标',
+            'time': '第 1 天 上午',
+            'duration': '2 小时',
+          },
+        ],
+      },
+    });
+
+    expect(task.tripChoices, isNotNull);
+    expect(task.tripChoices!.choices, hasLength(1));
+    expect(task.tripChoices!.choices.single.place, '星海广场');
+  });
+
   testWidgets('PlanHtmlWebView preview renders ticket choices in tests', (
     tester,
   ) async {
@@ -221,5 +264,36 @@ void main() {
 
     expect(find.textContaining('北京南 -> 大连北'), findsOneWidget);
     expect(find.textContaining('553元'), findsOneWidget);
+  });
+
+  testWidgets('PlanHtmlWebView preview renders trip choices in tests', (
+    tester,
+  ) async {
+    final task = AsyncTask.fromJson({
+      'async_id': 'async-trip',
+      'status': 'succeeded',
+      'chunks': const [],
+      'result': '',
+      'trip_choices': {
+        'choices': [
+          {
+            'place': '星海广场',
+            'index': 1,
+            'category': '城市地标',
+            'time': '第 1 天 上午',
+            'duration': '2 小时',
+          },
+        ],
+      },
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PlanHtmlWebView(tripChoices: task.tripChoices)),
+      ),
+    );
+
+    expect(find.textContaining('星海广场'), findsOneWidget);
+    expect(find.textContaining('城市地标'), findsOneWidget);
   });
 }

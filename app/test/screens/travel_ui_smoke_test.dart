@@ -4,6 +4,7 @@ import 'package:f_1ztrip/mock/trip_mock_data.dart';
 import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/models/ticket_choices.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
+import 'package:f_1ztrip/models/trip_plan_request.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
 import 'package:f_1ztrip/providers/message_center_provider.dart';
 import 'package:f_1ztrip/router/app_router.dart';
@@ -146,9 +147,9 @@ void main() {
     await tester.tap(find.byKey(const Key('add_destination_大连市')));
     await tester.pumpAndSettle();
 
-    expect(find.text('简旅异步规划'), findsOneWidget);
-    expect(find.byKey(const Key('async_prompt_input')), findsOneWidget);
-    expect(find.textContaining('请帮我规划大连市旅行'), findsOneWidget);
+    expect(find.text('简旅规划'), findsOneWidget);
+    expect(find.byKey(const Key('async_dest_input')), findsOneWidget);
+    expect(find.text('大连市'), findsOneWidget);
   });
 
   testWidgets('trip shell switches to explore map tab', (tester) async {
@@ -476,7 +477,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AsyncPlanScreen), findsOneWidget);
-    expect(find.textContaining('请帮我规划西湖旅行'), findsOneWidget);
+    expect(find.byKey(const Key('async_dest_input')), findsOneWidget);
+    expect(find.text('西湖'), findsOneWidget);
   });
 
   testWidgets('explore search stays idle before typing in selection mode', (
@@ -628,9 +630,9 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('简旅异步规划'), findsOneWidget);
-    expect(find.text('你想去哪里？'), findsOneWidget);
-    expect(find.text('智能规划'), findsOneWidget);
+    expect(find.text('简旅规划'), findsOneWidget);
+    expect(find.text('创建旅行规划'), findsOneWidget);
+    expect(find.text('开始规划'), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.byType(AdvancedDrawer), findsOneWidget);
 
@@ -778,15 +780,13 @@ void main() {
     );
     await tester.pump();
 
-    await tester.enterText(
-      find.byKey(const Key('async_prompt_input')),
-      '杭州三日游',
-    );
+    await tester.enterText(find.byKey(const Key('async_dest_input')), '杭州三日游');
     await tester.tap(find.byKey(const Key('async_submit_button')));
     await tester.pump();
     await tester.pump();
 
-    expect(api.createdPrompts, ['杭州三日游']);
+    expect(api.createdPrompts, isEmpty);
+    expect(api.createdTripRequests.single.dest, '杭州三日游');
     expect(api.queryCount, 1);
     expect(find.text('async-submit'), findsNothing);
     expect(find.text('Agent 节点图'), findsWidgets);
@@ -847,7 +847,7 @@ void main() {
     await tester.pump();
 
     await tester.enterText(
-      find.byKey(const Key('async_prompt_input')),
+      find.byKey(const Key('async_dest_input')),
       '北京到大连车票',
     );
     await tester.tap(find.byKey(const Key('async_submit_button')));
@@ -1068,10 +1068,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.enterText(
-      find.byKey(const Key('async_prompt_input')),
-      '抽屉刷新测试',
-    );
+    await tester.enterText(find.byKey(const Key('async_dest_input')), '抽屉刷新测试');
     await tester.tap(find.byKey(const Key('async_submit_button')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -1081,7 +1078,7 @@ void main() {
 
     await tester.tap(find.byTooltip('打开任务抽屉'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('抽屉刷新测试').first);
+    await tester.tap(find.byKey(const Key('async_task_manual-id')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
@@ -1116,7 +1113,7 @@ void main() {
       await tester.pump();
 
       await tester.enterText(
-        find.byKey(const Key('async_prompt_input')),
+        find.byKey(const Key('async_dest_input')),
         '失败提示测试',
       );
       await tester.tap(find.byKey(const Key('async_submit_button')));
@@ -1176,10 +1173,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.enterText(
-      find.byKey(const Key('async_prompt_input')),
-      '自动轮询测试',
-    );
+    await tester.enterText(find.byKey(const Key('async_dest_input')), '自动轮询测试');
     await tester.tap(find.byKey(const Key('async_submit_button')));
     await tester.pump();
     await tester.pump();
@@ -1821,6 +1815,7 @@ class _FakeAsyncApiService extends _AuthenticatedApi {
   final List<AsyncTask> queryTasks;
   final Object? queryError;
   final List<String> createdPrompts = [];
+  final List<TripPlanRequest> createdTripRequests = [];
   final List<TicketPlanRequest> createdTicketRequests = [];
   final List<String> queriedIds = [];
 
@@ -1840,6 +1835,12 @@ class _FakeAsyncApiService extends _AuthenticatedApi {
   @override
   Future<AsyncTask> createAsyncPlan(String prompt) async {
     createdPrompts.add(prompt);
+    return createTask;
+  }
+
+  @override
+  Future<AsyncTask> createTripAsyncPlan(TripPlanRequest request) async {
+    createdTripRequests.add(request);
     return createTask;
   }
 

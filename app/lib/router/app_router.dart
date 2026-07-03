@@ -85,6 +85,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           if (extra is AsyncPlanRouteExtra) {
             return AsyncPlanScreen(
               initialPrompt: extra.initialPrompt,
+              initialDestination: extra.initialDestination,
               autoSubmit: extra.autoSubmit,
               initialAsyncId: extra.initialAsyncId,
               initialTitle: extra.initialTitle,
@@ -173,6 +174,7 @@ class AppRoutes {
 
 class AsyncPlanRouteExtra {
   final String? initialPrompt;
+  final String? initialDestination;
   final bool autoSubmit;
   final String? initialAsyncId;
   final String? initialTitle;
@@ -180,6 +182,7 @@ class AsyncPlanRouteExtra {
 
   const AsyncPlanRouteExtra({
     this.initialPrompt,
+    this.initialDestination,
     this.autoSubmit = false,
     this.initialAsyncId,
     this.initialTitle,

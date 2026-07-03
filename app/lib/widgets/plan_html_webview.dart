@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:f_1ztrip/models/async_plan_presentation.dart';
 import 'package:f_1ztrip/models/ticket_choices.dart';
+import 'package:f_1ztrip/models/trip_choices.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -10,9 +11,16 @@ import 'package:webview_flutter/webview_flutter.dart';
 class PlanHtmlWebView extends StatefulWidget {
   final AsyncPlanPresentation? presentation;
   final TicketChoicesPayload? ticketChoices;
+  final TripChoicesPayload? tripChoices;
 
-  const PlanHtmlWebView({super.key, this.presentation, this.ticketChoices})
-    : assert(presentation != null || ticketChoices != null);
+  const PlanHtmlWebView({
+    super.key,
+    this.presentation,
+    this.ticketChoices,
+    this.tripChoices,
+  }) : assert(
+         presentation != null || ticketChoices != null || tripChoices != null,
+       );
 
   @override
   State<PlanHtmlWebView> createState() => _PlanHtmlWebViewState();
@@ -36,7 +44,9 @@ class _PlanHtmlWebViewState extends State<PlanHtmlWebView> {
     if (oldWidget.presentation?.toJson().toString() ==
             widget.presentation?.toJson().toString() &&
         oldWidget.ticketChoices?.toJson().toString() ==
-            widget.ticketChoices?.toJson().toString()) {
+            widget.ticketChoices?.toJson().toString() &&
+        oldWidget.tripChoices?.toJson().toString() ==
+            widget.tripChoices?.toJson().toString()) {
       return;
     }
     _controller?.loadHtmlString(_buildHtml(widget));
@@ -102,6 +112,10 @@ String _buildHtml(PlanHtmlWebView widget) {
   if (ticketChoices != null && ticketChoices.choices.isNotEmpty) {
     return _buildTicketChoicesHtml(ticketChoices);
   }
+  final tripChoices = widget.tripChoices;
+  if (tripChoices != null && tripChoices.choices.isNotEmpty) {
+    return _buildTripChoicesHtml(tripChoices);
+  }
   return _buildPlanHtml(widget.presentation!);
 }
 
@@ -109,6 +123,10 @@ String _testText(PlanHtmlWebView widget) {
   final ticketChoices = widget.ticketChoices;
   if (ticketChoices != null && ticketChoices.choices.isNotEmpty) {
     return ticketChoices.testText;
+  }
+  final tripChoices = widget.tripChoices;
+  if (tripChoices != null && tripChoices.choices.isNotEmpty) {
+    return tripChoices.testText;
   }
   return widget.presentation?.testText ?? '';
 }
@@ -578,6 +596,165 @@ String _buildTicketChoicesHtml(TicketChoicesPayload ticketChoices) {
       append(app, hero);
       const stack = el('div', 'stack');
       (data.choices || []).forEach((choice, index) => append(stack, renderChoice(choice, index)));
+      append(app, stack);
+      measureHeight();
+    }
+    function measureHeight() {
+      const height = Math.ceil(document.documentElement.scrollHeight + 4);
+      if (window.PlanHeight) PlanHeight.postMessage(String(height));
+    }
+    window.addEventListener('resize', measureHeight);
+    render();
+    setTimeout(measureHeight, 60);
+  </script>
+</body>
+</html>
+''';
+}
+
+String _buildTripChoicesHtml(TripChoicesPayload tripChoices) {
+  final payload = jsonEncode(tripChoices.toJson());
+  return '''
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <style>
+    :root {
+      color-scheme: light;
+      --surface: #ffffff;
+      --surface-soft: #eef7fb;
+      --ink: #17212b;
+      --muted: #5c6977;
+      --line: #d8e2ea;
+      --primary: #117b91;
+      --primary-soft: #d6f2fa;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--ink);
+      font-family: MiSans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 15px;
+      line-height: 1.52;
+      overflow: hidden;
+    }
+    .shell { padding: 2px; }
+    .hero, .choice {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: 0 8px 22px rgba(23, 33, 43, 0.06);
+    }
+    .hero {
+      padding: 16px;
+      background: linear-gradient(135deg, #ffffff 0%, #ecf9fc 100%);
+    }
+    .eyebrow {
+      display: inline-flex;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 850;
+    }
+    h1 {
+      margin: 12px 0 7px;
+      font-size: 22px;
+      line-height: 1.24;
+      letter-spacing: 0;
+    }
+    p { margin: 0; color: var(--muted); }
+    .stack { display: grid; gap: 10px; margin-top: 12px; }
+    .choice {
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr);
+      gap: 10px;
+      padding: 14px;
+    }
+    .index {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: var(--primary);
+      color: white;
+      font-weight: 900;
+    }
+    .place {
+      font-size: 16px;
+      font-weight: 900;
+      overflow-wrap: anywhere;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .pill {
+      max-width: 100%;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      color: var(--muted);
+      border: 1px solid var(--line);
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+    @media (max-width: 360px) {
+      h1 { font-size: 19px; }
+      .hero, .choice { padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <main id="app" class="shell"></main>
+  <script>
+    const data = $payload;
+    const app = document.getElementById('app');
+    function text(value) { return value == null ? '' : String(value); }
+    function el(tag, className, content) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (content !== undefined && content !== null) node.textContent = text(content);
+      return node;
+    }
+    function append(parent, child) {
+      if (child) parent.appendChild(child);
+      return child;
+    }
+    function pill(label, value) {
+      if (!value) return null;
+      return el('span', 'pill', label + '：' + value);
+    }
+    function renderChoice(choice) {
+      const card = el('article', 'choice');
+      append(card, el('div', 'index', choice.index || ''));
+      const body = el('div', '');
+      append(body, el('div', 'place', choice.place || '地点'));
+      const meta = el('div', 'meta');
+      append(meta, pill('类别', choice.category));
+      append(meta, pill('时间', choice.time));
+      append(meta, pill('停留', choice.duration));
+      append(body, meta);
+      append(card, body);
+      return card;
+    }
+    function render() {
+      app.textContent = '';
+      const hero = el('section', 'hero');
+      append(hero, el('div', 'eyebrow', '旅行方案'));
+      append(hero, el('h1', '', '规划结果'));
+      append(hero, el('p', '', '已按地点顺序整理可执行的旅行节点。'));
+      append(app, hero);
+      const stack = el('div', 'stack');
+      (data.choices || []).forEach((choice) => append(stack, renderChoice(choice)));
       append(app, stack);
       measureHeight();
     }

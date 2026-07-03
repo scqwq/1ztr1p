@@ -21,6 +21,7 @@ import (
 const (
 	defaultPlanType         = "async_plan"
 	ticketPlanType          = "ticket_async_plan"
+	tripPlanType            = "trip_async_plan"
 	interruptedAfterRestart = "服务重启后任务已中断"
 )
 

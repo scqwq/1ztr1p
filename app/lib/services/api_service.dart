@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/models/ticket_choices.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
+import 'package:f_1ztrip/models/trip_choices.dart';
+import 'package:f_1ztrip/models/trip_plan_request.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:f_1ztrip/services/api_error.dart';
 import 'package:f_1ztrip/services/chat_sse_decoder.dart';
@@ -144,6 +146,11 @@ class ApiService {
         ],
       },
     );
+    return AsyncTask.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<AsyncTask> createTripAsyncPlan(TripPlanRequest request) async {
+    final resp = await _dio.post('/agent/trips/async', data: request.toJson());
     return AsyncTask.fromJson(_envelopeDataMap(resp));
   }
 
@@ -491,6 +498,8 @@ class AsyncTask {
   final Map<String, dynamic>? presentation;
   final TicketChoicesPayload? ticketChoices;
   final StructuredResultError? ticketChoicesError;
+  final TripChoicesPayload? tripChoices;
+  final StructuredResultError? tripChoicesError;
   final AsyncTaskGraph graph;
   final AsyncTaskError? error;
   final DateTime? createdAt;
@@ -507,6 +516,8 @@ class AsyncTask {
     this.presentation,
     this.ticketChoices,
     this.ticketChoicesError,
+    this.tripChoices,
+    this.tripChoicesError,
     this.graph = const AsyncTaskGraph(
       version: 'fallback',
       phaseNodes: [],
@@ -556,6 +567,16 @@ class AsyncTask {
       ticketChoicesError: json['ticket_choices_error'] is Map
           ? StructuredResultError.fromJson(
               Map<String, dynamic>.from(json['ticket_choices_error'] as Map),
+            )
+          : null,
+      tripChoices: json['trip_choices'] is Map
+          ? TripChoicesPayload.fromJson(
+              Map<String, dynamic>.from(json['trip_choices'] as Map),
+            )
+          : null,
+      tripChoicesError: json['trip_choices_error'] is Map
+          ? StructuredResultError.fromJson(
+              Map<String, dynamic>.from(json['trip_choices_error'] as Map),
             )
           : null,
       graph: json['graph'] is Map
