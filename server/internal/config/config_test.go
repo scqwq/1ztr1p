@@ -51,6 +51,12 @@ AGENT_TOOL_MAX_ATTEMPTS=4
 	if cfg.Agent.ToolMaxAttempts != 4 {
 		t.Fatalf("ToolMaxAttempts = %d, want 4", cfg.Agent.ToolMaxAttempts)
 	}
+	if len(cfg.OpenAI.Routes) != 1 {
+		t.Fatalf("OpenAI.Routes len = %d, want 1", len(cfg.OpenAI.Routes))
+	}
+	if cfg.OpenAI.RouteTimeoutSeconds != 30 {
+		t.Fatalf("RouteTimeoutSeconds = %d, want 30", cfg.OpenAI.RouteTimeoutSeconds)
+	}
 }
 
 func TestLoadReadsMCPOverrides(t *testing.T) {
@@ -68,6 +74,13 @@ VARIFLIGHT_URL=https://example.com/variflight/mcp
 MODELSCOPE_MCP_TIMEOUT_SECONDS=45
 AGENT_TOOL_TIMEOUT_SECONDS=9
 AGENT_TOOL_MAX_ATTEMPTS=6
+OPENAI_FALLBACK_2_API_KEY=fallback2-key
+OPENAI_FALLBACK_2_BASE_URL=https://fallback2.example.com/v1
+OPENAI_FALLBACK_2_MODEL=fallback2-model
+OPENAI_FALLBACK_3_API_KEY=fallback3-key
+OPENAI_FALLBACK_3_BASE_URL=https://fallback3.example.com/v1
+OPENAI_FALLBACK_3_MODEL=fallback3-model
+OPENAI_ROUTE_TIMEOUT_SECONDS=42
 `))
 	withWorkingDir(t, tmp)
 
@@ -96,6 +109,18 @@ AGENT_TOOL_MAX_ATTEMPTS=6
 	if cfg.Agent.ToolMaxAttempts != 6 {
 		t.Fatalf("ToolMaxAttempts = %d, want 6", cfg.Agent.ToolMaxAttempts)
 	}
+	if len(cfg.OpenAI.Routes) != 3 {
+		t.Fatalf("OpenAI.Routes len = %d, want 3", len(cfg.OpenAI.Routes))
+	}
+	if cfg.OpenAI.Routes[1].APIKey != "fallback2-key" {
+		t.Fatalf("fallback2 APIKey = %q", cfg.OpenAI.Routes[1].APIKey)
+	}
+	if cfg.OpenAI.Routes[2].Model != "fallback3-model" {
+		t.Fatalf("fallback3 Model = %q", cfg.OpenAI.Routes[2].Model)
+	}
+	if cfg.OpenAI.RouteTimeoutSeconds != 42 {
+		t.Fatalf("RouteTimeoutSeconds = %d, want 42", cfg.OpenAI.RouteTimeoutSeconds)
+	}
 }
 
 func writeTestEnv(t *testing.T, dir string, content []byte) {
@@ -123,6 +148,15 @@ func clearConfigEnv(t *testing.T) {
 	t.Helper()
 	keys := []string{
 		"OPENAI_API_KEY",
+		"OPENAI_MODEL",
+		"OPENAI_BASE_URL",
+		"OPENAI_FALLBACK_2_API_KEY",
+		"OPENAI_FALLBACK_2_BASE_URL",
+		"OPENAI_FALLBACK_2_MODEL",
+		"OPENAI_FALLBACK_3_API_KEY",
+		"OPENAI_FALLBACK_3_BASE_URL",
+		"OPENAI_FALLBACK_3_MODEL",
+		"OPENAI_ROUTE_TIMEOUT_SECONDS",
 		"POSTGRES_DSN",
 		"JWT_SECRET",
 		"MODELSCOPE_TOKEN",

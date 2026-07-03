@@ -18,11 +18,17 @@ type Config struct {
 	ModelScope ModelScopeConfig
 }
 
-type OpenAIConfig struct {
+type OpenAIRouteConfig struct {
+	Name    string
 	APIKey  string
 	Model   string
 	BaseURL string
 	ByAzure bool
+}
+
+type OpenAIConfig struct {
+	Routes              []OpenAIRouteConfig
+	RouteTimeoutSeconds int
 }
 
 type LoggingConfig struct {
@@ -76,9 +82,27 @@ func Load() (Config, error) {
 	cfg := Config{
 		ServerAddr: ":" + envOrDefault("SERVER_PORT", "8080"),
 		OpenAI: OpenAIConfig{
-			APIKey:  os.Getenv("OPENAI_API_KEY"),
-			Model:   envOrDefault("OPENAI_MODEL", "deepseek-v4-flash"),
-			BaseURL: os.Getenv("OPENAI_BASE_URL"),
+			Routes: []OpenAIRouteConfig{
+				{
+					Name:    "primary",
+					APIKey:  os.Getenv("OPENAI_API_KEY"),
+					Model:   envOrDefault("OPENAI_MODEL", "deepseek-v4-flash"),
+					BaseURL: os.Getenv("OPENAI_BASE_URL"),
+				},
+				{
+					Name:    "fallback_2",
+					APIKey:  os.Getenv("OPENAI_FALLBACK_2_API_KEY"),
+					Model:   os.Getenv("OPENAI_FALLBACK_2_MODEL"),
+					BaseURL: os.Getenv("OPENAI_FALLBACK_2_BASE_URL"),
+				},
+				{
+					Name:    "fallback_3",
+					APIKey:  os.Getenv("OPENAI_FALLBACK_3_API_KEY"),
+					Model:   os.Getenv("OPENAI_FALLBACK_3_MODEL"),
+					BaseURL: os.Getenv("OPENAI_FALLBACK_3_BASE_URL"),
+				},
+			},
+			RouteTimeoutSeconds: envIntOrDefault("OPENAI_ROUTE_TIMEOUT_SECONDS", 30),
 		},
 		Logging: LoggingConfig{
 			Level:      envOrDefault("LOG_LEVEL", "info"),
@@ -114,8 +138,9 @@ func Load() (Config, error) {
 		},
 	}
 
-	if cfg.OpenAI.APIKey == "" {
-		return Config{}, errors.New("OPENAI_API_KEY is required")
+	cfg.OpenAI.Routes = normalizeOpenAIRoutes(cfg.OpenAI.Routes)
+	if len(cfg.OpenAI.Routes) == 0 {
+		return Config{}, errors.New("at least one OpenAI route is required")
 	}
 	if cfg.Database.PostgresDSN == "" {
 		return Config{}, errors.New("POSTGRES_DSN is required")
@@ -125,6 +150,20 @@ func Load() (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func normalizeOpenAIRoutes(routes []OpenAIRouteConfig) []OpenAIRouteConfig {
+	out := make([]OpenAIRouteConfig, 0, len(routes))
+	for _, route := range routes {
+		if route.APIKey == "" {
+			continue
+		}
+		if route.Model == "" {
+			route.Model = "deepseek-v4-flash"
+		}
+		out = append(out, route)
+	}
+	return out
 }
 
 func envOrDefault(key, fallback string) string {

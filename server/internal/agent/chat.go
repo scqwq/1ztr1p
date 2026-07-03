@@ -15,7 +15,6 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
-	einoopenai "github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
@@ -66,15 +65,9 @@ type EinoChatService struct {
 }
 
 func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, agentCfg config.AgentConfig, modelScopeCfg config.ModelScopeConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
-	// 创建ChatModel，使用OpenAI Chat Completions
-	chatModel, err := einoopenai.NewChatModel(ctx, &einoopenai.ChatModelConfig{
-		APIKey:  openAICfg.APIKey,
-		Model:   openAICfg.Model,
-		BaseURL: openAICfg.BaseURL,
-		ByAzure: openAICfg.ByAzure,
-	})
+	chatModel, err := newFailoverChatModel(ctx, openAICfg, logger)
 	if err != nil {
-		return nil, fmt.Errorf("create openai chat model: %w", err)
+		return nil, fmt.Errorf("create failover chat model: %w", err)
 	}
 	// 获取工具目录和清理函数
 	toolResultCache := database.NewRedisToolResultCache(redisClient, time.Duration(databaseCfg.RedisToolResultTTLMinutes)*time.Minute)

@@ -12,7 +12,6 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	agenttools "github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
-	einoopenai "github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 	"gorm.io/gorm"
@@ -25,14 +24,9 @@ type GenuiChatService struct {
 }
 
 func NewGenuiChatService(ctx context.Context, cfg config.OpenAIConfig, db *gorm.DB, logger *slog.Logger) (*GenuiChatService, error) {
-	chatModel, err := einoopenai.NewChatModel(ctx, &einoopenai.ChatModelConfig{
-		APIKey:  cfg.APIKey,
-		Model:   cfg.Model,
-		BaseURL: cfg.BaseURL,
-		ByAzure: cfg.ByAzure,
-	})
+	chatModel, err := newFailoverChatModel(ctx, cfg, logger)
 	if err != nil {
-		return nil, fmt.Errorf("create genui chat model: %w", err)
+		return nil, fmt.Errorf("create genui failover chat model: %w", err)
 	}
 
 	conversationMemory, err := memory.NewConversationMemory(db, nil, 20)

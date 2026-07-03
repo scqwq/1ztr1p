@@ -290,6 +290,8 @@ func writeCompletionServiceError(c *gin.Context, err error) {
 		writeCodeError(c, constants.CodeConversationNotFound)
 	case errors.Is(err, agentmemory.ErrConversationAccessDenied):
 		writeCodeError(c, constants.CodeConversationAccessDenied)
+	case errors.Is(err, context.DeadlineExceeded):
+		writeCodeError(c, constants.CodeLLMServiceTimeout)
 	default:
 		writeCodeError(c, constants.CodeLLMServiceError)
 	}
@@ -301,6 +303,8 @@ func writeStreamServiceError(c *gin.Context, err error) error {
 		return writeStreamError(c, constants.CodeConversationNotFound, "")
 	case errors.Is(err, agentmemory.ErrConversationAccessDenied):
 		return writeStreamError(c, constants.CodeConversationAccessDenied, "")
+	case errors.Is(err, context.DeadlineExceeded):
+		return writeStreamError(c, constants.CodeLLMServiceTimeout, "")
 	default:
 		return writeStreamError(c, constants.CodeLLMServiceError, "")
 	}
