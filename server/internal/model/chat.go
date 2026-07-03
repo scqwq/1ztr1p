@@ -7,6 +7,8 @@ type ChatRequest struct {
 	Messages       []ChatMessage `json:"messages"`
 	Stream         bool          `json:"stream"`
 	ConversationID *string       `json:"conversation_id"` // NULL 表示创建新会话
+	StreamResumeID *string       `json:"stream_resume_id,omitempty"`
+	StreamOffset   int           `json:"stream_offset,omitempty"`
 }
 
 type ChatMessage struct {

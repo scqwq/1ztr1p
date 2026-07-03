@@ -291,7 +291,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates an OpenAI-compatible chat completion under the agent route. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and data.",
+                "description": "Creates an OpenAI-compatible chat completion under the agent route. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks and X-Stream-Id; clients may reconnect with stream_resume_id and stream_offset to replay cached chunks while the protected stream is retained. Stream errors are SSE JSON payloads containing errcode, errmsg, and data.",
                 "consumes": [
                     "application/json",
                     "multipart/form-data"
@@ -1144,7 +1144,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates an OpenAI-compatible chat completion. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and data.",
+                "description": "Creates an OpenAI-compatible chat completion. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks and X-Stream-Id; clients may reconnect with stream_resume_id and stream_offset to replay cached chunks while the protected stream is retained. Stream errors are SSE JSON payloads containing errcode, errmsg, and data.",
                 "consumes": [
                     "application/json",
                     "multipart/form-data"
@@ -2504,6 +2504,12 @@ const docTemplate = `{
                 },
                 "stream": {
                     "type": "boolean"
+                },
+                "stream_offset": {
+                    "type": "integer"
+                },
+                "stream_resume_id": {
+                    "type": "string"
                 }
             }
         },

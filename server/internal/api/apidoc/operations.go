@@ -135,12 +135,14 @@ func GetMapPoiDetail() {}
 
 // ChatCompletion documents the OpenAI-compatible chat endpoint.
 // @Summary Create chat completion
-// @Description Creates an OpenAI-compatible chat completion. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and data.
+// @Description Creates an OpenAI-compatible chat completion. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks and X-Stream-Id; clients may reconnect with stream_resume_id and stream_offset to replay cached chunks while the protected stream is retained. Stream errors are SSE JSON payloads containing errcode, errmsg, and data.
 // @Tags chat
 // @Accept json,multipart/form-data
 // @Produce json,text/event-stream
 // @Security BearerAuth
 // @Param request body model.ChatRequest true "Chat completion request"
+// @Header 200 {string} X-Stream-Id "Protected stream id for resumable streaming responses"
+// @Header 200 {string} X-Conversation-Id "Conversation id for streaming responses"
 // @Success 200 {object} model.ChatCompletionResponse
 // @Failure 400 {object} apidoc.ErrorResponse
 // @Failure 401 {object} apidoc.ErrorResponse
@@ -154,12 +156,14 @@ func ChatCompletion() {}
 
 // AgentChatCompletion documents the authenticated agent chat endpoint.
 // @Summary Create agent chat completion
-// @Description Creates an OpenAI-compatible chat completion under the agent route. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and data.
+// @Description Creates an OpenAI-compatible chat completion under the agent route. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks and X-Stream-Id; clients may reconnect with stream_resume_id and stream_offset to replay cached chunks while the protected stream is retained. Stream errors are SSE JSON payloads containing errcode, errmsg, and data.
 // @Tags agent
 // @Accept json,multipart/form-data
 // @Produce json,text/event-stream
 // @Security BearerAuth
 // @Param request body model.ChatRequest true "Chat completion request"
+// @Header 200 {string} X-Stream-Id "Protected stream id for resumable streaming responses"
+// @Header 200 {string} X-Conversation-Id "Conversation id for streaming responses"
 // @Success 200 {object} model.ChatCompletionResponse
 // @Failure 400 {object} apidoc.ErrorResponse
 // @Failure 401 {object} apidoc.ErrorResponse

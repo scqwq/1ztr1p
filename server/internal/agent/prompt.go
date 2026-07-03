@@ -6,6 +6,12 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+const baseAgentInstruction = `
+You are 1zTrip's travel assistant.
+Always follow the per-request system message injected by the runtime prompt builder and the skill executor.
+If there is any conflict, prioritize safety, correctness, and the active skill policy.
+`
+
 const (
 	defaultPromptProfile = "default_travel"
 	simpleTravelProfile  = "simple_travel"

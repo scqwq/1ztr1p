@@ -11,6 +11,7 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
+	streamprotect "github.com/aimmetal-tech/1ztrip/server/internal/agent/stream_protect"
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
@@ -27,6 +28,7 @@ type ChatHandler struct {
 	timeout     time.Duration
 	heartbeat   time.Duration
 	streamLimit chan struct{}
+	protected   *streamprotect.Manager
 }
 
 // NewChatHandler 创建ChatHandler实例
@@ -40,6 +42,7 @@ func NewChatHandler(chatService agent.ChatService) *ChatHandler {
 		timeout:     120 * time.Second,
 		heartbeat:   15 * time.Second,
 		streamLimit: make(chan struct{}, 32),
+		protected:   streamprotect.NewManager(),
 	}
 }
 
@@ -136,6 +139,20 @@ func (h *ChatHandler) parseCompletionRequest(c *gin.Context) (model.ChatRequest,
 			return model.ChatRequest{}, nil, errors.New("invalid conversation_id")
 		}
 	}
+	if req.StreamResumeID != nil {
+		if !req.Stream {
+			return model.ChatRequest{}, nil, errors.New("stream_resume_id requires stream=true")
+		}
+		if *req.StreamResumeID == "" {
+			return model.ChatRequest{}, nil, errors.New("invalid stream_resume_id")
+		}
+		if req.StreamOffset < 0 {
+			return model.ChatRequest{}, nil, errors.New("invalid stream_offset")
+		}
+		if len(req.Messages) == 0 {
+			return req, nil, nil
+		}
+	}
 
 	messages, err := convertMessages(req.Messages)
 	if err != nil {
@@ -154,39 +171,22 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 	}
 	defer h.releaseStreamSlot()
 
-	//check timeout
-	ctx, cancel := context.WithTimeout(c.Request.Context(), h.timeout)
+	reqCtx, cancel := context.WithTimeout(c.Request.Context(), h.timeout)
 	defer cancel()
-	ctx = agentmemory.WithChatRequestMeta(ctx, agentmemory.ChatRequestMeta{
-		UserID:         userID,
-		ConversationID: req.ConversationID,
-	})
 
-	// 预调用 Prepare 获取 session（含新创建的 conversation_id）
-	_, session, err := h.chatService.Prepare(ctx, messages)
+	subscription, convID, err := h.openProtectedSubscription(reqCtx, req, messages, userID)
 	if err != nil {
-		logCompletionDebugError("prepare_stream_completion_failed", err, req.ConversationID, req.Stream)
-		writeCompletionServiceError(c, err)
+		logCompletionDebugError("open_protected_stream_failed", err, req.ConversationID, req.Stream)
+		writeStreamOpenError(c, err)
 		return
 	}
-	// 将 session 存入 ctx，Stream 内部 prepareMessages 会复用
-	if session != nil {
-		ctx = agentmemory.WithSession(ctx, session)
-	}
+	defer subscription.Close()
 
-	//stream response
-	stream := h.chatService.Stream(ctx, messages)
 	id := h.id()
 	created := h.now().Unix()
 	responseModelName := responseModel(req.Model)
 	finishReason := "stop"
 
-	// 提取 conversation_id 用于第一个 SSE 事件
-	var convID *string
-	if session != nil {
-		id := session.ID.String()
-		convID = &id
-	}
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")
@@ -194,6 +194,7 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 	if convID != nil {
 		c.Header("X-Conversation-Id", *convID)
 	}
+	c.Header("X-Stream-Id", subscription.StreamID)
 	c.Status(http.StatusOK)
 
 	// 第一个事件：携带 role 和 conversation_id
@@ -213,12 +214,11 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 	ticker := time.NewTicker(h.heartbeat)
 	defer ticker.Stop()
 
-	chunks := stream.Chunks
-	errs := stream.Errors
-	for chunks != nil || errs != nil {
+	events := subscription.Events
+	for events != nil {
 		select {
-		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		case <-reqCtx.Done():
+			if errors.Is(reqCtx.Err(), context.DeadlineExceeded) {
 				_ = writeStreamError(c, constants.CodeLLMServiceTimeout, "")
 			}
 			return
@@ -226,22 +226,21 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 			if err := writeSSEComment(c, "ping"); err != nil {
 				return
 			}
-		case chunk, ok := <-chunks:
+		case event, ok := <-events:
 			if !ok {
-				chunks = nil
+				events = nil
 				continue
 			}
-			if err := writeCompletionAgentChunk(c, id, created, responseModelName, chunk); err != nil {
+			if event.Err != nil {
+				logCompletionDebugError("stream_completion_failed", event.Err, req.ConversationID, req.Stream)
+				_ = writeStreamServiceError(c, event.Err)
 				return
 			}
-		case err, ok := <-errs:
-			if !ok {
-				errs = nil
+			if event.Done {
+				events = nil
 				continue
 			}
-			if err != nil {
-				logCompletionDebugError("stream_completion_failed", err, req.ConversationID, req.Stream)
-				_ = writeStreamServiceError(c, err)
+			if err := writeCompletionAgentChunk(c, id, created, responseModelName, event.Chunk); err != nil {
 				return
 			}
 		}
@@ -270,6 +269,10 @@ func writeCompletionRequestError(c *gin.Context, err error) {
 		writeCodeErrorMessage(c, constants.CodeInvalidUUID, err.Error())
 		return
 	}
+	if err.Error() == "invalid stream_resume_id" || err.Error() == "invalid stream_offset" || err.Error() == "stream_resume_id requires stream=true" {
+		writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, err.Error())
+		return
+	}
 	writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, err.Error())
 }
 
@@ -290,8 +293,23 @@ func writeStreamServiceError(c *gin.Context, err error) error {
 		return writeStreamError(c, constants.CodeConversationNotFound, "")
 	case errors.Is(err, agentmemory.ErrConversationAccessDenied):
 		return writeStreamError(c, constants.CodeConversationAccessDenied, "")
+	case errors.Is(err, context.DeadlineExceeded):
+		return writeStreamError(c, constants.CodeLLMServiceTimeout, "")
 	default:
 		return writeStreamError(c, constants.CodeLLMServiceError, "")
+	}
+}
+
+func writeStreamOpenError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, streamprotect.ErrStreamNotFound):
+		writeCodeError(c, constants.CodeResourceNotFound)
+	case errors.Is(err, streamprotect.ErrStreamAccessDenied):
+		writeCodeError(c, constants.CodeConversationAccessDenied)
+	case errors.Is(err, streamprotect.ErrInvalidStreamOffset):
+		writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, err.Error())
+	default:
+		writeCompletionServiceError(c, err)
 	}
 }
 
@@ -388,6 +406,53 @@ func genUIToolCallChunks(chunks []agent.ChatChunk) []model.ToolCallChunk {
 
 func writeStreamError(c *gin.Context, code constants.ErrCode, message string) error {
 	return writeSSE(c, apiresponse.SSEErrorBody(code, message))
+}
+
+func (h *ChatHandler) openProtectedSubscription(reqCtx context.Context, req model.ChatRequest, messages []*schema.Message, userID uint) (*streamprotect.Subscription, *string, error) {
+	if h.protected == nil {
+		h.protected = streamprotect.NewManager()
+	}
+	if req.StreamResumeID != nil {
+		subscription, err := h.protected.Resume(*req.StreamResumeID, userID, req.StreamOffset)
+		if err != nil {
+			return nil, nil, err
+		}
+		return subscription, subscription.ConversationID, nil
+	}
+
+	ctx := agentmemory.WithChatRequestMeta(reqCtx, agentmemory.ChatRequestMeta{
+		UserID:         userID,
+		ConversationID: req.ConversationID,
+	})
+
+	_, session, err := h.chatService.Prepare(ctx, messages)
+	if err != nil {
+		return nil, nil, err
+	}
+	if session != nil {
+		ctx = agentmemory.WithSession(ctx, session)
+	}
+
+	runBase := context.WithoutCancel(ctx)
+	runCtx, runCancel := context.WithTimeout(runBase, h.timeout)
+
+	var convID *string
+	if session != nil {
+		id := session.ID.String()
+		convID = &id
+	}
+
+	subscription, err := h.protected.Start(runCtx, streamprotect.StartInput{
+		UserID:         userID,
+		ConversationID: convID,
+	}, func(streamCtx context.Context) agent.ChatStream {
+		return h.chatService.Stream(streamCtx, messages)
+	}, runCancel)
+	if err != nil {
+		runCancel()
+		return nil, nil, err
+	}
+	return subscription, convID, nil
 }
 
 // TEMP DEBUG: remove after chat error diagnosis is complete.

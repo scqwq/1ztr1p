@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,10 +14,16 @@ type fakeToolResultCache struct {
 	result      *CachedToolCallResult
 	saveCalls   int
 	lookupCalls int
+	lastTTL     time.Duration
 }
 
 func (f *fakeToolResultCache) Save(_ context.Context, result CachedToolCallResult) error {
+	return f.SaveWithTTL(context.Background(), result, 0)
+}
+
+func (f *fakeToolResultCache) SaveWithTTL(_ context.Context, result CachedToolCallResult, ttl time.Duration) error {
 	f.saveCalls++
+	f.lastTTL = ttl
 	copied := result
 	f.result = &copied
 	return nil
@@ -28,15 +35,24 @@ func (f *fakeToolResultCache) GetByConversationToolAndArguments(_ context.Contex
 }
 
 type fakeInvokableTool struct {
-	runCalls int
+	runCalls      int
+	runErr        error
+	blockUntilCtx bool
 }
 
 func (f *fakeInvokableTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return &schema.ToolInfo{Name: "fake-tool", Desc: "test tool"}, nil
 }
 
-func (f *fakeInvokableTool) InvokableRun(context.Context, string, ...tool.Option) (string, error) {
+func (f *fakeInvokableTool) InvokableRun(ctx context.Context, arguments string, opts ...tool.Option) (string, error) {
 	f.runCalls++
+	if f.blockUntilCtx {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	if f.runErr != nil {
+		return "", f.runErr
+	}
 	return `{"fresh":true}`, nil
 }
 
@@ -53,7 +69,7 @@ func TestWrapToolResultCachedToolsReturnsCachedResultWithoutRunningTool(t *testi
 	baseTool := &fakeInvokableTool{}
 	wrapped := WrapToolResultCachedTools([]tool.BaseTool{baseTool}, cache, nil, func(context.Context) (string, bool) {
 		return "conv-1", true
-	})
+	}, ToolRuntimePolicy{})
 	invokable, ok := wrapped[0].(tool.InvokableTool)
 	if !ok {
 		t.Fatal("wrapped tool does not implement InvokableTool")
@@ -79,7 +95,7 @@ func TestWrapToolResultCachedToolsSavesResultAfterToolRun(t *testing.T) {
 	baseTool := &fakeInvokableTool{}
 	wrapped := WrapToolResultCachedTools([]tool.BaseTool{baseTool}, cache, nil, func(context.Context) (string, bool) {
 		return "conv-2", true
-	})
+	}, ToolRuntimePolicy{})
 	invokable, ok := wrapped[0].(tool.InvokableTool)
 	if !ok {
 		t.Fatal("wrapped tool does not implement InvokableTool")
@@ -103,5 +119,108 @@ func TestWrapToolResultCachedToolsSavesResultAfterToolRun(t *testing.T) {
 	}
 	if cache.result.ToolArguments != `{"city":"beijing"}` {
 		t.Fatalf("saved tool_arguments = %q, want normalized JSON", cache.result.ToolArguments)
+	}
+	if !cache.result.OK {
+		t.Fatal("saved result should be marked as success")
+	}
+}
+
+func TestWrapToolResultCachedToolsCachesFailureObservationAfterRetries(t *testing.T) {
+	cache := &fakeToolResultCache{}
+	baseTool := &fakeInvokableTool{runErr: context.DeadlineExceeded}
+	wrapped := WrapToolResultCachedTools([]tool.BaseTool{baseTool}, cache, nil, func(context.Context) (string, bool) {
+		return "conv-3", true
+	}, ToolRuntimePolicy{MaxAttempts: 3, TimeoutPerCall: 5 * time.Second})
+	invokable, ok := wrapped[0].(tool.InvokableTool)
+	if !ok {
+		t.Fatal("wrapped tool does not implement InvokableTool")
+	}
+
+	result, err := invokable.InvokableRun(context.Background(), `{"city":"beijing"}`)
+	if err != nil {
+		t.Fatalf("InvokableRun() error = %v, want nil", err)
+	}
+	if baseTool.runCalls != 3 {
+		t.Fatalf("tool runCalls = %d, want %d", baseTool.runCalls, 3)
+	}
+	if cache.saveCalls != 1 || cache.result == nil {
+		t.Fatalf("cache saveCalls = %d, want 1 with saved failure result", cache.saveCalls)
+	}
+	if cache.result.OK {
+		t.Fatal("cached failure should be marked as not ok")
+	}
+	if cache.result.ErrorType != "tool_call_failed" {
+		t.Fatalf("cached error_type = %q, want tool_call_failed", cache.result.ErrorType)
+	}
+	if cache.result.AttemptCount != 3 {
+		t.Fatalf("cached attempt_count = %d, want %d", cache.result.AttemptCount, 3)
+	}
+	if cache.lastTTL != 0 {
+		t.Fatalf("failure ttl override = %s, want 0 so cache default TTL is used", cache.lastTTL)
+	}
+	if !strings.Contains(result, `"ok":false`) {
+		t.Fatalf("failure result = %q, want error observation JSON", result)
+	}
+}
+
+func TestWrapToolResultCachedToolsTimesOutEachAttempt(t *testing.T) {
+	cache := &fakeToolResultCache{}
+	baseTool := &fakeInvokableTool{blockUntilCtx: true}
+	wrapped := WrapToolResultCachedTools([]tool.BaseTool{baseTool}, cache, nil, func(context.Context) (string, bool) {
+		return "conv-timeout", true
+	}, ToolRuntimePolicy{MaxAttempts: 2, TimeoutPerCall: 10 * time.Millisecond})
+	invokable, ok := wrapped[0].(tool.InvokableTool)
+	if !ok {
+		t.Fatal("wrapped tool does not implement InvokableTool")
+	}
+
+	start := time.Now()
+	result, err := invokable.InvokableRun(context.Background(), `{"city":"beijing"}`)
+	if err != nil {
+		t.Fatalf("InvokableRun() error = %v, want nil", err)
+	}
+	if baseTool.runCalls != 2 {
+		t.Fatalf("tool runCalls = %d, want 2", baseTool.runCalls)
+	}
+	if time.Since(start) > 200*time.Millisecond {
+		t.Fatalf("InvokableRun() took too long: %s", time.Since(start))
+	}
+	if !strings.Contains(result, "context deadline exceeded") {
+		t.Fatalf("timeout result = %q, want timeout observation", result)
+	}
+}
+
+func TestWrapToolResultCachedToolsReturnsCachedFailureObservation(t *testing.T) {
+	cache := &fakeToolResultCache{
+		result: &CachedToolCallResult{
+			ConversationID: "conv-4",
+			ToolName:       "fake-tool",
+			ToolArguments:  `{"city":"beijing"}`,
+			CallResult:     `{"ok":false,"error_type":"tool_call_failed","message":"cached fail","retryable":true}`,
+			OK:             false,
+			ErrorType:      "tool_call_failed",
+			Retryable:      true,
+			AttemptCount:   3,
+			CreatedAt:      time.Now(),
+		},
+	}
+	baseTool := &fakeInvokableTool{}
+	wrapped := WrapToolResultCachedTools([]tool.BaseTool{baseTool}, cache, nil, func(context.Context) (string, bool) {
+		return "conv-4", true
+	}, ToolRuntimePolicy{})
+	invokable, ok := wrapped[0].(tool.InvokableTool)
+	if !ok {
+		t.Fatal("wrapped tool does not implement InvokableTool")
+	}
+
+	result, err := invokable.InvokableRun(context.Background(), `{"city":"beijing"}`)
+	if err != nil {
+		t.Fatalf("InvokableRun() error = %v", err)
+	}
+	if result != cache.result.CallResult {
+		t.Fatalf("InvokableRun() result = %q, want cached failure result", result)
+	}
+	if baseTool.runCalls != 0 {
+		t.Fatalf("tool runCalls = %d, want 0 on cached failure hit", baseTool.runCalls)
 	}
 }
