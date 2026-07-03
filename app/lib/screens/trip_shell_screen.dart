@@ -6,8 +6,8 @@ import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:f_1ztrip/providers/map_search_provider.dart';
 import 'package:f_1ztrip/router/app_router.dart';
 import 'package:f_1ztrip/router/navigation.dart';
-import 'package:f_1ztrip/screens/async_plan_screen.dart';
 import 'package:f_1ztrip/screens/destination_search_screen.dart';
+import 'package:f_1ztrip/screens/ticket_async_plan_screen.dart';
 import 'package:f_1ztrip/screens/user_profile_screen.dart';
 import 'package:f_1ztrip/services/location_service.dart';
 import 'package:f_1ztrip/widgets/app_toast.dart';
@@ -633,19 +633,10 @@ class _TicketPlanningTabState extends State<TicketPlanningTab> {
     final title = '$origin 到 $destination 车票规划';
     pushAppRoute<void>(
       context,
-      AppRoutes.asyncPlan,
-      extra: AsyncPlanRouteExtra(
-        initialPrompt: title,
-        autoSubmit: true,
-        initialTitle: title,
-        ticketRequest: request,
-      ),
-      fallbackBuilder: (_) => AsyncPlanScreen(
-        initialPrompt: title,
-        autoSubmit: true,
-        initialTitle: title,
-        ticketRequest: request,
-      ),
+      AppRoutes.ticketAsyncPlan,
+      extra: TicketAsyncPlanRouteExtra(initialTitle: title, request: request),
+      fallbackBuilder: (_) =>
+          TicketAsyncPlanScreen(initialTitle: title, request: request),
     );
   }
 

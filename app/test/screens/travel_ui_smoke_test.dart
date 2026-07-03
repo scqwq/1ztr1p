@@ -2,6 +2,7 @@ import 'package:f_1ztrip/genui/catalog_items.dart';
 import 'package:f_1ztrip/main.dart';
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
 import 'package:f_1ztrip/models/map_search.dart';
+import 'package:f_1ztrip/models/ticket_choices.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
 import 'package:f_1ztrip/providers/message_center_provider.dart';
@@ -12,6 +13,7 @@ import 'package:f_1ztrip/screens/destination_search_screen.dart';
 import 'package:f_1ztrip/screens/login_screen.dart';
 import 'package:f_1ztrip/screens/message_center_screen.dart';
 import 'package:f_1ztrip/screens/notification_settings_screen.dart';
+import 'package:f_1ztrip/screens/ticket_async_plan_screen.dart';
 import 'package:f_1ztrip/screens/topic_map_detail_screen.dart';
 import 'package:f_1ztrip/screens/trip_shell_screen.dart';
 import 'package:f_1ztrip/screens/user_profile_screen.dart';
@@ -268,9 +270,7 @@ void main() {
     );
   });
 
-  testWidgets('ticket tab submits smart query prompt through async planning', (
-    tester,
-  ) async {
+  testWidgets('ticket tab opens dedicated async ticket page', (tester) async {
     _useTallTestSurface(tester);
     final api = _FakeAsyncApiService();
     await tester.pumpWidget(
@@ -336,9 +336,13 @@ void main() {
     expect(request.preference, isNotEmpty);
     expect(request.toJson(), containsPair('dest', '北京'));
     expect(request.toJson(), containsPair('arrival', '上海'));
+    expect(find.byType(TicketAsyncPlanScreen), findsOneWidget);
     expect(find.text('本次查询条件'), findsOneWidget);
     expect(find.textContaining('出发地：'), findsOneWidget);
     expect(find.textContaining('到达地：'), findsOneWidget);
+    expect(find.text('简旅异步规划'), findsNothing);
+    expect(find.text('Agent 节点图'), findsNothing);
+    expect(find.byTooltip('打开任务抽屉'), findsNothing);
   });
 
   testWidgets('explore map locate button shows successful location state', (
@@ -849,6 +853,140 @@ void main() {
     expect(find.text('补充组件'), findsNothing);
   });
 
+  testWidgets('ticket async page shows dedicated running steps', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    final api = _FakeAsyncApiService(
+      createTask: const AsyncTask(
+        asyncId: 'ticket-running',
+        status: 'pending',
+        chunks: [],
+        result: '',
+      ),
+      queryTasks: const [
+        AsyncTask(
+          asyncId: 'ticket-running',
+          status: 'running',
+          chunks: [
+            AsyncTaskChunk(
+              type: 'tool',
+              content: '正在调用车票工具',
+              toolName: 'search_direct_tickets',
+            ),
+          ],
+          result: '',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      _wrap(
+        TicketAsyncPlanScreen(request: _sampleTicketRequest()),
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(api.createdTicketRequests, hasLength(1));
+    expect(find.text('Agent 查询票源'), findsOneWidget);
+    expect(find.text('校验方案'), findsOneWidget);
+    expect(find.text('整理结果'), findsOneWidget);
+    expect(find.text('简旅异步规划'), findsNothing);
+    expect(find.text('Agent 节点图'), findsNothing);
+    expect(find.byTooltip('打开任务抽屉'), findsNothing);
+  });
+
+  testWidgets('ticket async page renders ticket choices result', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    final api = _FakeAsyncApiService(
+      createTask: const AsyncTask(
+        asyncId: 'ticket-success',
+        status: 'pending',
+        chunks: [],
+        result: '',
+      ),
+      queryTasks: [
+        const AsyncTask(
+          asyncId: 'ticket-success',
+          status: 'succeeded',
+          chunks: [],
+          result: '',
+          ticketChoices: TicketChoicesPayload(
+            choices: [
+              TicketChoice(
+                dest: '北京南',
+                arrival: '大连北',
+                time: '2026-07-10 08:20-12:10',
+                trainNumber: 'G123',
+                seat: '二等座',
+                price: '553元',
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      _wrap(
+        TicketAsyncPlanScreen(request: _sampleTicketRequest()),
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.textContaining('北京南 -> 大连北'), findsOneWidget);
+    expect(find.textContaining('2026-07-10 08:20-12:10'), findsOneWidget);
+    expect(find.textContaining('553元'), findsOneWidget);
+  });
+
+  testWidgets(
+    'ticket async page shows failure and retries structured request',
+    (tester) async {
+      _useTallTestSurface(tester);
+      final api = _FakeAsyncApiService(
+        createTask: const AsyncTask(
+          asyncId: 'ticket-fail',
+          status: 'running',
+          chunks: [],
+          result: '',
+        ),
+        queryError: const ApiEnvelopeException(
+          errcode: 60001,
+          errmsg: 'llm service error',
+          data: null,
+        ),
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          TicketAsyncPlanScreen(request: _sampleTicketRequest()),
+          overrides: [apiServiceProvider.overrideWithValue(api)],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('车票查询失败'), findsOneWidget);
+      expect(
+        find.byKey(const Key('ticket_async_retry_button')),
+        findsOneWidget,
+      );
+      expect(api.createdTicketRequests, hasLength(1));
+
+      await tester.tap(find.byKey(const Key('ticket_async_retry_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(api.createdTicketRequests, hasLength(2));
+    },
+  );
+
   testWidgets('async drawer selection refreshes a task once', (tester) async {
     _useTallTestSurface(tester);
     final api = _FakeAsyncApiService(
@@ -1239,6 +1377,19 @@ Future<void> _cleanUpToasts(WidgetTester tester) async {
 String _formatTestDate(DateTime value) {
   String two(int number) => number.toString().padLeft(2, '0');
   return '${value.year}年${two(value.month)}月${two(value.day)}日';
+}
+
+TicketPlanRequest _sampleTicketRequest() {
+  return const TicketPlanRequest(
+    origin: '北京南',
+    destination: '大连北',
+    travelDate: '2026-07-10',
+    displayDate: '2026年07月10日',
+    objective: '查询车票',
+    preference: '价格优先',
+    acceptTransfer: true,
+    seat: '二等座',
+  );
 }
 
 class _AuthenticatedApi extends ApiService {

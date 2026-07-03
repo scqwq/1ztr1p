@@ -8,6 +8,7 @@ import 'package:f_1ztrip/screens/destination_search_screen.dart';
 import 'package:f_1ztrip/screens/login_screen.dart';
 import 'package:f_1ztrip/screens/message_center_screen.dart';
 import 'package:f_1ztrip/screens/notification_settings_screen.dart';
+import 'package:f_1ztrip/screens/ticket_async_plan_screen.dart';
 import 'package:f_1ztrip/screens/topic_map_detail_screen.dart';
 import 'package:f_1ztrip/screens/trip_shell_screen.dart';
 import 'package:f_1ztrip/screens/user_profile_screen.dart';
@@ -97,6 +98,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: AppRoutes.ticketAsyncPlan,
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is TicketAsyncPlanRouteExtra) {
+            return TicketAsyncPlanScreen(
+              request: extra.request,
+              initialTitle: extra.initialTitle,
+              initialAsyncId: extra.initialAsyncId,
+            );
+          }
+          return const _RouteLoadingScreen();
+        },
+      ),
+      GoRoute(
         path: AppRoutes.chat,
         builder: (context, state) {
           final extra = state.extra;
@@ -148,6 +163,7 @@ class AppRoutes {
   static const trip = '/trip';
   static const destinationSearch = '/destination-search';
   static const asyncPlan = '/async-plan';
+  static const ticketAsyncPlan = '/ticket-async-plan';
   static const chat = '/chat';
   static const profile = '/profile';
   static const messages = '/messages';
@@ -168,6 +184,18 @@ class AsyncPlanRouteExtra {
     this.initialAsyncId,
     this.initialTitle,
     this.ticketRequest,
+  });
+}
+
+class TicketAsyncPlanRouteExtra {
+  final TicketPlanRequest request;
+  final String? initialTitle;
+  final String? initialAsyncId;
+
+  const TicketAsyncPlanRouteExtra({
+    required this.request,
+    this.initialTitle,
+    this.initialAsyncId,
   });
 }
 
