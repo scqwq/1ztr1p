@@ -75,7 +75,9 @@ class _PlanHtmlWebViewState extends State<PlanHtmlWebView> {
         onMessageReceived: (message) {
           final nextHeight = double.tryParse(message.message);
           if (nextHeight == null || nextHeight <= 0 || !mounted) return;
-          setState(() => _height = nextHeight.clamp(220, 2400).toDouble());
+          final boundedHeight = nextHeight.clamp(220, 2400).toDouble();
+          if ((_height - boundedHeight).abs() <= 1) return;
+          setState(() => _height = boundedHeight);
         },
       )
       ..loadHtmlString(_buildHtml(widget));
@@ -419,10 +421,9 @@ String _buildPlanHtml(AsyncPlanPresentation presentation) {
       measureHeight();
     }
     function measureHeight() {
-      const height = Math.ceil(document.documentElement.scrollHeight + 4);
+      const height = Math.ceil(app.getBoundingClientRect().height + 4);
       if (window.PlanHeight) PlanHeight.postMessage(String(height));
     }
-    window.addEventListener('resize', measureHeight);
     render();
     setTimeout(measureHeight, 60);
   </script>
@@ -600,10 +601,9 @@ String _buildTicketChoicesHtml(TicketChoicesPayload ticketChoices) {
       measureHeight();
     }
     function measureHeight() {
-      const height = Math.ceil(document.documentElement.scrollHeight + 4);
+      const height = Math.ceil(app.getBoundingClientRect().height + 4);
       if (window.PlanHeight) PlanHeight.postMessage(String(height));
     }
-    window.addEventListener('resize', measureHeight);
     render();
     setTimeout(measureHeight, 60);
   </script>
@@ -759,10 +759,9 @@ String _buildTripChoicesHtml(TripChoicesPayload tripChoices) {
       measureHeight();
     }
     function measureHeight() {
-      const height = Math.ceil(document.documentElement.scrollHeight + 4);
+      const height = Math.ceil(app.getBoundingClientRect().height + 4);
       if (window.PlanHeight) PlanHeight.postMessage(String(height));
     }
-    window.addEventListener('resize', measureHeight);
     render();
     setTimeout(measureHeight, 60);
   </script>
