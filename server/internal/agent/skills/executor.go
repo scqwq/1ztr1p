@@ -239,6 +239,19 @@ func (e *Executor) buildSkillCompositionGuidance(skills []string) string {
 	}
 
 	switch {
+	case has(TicketQuerySkill) && has(TripPlanningSkill) && has(HotelSelectionSkill):
+		lines = append(lines,
+			"Use ticket-query as the concrete transport search layer, trip-planning as the trip-flow layer, and hotel-selection as the overnight or area-selection layer.",
+			"When a route includes an intermediate stop or overnight stay, make the ticket and hotel advice explicitly support each other.",
+		)
+	case has(TicketQuerySkill) && has(HotelSelectionSkill):
+		lines = append(lines,
+			"When ticket choices change the best station-side or airport-side lodging area, explain that relationship explicitly instead of recommending tickets and hotels separately.",
+		)
+	case has(TicketQuerySkill) && has(TripPlanningSkill):
+		lines = append(lines,
+			"Use ticket-query to produce concrete route candidates, then let trip-planning explain how those candidates shape the larger itinerary rhythm.",
+		)
 	case has(TripPlanningSkill) && has(TransportCompareSkill) && has(HotelSelectionSkill):
 		lines = append(lines,
 			"Plan the trip flow first, then anchor transport choices to arrival and departure constraints, and finally recommend lodging that supports that itinerary.",
