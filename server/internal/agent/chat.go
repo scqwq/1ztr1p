@@ -15,7 +15,6 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
-	einoopenai "github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
@@ -66,15 +65,9 @@ type EinoChatService struct {
 }
 
 func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, agentCfg config.AgentConfig, modelScopeCfg config.ModelScopeConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
-	// 创建ChatModel，使用OpenAI Chat Completions
-	chatModel, err := einoopenai.NewChatModel(ctx, &einoopenai.ChatModelConfig{
-		APIKey:  openAICfg.APIKey,
-		Model:   openAICfg.Model,
-		BaseURL: openAICfg.BaseURL,
-		ByAzure: openAICfg.ByAzure,
-	})
+	chatModel, err := newFailoverChatModel(ctx, openAICfg, logger)
 	if err != nil {
-		return nil, fmt.Errorf("create openai chat model: %w", err)
+		return nil, fmt.Errorf("create failover chat model: %w", err)
 	}
 	// 获取工具目录和清理函数
 	toolResultCache := database.NewRedisToolResultCache(redisClient, time.Duration(databaseCfg.RedisToolResultTTLMinutes)*time.Minute)
@@ -135,16 +128,22 @@ func (s *EinoChatService) Conversation() *memory.ConversationMemory {
 }
 
 func (s *EinoChatService) Prepare(ctx context.Context, messages []*schema.Message) ([]*schema.Message, *memory.Session, error) {
-	return s.prepareMessages(ctx, messages)
+	runtimeMessages, session, _, _, err := s.prepareMessages(ctx, messages)
+	return runtimeMessages, session, err
 }
 
 func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) (ChatResult, error) {
+	// 为了middleware 加载之前拿到占位符，放置在离信息最近的位置，让加载/等待时间最少
+	ctx = agentskill.WithRuntimeSkillTemplateData(ctx, messages)
+	// chat.go中串行，故加载之前一定能拿到占位符
 	// prepareMessages处理对话历史
-	runtimeMessages, session, err := s.prepareMessages(ctx, messages)
+	runtimeMessages, session, route, preparedCtx, err := s.prepareMessages(ctx, messages)
 	if err != nil {
 		s.logChatDebugError(ctx, "prepare_messages_failed", err)
 		return ChatResult{}, err
 	}
+	ctx = preparedCtx
+	ctx = agentskill.WithSelectedSkillReferences(ctx, route)
 
 	runner := adk.NewRunner(ctx, adk.RunnerConfig{Agent: s.agent})
 	iter := runner.Run(ctx, runtimeMessages)
@@ -195,6 +194,7 @@ func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) 
 // 返回值 ChatStream 是一个流接口，调用方可通过其逐步接收流式响应内容。
 func (s *EinoChatService) Stream(ctx context.Context, messages []*schema.Message) ChatStream {
 	//TODO memory
+	ctx = agentskill.WithRuntimeSkillTemplateData(ctx, messages)
 
 	chunks := make(chan ChatChunk)
 	errs := make(chan error, 1)
@@ -216,12 +216,14 @@ func (s *EinoChatService) Stream(ctx context.Context, messages []*schema.Message
 
 func (s *EinoChatService) runStream(ctx context.Context, messages []*schema.Message, chunks chan ChatChunk, errs chan error) {
 	// prepareMessages处理对话历史
-	runtimeMessages, session, err := s.prepareMessages(ctx, messages)
+	runtimeMessages, session, route, preparedCtx, err := s.prepareMessages(ctx, messages)
 	if err != nil {
 		s.logChatDebugError(ctx, "prepare_messages_stream_failed", err)
 		sendError(ctx, errs, err)
 		return
 	}
+	ctx = preparedCtx
+	ctx = agentskill.WithSelectedSkillReferences(ctx, route)
 
 	// 创建一个Runner，作为Agent运行的入口
 	runner := adk.NewRunner(ctx, adk.RunnerConfig{
@@ -429,40 +431,41 @@ func genUIChunksFromMessage(msg *schema.Message) []ChatChunk {
 }
 
 // === memory ===
-func (s *EinoChatService) prepareMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, *memory.Session, error) {
-	promptedMessages, err := s.prepareSkillPromptMessages(ctx, messages)
+func (s *EinoChatService) prepareMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, *memory.Session, agentskill.RouteResult, context.Context, error) {
+	promptedMessages, route, err := s.prepareSkillPromptMessages(ctx, messages)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, agentskill.RouteResult{}, ctx, err
 	}
 	if s.conversation == nil {
-		return promptedMessages, nil, nil
+		return promptedMessages, nil, route, ctx, nil
 	}
 	runtimeMessages, session, err := s.conversation.Prepare(ctx, promptedMessages)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, agentskill.RouteResult{}, ctx, err
 	}
-	return runtimeMessages, session, nil
+	return runtimeMessages, session, route, ctx, nil
 }
 
-// prepareSkillPromptMessages injects the active skill prompt for this turn.
-func (s *EinoChatService) prepareSkillPromptMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, error) {
+// 接入skill
+func (s *EinoChatService) prepareSkillPromptMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, agentskill.RouteResult, error) {
+	profiledMessages := buildPromptMessages(messages)
 	if s.executor == nil {
-		return messages, nil
+		return profiledMessages, agentskill.RouteResult{}, nil
 	}
 	route := agentskill.RouteResult{
-		PrimarySkills: []string{agentskill.NormalChatSkill},
-		Source:        "default",
-		Confidence:    1,
-		Reason:        "executor_without_router",
+		Skills:     []string{agentskill.NormalChatSkill},
+		Source:     "default",
+		Confidence: 1,
+		Reason:     "executor_without_router",
 	}
 	if s.router != nil {
 		resolved, err := s.router.Route(ctx, messages)
 		if err != nil {
-			return nil, err
+			return nil, agentskill.RouteResult{}, err
 		}
 		route = resolved
 	}
-	return s.executor.BuildPromptMessages(messages, route), nil
+	return s.executor.BuildPromptMessages(profiledMessages, route), route, nil
 }
 
 func (s *EinoChatService) persistReply(session *memory.Session, messages []*schema.Message, generated []*schema.Message, reply string) error {

@@ -7,11 +7,10 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// Executor compiles router output into the system prompt consumed by the main chat agent.
 const runtimeFrameworkPrompt = `
 You are operating inside 1zTrip's skill-driven execution framework.
-Always follow the selected primary skill as the main policy for this request.
-Treat addon skills as supplemental constraints and checks.
+Always follow the selected top-level skill as the main policy for this request.
+Treat selected references inside each skill as the most relevant workflow variants for this request.
 Prioritize safety, correctness, tool efficiency, and clear travel guidance.
 When location-specific downstream tools need a Location ID, first use the "city-search" tool.
 Before calling a tool, check conversation memory for recent equivalent tool results from the last 20 minutes and reuse them when still valid.
@@ -21,24 +20,22 @@ type Executor struct {
 	registry Registry
 }
 
-// NewExecutor loads the current skill registry used to expand routes into prompts.
 func NewExecutor() *Executor {
 	return &Executor{registry: NewRegistry()}
 }
 
-// BuildPrompt combines primary skills, addons, route metadata, and tool policy into one system prompt.
 func (e *Executor) BuildPrompt(route RouteResult) string {
-	primaries := e.normalizePrimaries(route.PrimarySkills)
-	addons := e.normalizeAddons(route.Addons)
-	plan := e.buildExecutionPlan(primaries, addons)
+	skills := e.normalizeSkills(route.Skills)
+	references := e.normalizeRouteReferences(route.References, skills)
+	plan := e.buildExecutionPlan(skills)
 
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(runtimeFrameworkPrompt))
 	b.WriteString("\n\n")
-	b.WriteString("Lead primary skill: ")
+	b.WriteString("Lead skill: ")
 	b.WriteString(plan.LeadPrimary.BusinessName)
 	b.WriteString("\n")
-	b.WriteString("Lead primary description: ")
+	b.WriteString("Lead skill description: ")
 	b.WriteString(plan.LeadPrimary.Description)
 	b.WriteString("\n")
 	if len(plan.Skills) > 0 {
@@ -48,16 +45,13 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 			b.WriteString(planned.EinoName)
 			b.WriteString(" <- ")
 			b.WriteString(planned.BusinessName)
-			b.WriteString(" (")
-			b.WriteString(planned.Role)
-			b.WriteString(")")
 			b.WriteString("\n")
 		}
 	}
-	if len(primaries) > 1 {
-		b.WriteString("Active business primary skill stack:\n")
-		for _, primary := range primaries {
-			def := e.registry.MustDefinition(primary)
+	if len(skills) > 1 {
+		b.WriteString("Active business skill stack:\n")
+		for _, skillName := range skills {
+			def := e.registry.MustDefinition(skillName)
 			b.WriteString("- ")
 			b.WriteString(def.Name)
 			b.WriteString(": ")
@@ -78,41 +72,49 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 	if route.Confidence > 0 {
 		b.WriteString(fmt.Sprintf("Route confidence: %.2f\n", route.Confidence))
 	}
-	// Surface the router's follow-up signal so the execution model considers clarification first.
 	if route.NeedFollowup {
 		b.WriteString("The router suggests a follow-up question may be needed before a detailed answer.\n")
 	}
 
 	b.WriteString("\nSkill execution policy:\n")
 	b.WriteString("- Use the Eino `skill` tool to load each recommended skill before drafting the final answer.\n")
-	b.WriteString("- Read primary-role skills first, then read addon-role skills as constraints.\n")
+	b.WriteString("- Within a loaded skill, prioritize the selected reference playbooks for this request.\n")
 	b.WriteString("- Do not dump raw skill content back to the user; absorb it and answer naturally.\n")
 	b.WriteString("- If a loaded skill conflicts with the current request, explain the conflict and resolve it conservatively.\n")
 
-	composition := e.buildPrimaryCompositionGuidance(primaries)
+	composition := e.buildSkillCompositionGuidance(skills)
 	if composition != "" {
-		b.WriteString("\nPrimary composition guidance:\n")
+		b.WriteString("\nSkill composition guidance:\n")
 		b.WriteString(composition)
 		b.WriteString("\n")
 	}
 
-	if len(addons) > 0 {
-		b.WriteString("\nActive business addon skills:\n")
-		for _, addon := range addons {
-			def := e.registry.MustDefinition(addon)
+	if len(references) > 0 {
+		b.WriteString("\nSelected references by skill:\n")
+		for _, skillName := range skills {
+			selected := references[skillName]
+			if len(selected) == 0 {
+				continue
+			}
 			b.WriteString("- ")
-			b.WriteString(def.Name)
+			b.WriteString(skillName)
 			b.WriteString(": ")
-			b.WriteString(def.Description)
+			parts := make([]string, 0, len(selected))
+			for _, referenceName := range selected {
+				reference, ok := e.registry.Reference(skillName, referenceName)
+				if !ok {
+					continue
+				}
+				parts = append(parts, reference.Name+" ("+reference.Description+")")
+			}
+			b.WriteString(strings.Join(parts, "; "))
 			b.WriteString("\n")
 		}
-
 	}
 
 	return strings.TrimSpace(b.String())
 }
 
-// BuildPromptMessages prepends the generated system message to the conversation.
 func (e *Executor) BuildPromptMessages(messages []*schema.Message, route RouteResult) []*schema.Message {
 	systemMessage := &schema.Message{
 		Role:    schema.System,
@@ -125,15 +127,14 @@ func (e *Executor) BuildPromptMessages(messages []*schema.Message, route RouteRe
 	return out
 }
 
-// normalizePrimaries ensures the executor always has at least one valid primary skill.
-func (e *Executor) normalizePrimaries(names []string) []string {
+func (e *Executor) normalizeSkills(names []string) []string {
 	if len(names) == 0 {
 		return []string{NormalChatSkill}
 	}
 	out := make([]string, 0, len(names))
 	seen := make(map[string]struct{}, len(names))
 	for _, name := range names {
-		if !e.registry.IsValidPrimary(name) {
+		if !e.registry.IsValidSkill(name) {
 			continue
 		}
 		if _, ok := seen[name]; ok {
@@ -151,52 +152,56 @@ func (e *Executor) normalizePrimaries(names []string) []string {
 	return out
 }
 
-// normalizeAddons removes invalid or duplicated addons before prompt generation.
-func (e *Executor) normalizeAddons(addons []string) []string {
-	if len(addons) == 0 {
+func (e *Executor) normalizeRouteReferences(references map[string][]string, skills []string) map[string][]string {
+	if len(references) == 0 || len(skills) == 0 {
 		return nil
 	}
-	out := make([]string, 0, len(addons))
-	seen := make(map[string]struct{}, len(addons))
-	for _, addon := range addons {
-		if !e.registry.IsValidAddon(addon) {
+	out := make(map[string][]string, len(references))
+	for _, skillName := range skills {
+		selected := references[skillName]
+		if len(selected) == 0 {
 			continue
 		}
-		if _, ok := seen[addon]; ok {
-			continue
+		items := make([]string, 0, len(selected))
+		seen := make(map[string]struct{}, len(selected))
+		for _, referenceName := range selected {
+			if !e.registry.IsValidReference(skillName, referenceName) {
+				continue
+			}
+			if _, ok := seen[referenceName]; ok {
+				continue
+			}
+			seen[referenceName] = struct{}{}
+			items = append(items, referenceName)
 		}
-		seen[addon] = struct{}{}
-		out = append(out, addon)
+		if len(items) > 0 {
+			out[skillName] = items
+		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }
 
-func (e *Executor) buildExecutionPlan(primaries []string, addons []string) ExecutionPlan {
-	planned := make([]PlannedSkill, 0, len(primaries)+len(addons))
-	seen := make(map[string]struct{}, len(primaries)+len(addons))
+func (e *Executor) buildExecutionPlan(skills []string) ExecutionPlan {
+	planned := make([]PlannedSkill, 0, len(skills))
+	seen := make(map[string]struct{}, len(skills))
 
-	appendSkill := func(name string, role string) {
-		def := e.registry.MustDefinition(name)
+	for _, skillName := range skills {
+		def := e.registry.MustDefinition(skillName)
 		if strings.TrimSpace(def.EinoSkill) == "" {
-			return
+			continue
 		}
 		if _, ok := seen[def.EinoSkill]; ok {
-			return
+			continue
 		}
 		seen[def.EinoSkill] = struct{}{}
 		planned = append(planned, PlannedSkill{
 			BusinessName: def.Name,
 			EinoName:     def.EinoSkill,
-			Role:         role,
 			Description:  def.Description,
 		})
-	}
-
-	for _, primary := range primaries {
-		appendSkill(primary, "primary")
-	}
-	for _, addon := range addons {
-		appendSkill(addon, "addon")
 	}
 
 	if len(planned) == 0 {
@@ -204,7 +209,6 @@ func (e *Executor) buildExecutionPlan(primaries []string, addons []string) Execu
 		planned = append(planned, PlannedSkill{
 			BusinessName: def.Name,
 			EinoName:     def.EinoSkill,
-			Role:         "primary",
 			Description:  def.Description,
 		})
 	}
@@ -215,16 +219,14 @@ func (e *Executor) buildExecutionPlan(primaries []string, addons []string) Execu
 	}
 }
 
-// buildPrimaryCompositionGuidance tells the model how to merge multiple primary
-// skills into one coherent answer instead of isolated sections.
-func (e *Executor) buildPrimaryCompositionGuidance(primaries []string) string {
-	if len(primaries) <= 1 {
+func (e *Executor) buildSkillCompositionGuidance(skills []string) string {
+	if len(skills) <= 1 {
 		return ""
 	}
 
 	has := func(name string) bool {
-		for _, primary := range primaries {
-			if primary == name {
+		for _, skillName := range skills {
+			if skillName == name {
 				return true
 			}
 		}
@@ -232,11 +234,24 @@ func (e *Executor) buildPrimaryCompositionGuidance(primaries []string) string {
 	}
 
 	lines := []string{
-		"Treat the first primary skill as the lead workflow and the remaining primary skills as co-objectives that must be satisfied in the same answer.",
-		"Do not answer each primary skill in isolation; synthesize one coherent travel recommendation.",
+		"Treat the first selected skill as the lead workflow and the remaining selected skills as co-objectives that must be satisfied in the same answer.",
+		"Do not answer each skill in isolation; synthesize one coherent travel recommendation.",
 	}
 
 	switch {
+	case has(TicketQuerySkill) && has(TripPlanningSkill) && has(HotelSelectionSkill):
+		lines = append(lines,
+			"Use ticket-query as the concrete transport search layer, trip-planning as the trip-flow layer, and hotel-selection as the overnight or area-selection layer.",
+			"When a route includes an intermediate stop or overnight stay, make the ticket and hotel advice explicitly support each other.",
+		)
+	case has(TicketQuerySkill) && has(HotelSelectionSkill):
+		lines = append(lines,
+			"When ticket choices change the best station-side or airport-side lodging area, explain that relationship explicitly instead of recommending tickets and hotels separately.",
+		)
+	case has(TicketQuerySkill) && has(TripPlanningSkill):
+		lines = append(lines,
+			"Use ticket-query to produce concrete route candidates, then let trip-planning explain how those candidates shape the larger itinerary rhythm.",
+		)
 	case has(TripPlanningSkill) && has(TransportCompareSkill) && has(HotelSelectionSkill):
 		lines = append(lines,
 			"Plan the trip flow first, then anchor transport choices to arrival and departure constraints, and finally recommend lodging that supports that itinerary.",
@@ -257,7 +272,7 @@ func (e *Executor) buildPrimaryCompositionGuidance(primaries []string) string {
 		)
 	default:
 		lines = append(lines,
-			"When primary skills overlap, resolve them in the order listed and explicitly call out any trade-offs between them.",
+			"When skills overlap, resolve them in the order listed and explicitly call out any trade-offs between them.",
 		)
 	}
 

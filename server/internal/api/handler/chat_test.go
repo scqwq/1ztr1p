@@ -12,7 +12,9 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
+	streamprotect "github.com/aimmetal-tech/1ztrip/server/internal/agent/stream_protect"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
 )
@@ -89,6 +91,9 @@ func TestStreamCompletionWritesOpenAICompatibleChunks(t *testing.T) {
 	}
 	if got := rec.Header().Get("X-Accel-Buffering"); got != "no" {
 		t.Fatalf("X-Accel-Buffering = %q, want no", got)
+	}
+	if got := rec.Header().Get("X-Stream-Id"); got == "" {
+		t.Fatal("X-Stream-Id header is empty")
 	}
 }
 
@@ -254,6 +259,77 @@ func TestStreamCompletionRejectsWhenStreamLimitIsFull(t *testing.T) {
 	}
 }
 
+func TestOpenProtectedSubscriptionResumesWithoutRestartingModel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	release := make(chan struct{})
+	service := fakeChatService{
+		streamFunc: func(context.Context, []*schema.Message) agent.ChatStream {
+			chunks := make(chan agent.ChatChunk, 2)
+			errs := make(chan error)
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "first"}
+			go func() {
+				<-release
+				chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: " second"}
+				close(chunks)
+				close(errs)
+			}()
+			return agent.ChatStream{Chunks: chunks, Errors: errs}
+		},
+	}
+	h := NewChatHandler(service)
+
+	initialReq := model.ChatRequest{Stream: true}
+	messages := []*schema.Message{{Role: schema.User, Content: "hello"}}
+	initialSub, _, err := h.openProtectedSubscription(context.Background(), initialReq, messages, 1)
+	if err != nil {
+		t.Fatalf("openProtectedSubscription(initial) error = %v", err)
+	}
+
+	first := expectStreamProtectEvent(t, initialSub.Events)
+	if first.Chunk.Content != "first" || first.Offset != 0 {
+		t.Fatalf("first event = %+v", first)
+	}
+	initialSub.Close()
+
+	close(release)
+
+	streamID := initialSub.StreamID
+	resumeReq := model.ChatRequest{
+		Stream:         true,
+		StreamResumeID: &streamID,
+		StreamOffset:   1,
+	}
+	resumedSub, _, err := h.openProtectedSubscription(context.Background(), resumeReq, nil, 1)
+	if err != nil {
+		t.Fatalf("openProtectedSubscription(resume) error = %v", err)
+	}
+	defer resumedSub.Close()
+
+	second := expectStreamProtectEvent(t, resumedSub.Events)
+	if second.Chunk.Content != " second" || second.Offset != 1 {
+		t.Fatalf("second event = %+v", second)
+	}
+	done := expectStreamProtectEvent(t, resumedSub.Events)
+	if !done.Done || done.Err != nil {
+		t.Fatalf("done event = %+v", done)
+	}
+}
+
+func TestStreamResumeRequestReturnsNotFound(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	h := NewChatHandler(fakeChatService{})
+	rec := serveChatRequest(h, `{"stream":true,"stream_resume_id":"missing","stream_offset":0}`)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNotFound, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"errcode":10002`) {
+		t.Fatalf("body missing resource not found errcode:\n%s", rec.Body.String())
+	}
+}
+
 func TestCreateCompletionSuccessRemainsOpenAICompatible(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -274,6 +350,76 @@ func TestCreateCompletionSuccessRemainsOpenAICompatible(t *testing.T) {
 	}
 	if strings.Contains(body, `"errcode"`) {
 		t.Fatalf("chat success should not be wrapped:\n%s", body)
+	}
+}
+
+func TestCreateJSONCompletionWrapsAssistantContentAsJSONString(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	h := NewChatHandler(fakeChatService{
+		chatFunc: func(context.Context, []*schema.Message) (agent.ChatResult, error) {
+			return agent.ChatResult{Content: "hello \"json\"\nworld"}, nil
+		},
+	})
+	h.id = func() string { return "chatcmpl-test" }
+	h.now = func() time.Time { return time.Unix(10, 0) }
+
+	rec := serveChatJSONRequest(h, `{"model":"test-model","messages":[{"role":"user","content":"hello"}]}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var body model.ChatCompletionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("response is not JSON: %v", err)
+	}
+	if len(body.Choices) != 1 {
+		t.Fatalf("choices len = %d, want 1", len(body.Choices))
+	}
+	if body.Choices[0].Message.Role != "assistant" {
+		t.Fatalf("message role = %q, want assistant", body.Choices[0].Message.Role)
+	}
+	const want = "{\"role\":\"assistant\",\"message\":\"hello \\\"json\\\"\\nworld\"}"
+	if body.Choices[0].Message.Content != want {
+		t.Fatalf("message content = %q, want %q", body.Choices[0].Message.Content, want)
+	}
+}
+
+func TestStreamJSONCompletionWritesJSONWrappedChunks(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	service := fakeChatService{
+		streamFunc: func(context.Context, []*schema.Message) agent.ChatStream {
+			chunks := make(chan agent.ChatChunk, 2)
+			errs := make(chan error)
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "hello \"json\""}
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "\nworld"}
+			close(chunks)
+			close(errs)
+			return agent.ChatStream{Chunks: chunks, Errors: errs}
+		},
+	}
+	h := NewChatHandler(service)
+	h.id = func() string { return "chatcmpl-test" }
+	h.now = func() time.Time { return time.Unix(10, 0) }
+
+	rec := serveChatJSONRequest(h, `{"model":"test-model","stream":true,"messages":[{"role":"user","content":"hello"}]}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`"role":"assistant"`,
+		`{\"role\":\"assistant\",\"message\":\"`,
+		`hello \\\"json\\\"`,
+		`\nworld`,
+		`\"}`,
+		`data: [DONE]`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q:\n%s", want, body)
+		}
 	}
 }
 
@@ -319,4 +465,34 @@ func serveChatRequest(h *ChatHandler, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	return rec
+}
+
+func serveChatJSONRequest(h *ChatHandler, body string) *httptest.ResponseRecorder {
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(middleware.ContextUserIDKey, "1")
+		c.Next()
+	})
+	router.POST("/v1/chat/completions/json", h.CreateJSONCompletion)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions/json", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+func expectStreamProtectEvent(t *testing.T, events <-chan streamprotect.Event) streamprotect.Event {
+	t.Helper()
+
+	select {
+	case event, ok := <-events:
+		if !ok {
+			t.Fatal("events channel closed early")
+		}
+		return event
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for protected stream event")
+		return streamprotect.Event{}
+	}
 }

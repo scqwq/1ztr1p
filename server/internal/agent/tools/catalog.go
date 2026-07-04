@@ -48,6 +48,10 @@ func ToolsCatalog(cache database.ToolResultCache, agentCfg config.AgentConfig, m
 	if err != nil {
 		return nil, nil, err
 	}
+	jsonOutputTool, err := NewJSONOutputTool()
+	if err != nil {
+		return nil, nil, err
+	}
 
 	baseTools := []tool.BaseTool{
 		citySearchTool,
@@ -58,6 +62,7 @@ func ToolsCatalog(cache database.ToolResultCache, agentCfg config.AgentConfig, m
 		findSplitTicketPlansTool,
 		validateTicketPlanTool,
 		genUITool,
+		jsonOutputTool,
 	}
 
 	mcpTools, cleanup, err := new12306MCPTools(context.Background())

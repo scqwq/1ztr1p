@@ -4,7 +4,6 @@ package skill
 type PlannedSkill struct {
 	BusinessName string
 	EinoName     string
-	Role         string
 	Description  string
 }
 
