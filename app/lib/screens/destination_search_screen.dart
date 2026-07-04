@@ -81,13 +81,11 @@ class _DestinationSearchScreenState
   }
 
   void _openDraft({required String name, required String subtitle}) {
-    final prompt =
-        '请帮我规划$name旅行，目的地是$subtitle。请先整理适合游玩的区域、地点和可执行路线。请用清晰小节输出，便于前端渲染成卡片和时间线。';
     pushAppRoute<void>(
       context,
       AppRoutes.asyncPlan,
-      extra: AsyncPlanRouteExtra(initialPrompt: prompt),
-      fallbackBuilder: (_) => AsyncPlanScreen(initialPrompt: prompt),
+      extra: AsyncPlanRouteExtra(initialDestination: name),
+      fallbackBuilder: (_) => AsyncPlanScreen(initialDestination: name),
     );
   }
 

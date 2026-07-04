@@ -39,8 +39,14 @@ definitions:
         $ref: '#/definitions/asyncjob.TaskError'
       graph:
         $ref: '#/definitions/asyncjob.AsyncGraph'
+      plan_type:
+        example: async_plan
+        type: string
       presentation:
         $ref: '#/definitions/asyncjob.AsyncPlanPresentation'
+      prompt:
+        example: 帮我规划杭州两日游
+        type: string
       result:
         example: Trip plan content
         type: string
@@ -50,6 +56,21 @@ definitions:
         allOf:
         - $ref: '#/definitions/asyncjob.Status'
         example: running
+      ticket_choices:
+        $ref: '#/definitions/asyncjob.TicketChoices'
+      ticket_choices_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
+      title:
+        example: 杭州两日游
+        type: string
+      trip_choices:
+        $ref: '#/definitions/asyncjob.TripChoices'
+      trip_choices_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
+      trip_route:
+        $ref: '#/definitions/asyncjob.TripRoute'
+      trip_route_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
       updated_at:
         type: string
     type: object
@@ -613,11 +634,145 @@ definitions:
     - StatusRunning
     - StatusSucceeded
     - StatusFailed
+  asyncjob.StructuredResultError:
+    properties:
+      attempt:
+        type: integer
+      message:
+        type: string
+      type:
+        type: string
+    type: object
   asyncjob.TaskError:
     properties:
       errcode:
         $ref: '#/definitions/constants.ErrCode'
       errmsg:
+        type: string
+    type: object
+  asyncjob.TicketChoice:
+    properties:
+      arrival:
+        type: string
+      dest:
+        type: string
+      duration:
+        type: string
+      price:
+        type: string
+      risk:
+        type: string
+      seat:
+        type: string
+      source:
+        type: string
+      time:
+        type: string
+      train_number:
+        type: string
+    type: object
+  asyncjob.TicketChoices:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/asyncjob.TicketChoice'
+        type: array
+    type: object
+  asyncjob.TripChoice:
+    properties:
+      category:
+        type: string
+      duration:
+        type: string
+      index:
+        type: integer
+      place:
+        type: string
+      time:
+        type: string
+    type: object
+  asyncjob.TripChoices:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/asyncjob.TripChoice'
+        type: array
+    type: object
+  asyncjob.TripRoute:
+    properties:
+      days:
+        items:
+          $ref: '#/definitions/asyncjob.TripRouteDay'
+        type: array
+      destination:
+        type: string
+      source_status:
+        $ref: '#/definitions/asyncjob.TripRouteSourceStatus'
+      summary:
+        type: string
+      title:
+        type: string
+    type: object
+  asyncjob.TripRouteDay:
+    properties:
+      date:
+        type: string
+      label:
+        type: string
+      segments:
+        items:
+          $ref: '#/definitions/asyncjob.TripRouteSegment'
+        type: array
+      stops:
+        items:
+          $ref: '#/definitions/asyncjob.TripRouteStop'
+        type: array
+      theme:
+        type: string
+    type: object
+  asyncjob.TripRouteSegment:
+    properties:
+      distance_meters:
+        type: integer
+      duration:
+        type: string
+      from_id:
+        type: string
+      mode:
+        type: string
+      to_id:
+        type: string
+    type: object
+  asyncjob.TripRouteSourceStatus:
+    properties:
+      description:
+        type: string
+      live_data_available:
+        type: boolean
+    type: object
+  asyncjob.TripRouteStop:
+    properties:
+      category:
+        type: string
+      description:
+        type: string
+      duration:
+        type: string
+      end_time:
+        type: string
+      id:
+        type: string
+      index:
+        type: integer
+      lat:
+        type: number
+      lng:
+        type: number
+      name:
+        type: string
+      poi_id:
+        type: string
+      start_time:
         type: string
     type: object
   constants.ErrCode:
@@ -900,6 +1055,39 @@ definitions:
       use_tools:
         type: boolean
     type: object
+  model.TicketAsyncRequest:
+    properties:
+      accept_transfer:
+        example: true
+        type: boolean
+      arrival:
+        example: 大连北
+        type: string
+      conversation_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      dest:
+        example: 北京南
+        type: string
+      latest_arrival:
+        example: "20:00"
+        type: string
+      max_budget_cny:
+        example: "800"
+        type: string
+      notes:
+        example: 尽量少换乘
+        type: string
+      preference:
+        example: 价格优先
+        type: string
+      seat_types:
+        example: 二等座
+        type: string
+      travel_date:
+        example: "2026-07-10"
+        type: string
+    type: object
   model.ToolCallChunk:
     properties:
       function:
@@ -909,6 +1097,31 @@ definitions:
       index:
         type: integer
       type:
+        type: string
+    type: object
+  model.TripAsyncRequest:
+    properties:
+      conversation_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      dest:
+        example: 大连市
+        type: string
+      end_date:
+        example: "2026-07-13"
+        type: string
+      notes:
+        example: 想要轻松一点的路线
+        type: string
+      preferences:
+        example:
+        - 经典必玩
+        - 吃吃喝喝
+        items:
+          type: string
+        type: array
+      start_date:
+        example: "2026-07-10"
         type: string
     type: object
 info:
@@ -1093,6 +1306,82 @@ paths:
       summary: Rename conversation
       tags:
       - conversations
+  /agent/tickets/async:
+    post:
+      consumes:
+      - application/json
+      description: Starts a train-ticket planning task from structured ticket fields.
+        The server renders the Agent prompt with Go text/template and returns an async
+        task snapshot.
+      parameters:
+      - description: Ticket planning request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.TicketAsyncRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/apidoc.AsyncSnapshotResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create async ticket planning task
+      tags:
+      - async
+  /agent/trips/async:
+    post:
+      consumes:
+      - application/json
+      description: Starts a travel planning task from structured trip fields. The
+        server renders the Agent prompt with Go text/template and returns an async
+        task snapshot.
+      parameters:
+      - description: Trip planning request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.TripAsyncRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/apidoc.AsyncSnapshotResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create async trip planning task
+      tags:
+      - async
   /agent/v1/chat/completions:
     post:
       consumes:

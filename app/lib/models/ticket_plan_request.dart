@@ -30,14 +30,11 @@ class TicketPlanRequest {
       : '优先直达；只有直达不可用或明显劣于中转方案时才给出中转备选。';
 
   Map<String, Object?> toJson() => {
-    'origin': origin,
-    'destination': destination,
+    'dest': origin,
+    'arrival': destination,
     'travel_date': travelDate,
-    'display_date': displayDate,
-    'objective': objective,
     'preference': preference,
     'accept_transfer': acceptTransfer,
-    'transfer_policy': transferPolicy,
     if (budget.isNotEmpty) 'max_budget_cny': budget,
     if (seat.isNotEmpty) 'seat_types': seat,
     if (latestArrival.isNotEmpty) 'latest_arrival': latestArrival,

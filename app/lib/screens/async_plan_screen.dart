@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:f_1ztrip/errors/app_error.dart';
+import 'package:f_1ztrip/logging/app_logger.dart';
 import 'package:f_1ztrip/genui/a2ui_helpers.dart';
 import 'package:f_1ztrip/genui/catalog_items.dart';
 import 'package:f_1ztrip/models/async_plan_presentation.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
+import 'package:f_1ztrip/models/trip_plan_request.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
 import 'package:f_1ztrip/providers/message_center_provider.dart';
 import 'package:f_1ztrip/router/app_router.dart';
@@ -14,10 +16,10 @@ import 'package:f_1ztrip/screens/user_profile_screen.dart';
 import 'package:f_1ztrip/services/api_error.dart';
 import 'package:f_1ztrip/services/api_service.dart';
 import 'package:f_1ztrip/utils/date_format.dart';
-import 'package:f_1ztrip/widgets/app_markdown.dart';
 import 'package:f_1ztrip/widgets/app_toast.dart';
 import 'package:f_1ztrip/widgets/plan_html_webview.dart';
 import 'package:f_1ztrip/widgets/travel_ui.dart';
+import 'package:f_1ztrip/widgets/trip_route_map_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_advanced_drawer/flutter_advanced_drawer.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +28,7 @@ import 'package:genui/genui.dart' as genui;
 
 class AsyncPlanScreen extends ConsumerStatefulWidget {
   final String? initialPrompt;
+  final String? initialDestination;
   final bool autoSubmit;
   final String? initialAsyncId;
   final String? initialTitle;
@@ -34,6 +37,7 @@ class AsyncPlanScreen extends ConsumerStatefulWidget {
   const AsyncPlanScreen({
     super.key,
     this.initialPrompt,
+    this.initialDestination,
     this.autoSubmit = false,
     this.initialAsyncId,
     this.initialTitle,
@@ -45,7 +49,9 @@ class AsyncPlanScreen extends ConsumerStatefulWidget {
 }
 
 class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
-  final _promptController = TextEditingController();
+  static final _log = AppLogger.forModule('AsyncPlan');
+  final _destController = TextEditingController();
+  final _notesController = TextEditingController();
   final _scrollController = ScrollController();
   final _drawerController = AdvancedDrawerController();
   late genui.SurfaceController _surfaceController;
@@ -57,7 +63,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
   String? _retryFailure;
   DateTime? _lastCheckedAt;
   DateTimeRange? _selectedDateRange;
-  String? _datePromptToken;
+  final Set<String> _selectedPreferences = {};
   bool _isSubmitting = false;
   bool _isQuerying = false;
   bool _isLoadingTasks = false;
@@ -66,15 +72,20 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
   void initState() {
     super.initState();
     _surfaceController = genui.SurfaceController(catalogs: [travelCatalog()]);
-    final initialPrompt = widget.initialPrompt?.trim();
-    if (initialPrompt != null && initialPrompt.isNotEmpty) {
-      _promptController.text = initialPrompt;
-      _promptController.selection = TextSelection.collapsed(
-        offset: initialPrompt.length,
-      );
-      if (widget.autoSubmit) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _submitPlan());
+    final initialDestination = widget.initialDestination?.trim();
+    if (initialDestination != null && initialDestination.isNotEmpty) {
+      _destController.text = initialDestination;
+    } else {
+      final initialPrompt = widget.initialPrompt?.trim();
+      if (initialPrompt != null && initialPrompt.isNotEmpty) {
+        _destController.text = _destinationFromInitialPrompt(initialPrompt);
+        _notesController.text = initialPrompt;
       }
+    }
+    if (widget.autoSubmit &&
+        (widget.ticketRequest != null ||
+            _destController.text.trim().isNotEmpty)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _submitPlan());
     }
     final initialAsyncId = widget.initialAsyncId?.trim();
     if (initialAsyncId != null && initialAsyncId.isNotEmpty) {
@@ -85,7 +96,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
           asyncId: initialAsyncId,
           title: widget.initialTitle?.trim().isNotEmpty == true
               ? widget.initialTitle!.trim()
-              : '异步规划任务',
+              : '规划任务',
         ),
       );
       WidgetsBinding.instance.addPostFrameCallback(
@@ -98,7 +109,8 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
   @override
   void dispose() {
     _stopPolling();
-    _promptController.dispose();
+    _destController.dispose();
+    _notesController.dispose();
     _scrollController.dispose();
     _drawerController.dispose();
     _surfaceController.dispose();
@@ -126,7 +138,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
         fallbackTitle: '任务列表加载失败',
         fallbackMessage: '暂时无法加载历史任务。',
       );
-      logAppError(error);
+      logAppError(error, module: 'AsyncPlan');
       showErrorToast(context, error);
     } finally {
       if (mounted) {
@@ -136,8 +148,11 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
   }
 
   Future<void> _submitPlan() async {
-    final prompt = _promptController.text.trim();
-    if (prompt.isEmpty || _isSubmitting) return;
+    final ticketRequest = widget.ticketRequest;
+    final tripRequest = ticketRequest == null ? _buildTripRequest() : null;
+    if ((tripRequest == null && ticketRequest == null) || _isSubmitting) {
+      return;
+    }
 
     _stopPolling();
     setState(() {
@@ -147,19 +162,23 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
       _lastCheckedAt = null;
     });
 
+    _log.info('Submitting async plan task');
     try {
       final api = ref.read(apiServiceProvider);
-      final task = await api.createAsyncPlan(prompt);
+      final task = ticketRequest == null
+          ? await api.createTripAsyncPlan(tripRequest!)
+          : await api.createTicketAsyncPlan(ticketRequest);
       if (!mounted) return;
       final checkedAt = DateTime.now();
       setState(() {
         _selectTask(
           task,
-          title: _taskTitleFromPrompt(prompt),
+          title: _initialTaskTitle(tripRequest, ticketRequest),
           checkedAt: checkedAt,
         );
       });
       _syncPolling(task);
+      _log.info('Async plan task created asyncId=${task.asyncId}');
       await _queryTask(asyncId: task.asyncId);
     } catch (e, stackTrace) {
       if (!mounted) return;
@@ -167,10 +186,10 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
         e,
         area: 'ASYNC-CREATE',
         stackTrace: stackTrace,
-        fallbackTitle: '异步任务创建失败',
+        fallbackTitle: '规划任务创建失败',
         fallbackMessage: '暂时无法下发规划任务，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'AsyncPlan');
       showErrorToast(context, error);
       setState(() => _retryFailure = 'submit');
     } finally {
@@ -207,9 +226,9 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
         area: 'ASYNC-QUERY',
         stackTrace: stackTrace,
         fallbackTitle: '查询失败',
-        fallbackMessage: '暂时无法查询异步任务，请稍后重试。',
+        fallbackMessage: '暂时无法查询规划任务，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'AsyncPlan');
       showErrorToast(context, error);
       _stopPolling();
       setState(() => _retryFailure = 'query');
@@ -230,6 +249,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
 
   void _startPolling() {
     if (_pollTimer?.isActive == true) return;
+    _log.info('Started async task polling');
     _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!_isQuerying && _selectedAsyncId != null) {
         _queryTask(asyncId: _selectedAsyncId);
@@ -238,6 +258,9 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
   }
 
   void _stopPolling() {
+    if (_pollTimer != null) {
+      _log.info('Stopped async task polling');
+    }
     _pollTimer?.cancel();
     _pollTimer = null;
   }
@@ -297,7 +320,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
         fallbackTitle: '删除失败',
         fallbackMessage: '暂时无法删除任务，请稍后重试。',
       );
-      logAppError(error);
+      logAppError(error, module: 'AsyncPlan');
       showErrorToast(context, error);
       setState(() {
         final insertAt = index.clamp(0, _tasks.length);
@@ -319,7 +342,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
         : _taskById(task.asyncId)?.title;
     final tracked = _TrackedAsyncTask(
       task: task,
-      title: title ?? '异步规划任务',
+      title: title ?? '规划任务',
       lastCheckedAt: _taskById(task.asyncId)?.lastCheckedAt,
     );
     final index = _tasks.indexWhere(
@@ -333,12 +356,11 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
   }
 
   void _selectTask(AsyncTask task, {String? title, DateTime? checkedAt}) {
-    final effectiveTitle = title ??
-        (task.title?.trim().isNotEmpty == true
-            ? task.title!.trim()
-            : null) ??
+    final effectiveTitle =
+        title ??
+        (task.title?.trim().isNotEmpty == true ? task.title!.trim() : null) ??
         _taskById(task.asyncId)?.title ??
-        '异步规划任务';
+        '规划任务';
     final tracked = _TrackedAsyncTask(
       task: task,
       title: effectiveTitle,
@@ -375,7 +397,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
 
   void _recordTaskResult(AsyncTask task) {
     if (task.status != 'succeeded' && task.status != 'failed') return;
-    final title = _taskById(task.asyncId)?.title ?? '异步规划任务';
+    final title = _taskById(task.asyncId)?.title ?? '规划任务';
     ref
         .read(messageCenterProvider.notifier)
         .recordAsyncTaskResult(task: task, title: title);
@@ -415,34 +437,39 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
     );
     if (picked == null) return;
 
-    final token = _formatDateRangeToken(picked);
-    _replaceDatePromptToken(token);
+    setState(() => _selectedDateRange = picked);
+  }
+
+  void _togglePreference(String preference) {
     setState(() {
-      _selectedDateRange = picked;
-      _datePromptToken = token;
+      if (_selectedPreferences.contains(preference)) {
+        _selectedPreferences.remove(preference);
+      } else {
+        _selectedPreferences.add(preference);
+      }
     });
   }
 
-  void _replaceDatePromptToken(String token) {
-    final oldToken = _datePromptToken;
-    final current = _promptController.text.trim();
-    final next = oldToken != null && current.contains(oldToken)
-        ? current.replaceFirst(oldToken, token)
-        : current.isEmpty
-        ? token
-        : '$current，$token';
-    _promptController.text = next;
-    _promptController.selection = TextSelection.collapsed(offset: next.length);
+  TripPlanRequest? _buildTripRequest() {
+    final dest = _destController.text.trim();
+    if (dest.isEmpty) {
+      showErrorMessageToast(context, '请先填写目的地。', title: '缺少目的地');
+      return null;
+    }
+    final range = _selectedDateRange;
+    return TripPlanRequest(
+      dest: dest,
+      startDate: range == null ? '' : _formatMachineDate(range.start),
+      endDate: range == null ? '' : _formatMachineDate(range.end),
+      preferences: _selectedPreferences.toList(growable: false),
+      notes: _notesController.text.trim(),
+    );
   }
 
-  String _formatDateRangeToken(DateTimeRange range) {
-    return '${_formatDate(range.start)} - ${_formatDate(range.end)}';
-  }
-
-  String _formatDate(DateTime value) {
+  String _formatMachineDate(DateTime value) {
     final local = value.toLocal();
     String two(int number) => number.toString().padLeft(2, '0');
-    return '${local.year}年${two(local.month)}月${two(local.day)}日';
+    return '${local.year}-${two(local.month)}-${two(local.day)}';
   }
 
   @override
@@ -526,7 +553,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
                   const ZTripBrandMark(size: 32),
                   const Gap(10),
                   Text(
-                    '简旅异步规划',
+                    '简旅规划',
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
@@ -543,40 +570,60 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
                       key: const Key('async_plan_scroll'),
                       controller: _scrollController,
                       padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
-                      children: [
-                        _PlanRequestPanel(
-                          controller: _promptController,
-                          selectedDateRange: _selectedDateRange,
-                          isSubmitting: _isSubmitting,
-                          onSubmit: _submitPlan,
-                          onSelectDateRange: _selectDateRange,
-                        ),
-                        if (widget.ticketRequest != null) ...[
-                          const Gap(12),
-                          _TicketRequestSummary(request: widget.ticketRequest!),
-                        ],
-                        if (_retryFailure != null) ...[
-                          const Gap(12),
-                          _RetryNotice(
-                            label: _retryFailure == 'submit'
-                                ? '下发没有成功'
-                                : '查询没有成功',
-                            onRetry: _retryFailure == 'submit'
-                                ? _submitPlan
-                                : () => _queryTask(),
-                          ),
-                        ],
-                        const Gap(16),
-                        _TaskSummary(task: task, lastCheckedAt: _lastCheckedAt),
-                        const Gap(12),
-                        _AsyncPlanningGraphView(task: task),
-                        const Gap(12),
-                        _ResultPanel(
-                          task: task,
-                          surfaceController: _surfaceController,
-                          surfaceIds: _surfaceIds,
-                        ),
-                      ],
+                      children: task == null
+                          ? [
+                              _PlanRequestPanel(
+                                destController: _destController,
+                                notesController: _notesController,
+                                selectedDateRange: _selectedDateRange,
+                                selectedPreferences: _selectedPreferences,
+                                isSubmitting: _isSubmitting,
+                                onSubmit: _submitPlan,
+                                onSelectDateRange: _selectDateRange,
+                                onTogglePreference: _togglePreference,
+                              ),
+                              if (widget.ticketRequest != null) ...[
+                                const Gap(12),
+                                _TicketRequestSummary(
+                                  request: widget.ticketRequest!,
+                                ),
+                              ],
+                              if (_retryFailure != null) ...[
+                                const Gap(12),
+                                _RetryNotice(
+                                  label: _retryFailure == 'submit'
+                                      ? '下发没有成功'
+                                      : '查询没有成功',
+                                  onRetry: _retryFailure == 'submit'
+                                      ? _submitPlan
+                                      : () => _queryTask(),
+                                ),
+                              ],
+                            ]
+                          : [
+                              _TaskSummary(
+                                task: task,
+                                lastCheckedAt: _lastCheckedAt,
+                              ),
+                              if (_retryFailure != null) ...[
+                                const Gap(12),
+                                _RetryNotice(
+                                  label: _retryFailure == 'submit'
+                                      ? '下发没有成功'
+                                      : '查询没有成功',
+                                  onRetry: _retryFailure == 'submit'
+                                      ? _submitPlan
+                                      : () => _queryTask(),
+                                ),
+                              ],
+                              const Gap(12),
+                              _ResultPanel(
+                                task: task,
+                                destination: _destController.text,
+                                surfaceController: _surfaceController,
+                                surfaceIds: _surfaceIds,
+                              ),
+                            ],
                     ),
                   ),
                 );
@@ -640,10 +687,24 @@ class _TrackedAsyncTask {
   }
 }
 
-String _taskTitleFromPrompt(String prompt) {
-  final compact = prompt.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (compact.isEmpty) return '异步规划任务';
-  return compact.length > 18 ? '${compact.substring(0, 18)}...' : compact;
+String _destinationFromInitialPrompt(String prompt) {
+  final destMatch = RegExp(r'目的地是([^。！!，,]+)').firstMatch(prompt);
+  final travelMatch = RegExp(r'规划([^，。！!]+)旅行').firstMatch(prompt);
+  final value = destMatch?.group(1) ?? travelMatch?.group(1) ?? prompt;
+  final compact = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (compact.runes.length <= 18) return compact;
+  return String.fromCharCodes(compact.runes.take(18));
+}
+
+String _initialTaskTitle(
+  TripPlanRequest? tripRequest,
+  TicketPlanRequest? ticketRequest,
+) {
+  if (ticketRequest != null) {
+    return '${ticketRequest.origin} 到 ${ticketRequest.destination} 车票规划';
+  }
+  final dest = tripRequest?.dest.trim() ?? '';
+  return dest.isEmpty ? '规划任务' : '$dest旅行规划';
 }
 
 class _AsyncTaskDrawer extends StatelessWidget {
@@ -678,7 +739,7 @@ class _AsyncTaskDrawer extends StatelessWidget {
                 const Gap(10),
                 Expanded(
                   child: Text(
-                    '异步规划',
+                    '我的规划',
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       color: colorScheme.onPrimaryContainer,
                       fontWeight: FontWeight.w900,
@@ -897,7 +958,7 @@ class _EmptyAsyncTasks extends StatelessWidget {
                 ),
                 const Gap(6),
                 Text(
-                  '下发一个异步规划后，可以在这里切换查看状态。',
+                  '下发一个规划后，可以在这里切换查看状态。',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
@@ -913,165 +974,155 @@ class _EmptyAsyncTasks extends StatelessWidget {
 }
 
 class _PlanRequestPanel extends StatelessWidget {
-  final TextEditingController controller;
+  final TextEditingController destController;
+  final TextEditingController notesController;
   final DateTimeRange? selectedDateRange;
+  final Set<String> selectedPreferences;
   final bool isSubmitting;
   final VoidCallback onSubmit;
   final VoidCallback onSelectDateRange;
+  final ValueChanged<String> onTogglePreference;
 
   const _PlanRequestPanel({
-    required this.controller,
+    required this.destController,
+    required this.notesController,
     required this.selectedDateRange,
+    required this.selectedPreferences,
     required this.isSubmitting,
     required this.onSubmit,
     required this.onSelectDateRange,
+    required this.onTogglePreference,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '你想去哪里？',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.black,
-                foregroundColor: Colors.white,
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 12,
-                ),
-              ),
-              onPressed: isSubmitting ? null : onSubmit,
-              child: const Text('创建空计划'),
-            ),
-          ],
-        ),
-        const Gap(14),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: [
-              BoxShadow(
-                color: colorScheme.shadow.withValues(alpha: 0.06),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
+    final selectedText = selectedPreferences.isEmpty
+        ? '未选择偏好'
+        : selectedPreferences.join('、');
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colorScheme.outlineVariant),
+        boxShadow: [
+          BoxShadow(
+            color: colorScheme.shadow.withValues(alpha: 0.05),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
           ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _PromptToken(
-                      label: '大连市',
-                      onTap: () => _appendPromptToken(controller, '大连市'),
+                Icon(Icons.route_rounded, color: colorScheme.primary),
+                const Gap(8),
+                Expanded(
+                  child: Text(
+                    '创建旅行规划',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w900,
                     ),
-                  ],
-                ),
-                const Gap(10),
-                TextField(
-                  key: const Key('async_prompt_input'),
-                  controller: controller,
-                  minLines: 2,
-                  maxLines: 5,
-                  decoration: const InputDecoration(
-                    hintText: '输入目的地或告诉我你的想法',
-                    prefixIcon: Icon(Icons.auto_awesome_rounded),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
                   ),
-                  textInputAction: TextInputAction.newline,
                 ),
               ],
             ),
-          ),
-        ),
-        const Gap(26),
-        Text(
-          '你想去多久？',
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900),
-        ),
-        const Gap(12),
-        _DateRangeSelector(
-          selectedDateRange: selectedDateRange,
-          onTap: onSelectDateRange,
-        ),
-        const Gap(26),
-        Text(
-          '旅行偏好',
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900),
-        ),
-        const Gap(12),
-        _PreferenceChips(controller: controller),
-        const Gap(28),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            key: const Key('async_submit_button'),
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.black,
-              foregroundColor: Colors.white,
-              minimumSize: const Size.fromHeight(56),
-              shape: const StadiumBorder(),
-            ),
-            onPressed: isSubmitting ? null : onSubmit,
-            icon: isSubmitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
+            const Gap(12),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 620;
+                final fields = [
+                  TextField(
+                    key: const Key('async_dest_input'),
+                    controller: destController,
+                    decoration: const InputDecoration(
+                      labelText: '目的地',
+                      hintText: '例如：大连市',
+                      prefixIcon: Icon(Icons.place_rounded),
+                      border: OutlineInputBorder(),
                     ),
-                  )
-                : const Icon(Icons.route_rounded),
-            label: const Text('智能规划'),
-          ),
+                    textInputAction: TextInputAction.next,
+                  ),
+                  _DateRangeSelector(
+                    selectedDateRange: selectedDateRange,
+                    onTap: onSelectDateRange,
+                  ),
+                ];
+                if (!wide) {
+                  return Column(
+                    children: [fields[0], const Gap(10), fields[1]],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: fields[0]),
+                    const Gap(10),
+                    Expanded(child: fields[1]),
+                  ],
+                );
+              },
+            ),
+            const Gap(12),
+            _PreferenceChips(
+              selectedPreferences: selectedPreferences,
+              onTogglePreference: onTogglePreference,
+            ),
+            const Gap(8),
+            Text(
+              selectedText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const Gap(12),
+            TextField(
+              key: const Key('async_notes_input'),
+              controller: notesController,
+              minLines: 1,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: '补充说明',
+                hintText: '例如：轻松一点，少走路，适合拍照',
+                prefixIcon: Icon(Icons.notes_rounded),
+                border: OutlineInputBorder(),
+              ),
+              textInputAction: TextInputAction.newline,
+            ),
+            const Gap(14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('async_submit_button'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.black,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(52),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: isSubmitting ? null : onSubmit,
+                icon: isSubmitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.route_rounded),
+                label: const Text('开始规划'),
+              ),
+            ),
+          ],
         ),
-      ],
-    );
-  }
-}
-
-class _PromptToken extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-
-  const _PromptToken({required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return ActionChip(
-      onPressed: onTap,
-      avatar: Icon(Icons.close_rounded, size: 18, color: colorScheme.outline),
-      label: Text(label),
-      shape: const StadiumBorder(),
-      side: BorderSide.none,
-      backgroundColor: colorScheme.surfaceContainerLow,
+      ),
     );
   }
 }
@@ -1132,9 +1183,13 @@ class _DateRangeSelector extends StatelessWidget {
 }
 
 class _PreferenceChips extends StatelessWidget {
-  final TextEditingController controller;
+  final Set<String> selectedPreferences;
+  final ValueChanged<String> onTogglePreference;
 
-  const _PreferenceChips({required this.controller});
+  const _PreferenceChips({
+    required this.selectedPreferences,
+    required this.onTogglePreference,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1151,50 +1206,26 @@ class _PreferenceChips extends StatelessWidget {
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        final chipWidth = constraints.maxWidth >= 620
-            ? (constraints.maxWidth - 24) / 3
-            : (constraints.maxWidth - 12) / 2;
         return Wrap(
-          spacing: 12,
-          runSpacing: 12,
+          spacing: 8,
+          runSpacing: 8,
           children: [
             for (final item in preferences)
-              SizedBox(
-                width: chipWidth,
-                child: OutlinedButton.icon(
-                  onPressed: () => _appendPromptToken(controller, item.$1),
-                  icon: Icon(item.$2, size: 18),
-                  label: Text(
-                    item.$1,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.onSurface,
-                    backgroundColor: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerLowest,
-                    side: BorderSide(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                ),
+              FilterChip(
+                key: Key('async_preference_${item.$1}'),
+                selected: selectedPreferences.contains(item.$1),
+                onSelected: (_) => onTogglePreference(item.$1),
+                avatar: Icon(item.$2, size: 18),
+                label: Text(item.$1),
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                shape: const StadiumBorder(),
               ),
           ],
         );
       },
     );
   }
-}
-
-void _appendPromptToken(TextEditingController controller, String token) {
-  final current = controller.text.trim();
-  if (current.contains(token)) return;
-  final next = current.isEmpty ? token : '$current，$token';
-  controller.text = next;
-  controller.selection = TextSelection.collapsed(offset: next.length);
 }
 
 class _TaskSummary extends StatelessWidget {
@@ -1526,331 +1557,15 @@ class _MetaLine extends StatelessWidget {
   }
 }
 
-class _AsyncPlanningGraphView extends StatelessWidget {
-  final AsyncTask? task;
-
-  const _AsyncPlanningGraphView({required this.task});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final graph = task == null
-        ? null
-        : task!.graph.isEmpty
-        ? AsyncTaskGraph.fallback(
-            status: task!.status,
-            chunks: task!.chunks,
-            result: task!.result,
-            updatedAt: task!.updatedAt,
-          )
-        : task!.graph;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
-          child: graph == null || graph.isEmpty
-              ? _EmptyGraphState(key: ValueKey(task?.asyncId ?? 'empty'))
-              : Column(
-                  key: ValueKey('${task?.asyncId}_${graph.updatedAt}'),
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Agent 节点图',
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                        _StatusChip(status: task?.status ?? 'idle'),
-                      ],
-                    ),
-                    const Gap(12),
-                    _GraphSection(
-                      title: '规划过程',
-                      nodes: graph.phaseNodes,
-                      emptyText: '等待 Agent 开始规划',
-                    ),
-                    const Gap(14),
-                    _GraphSection(
-                      title: '路线结果',
-                      nodes: graph.routeNodes,
-                      emptyText: '路线节点会在结果生成后出现',
-                    ),
-                  ],
-                ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyGraphState extends StatelessWidget {
-  const _EmptyGraphState({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Agent 节点图',
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const Gap(10),
-        Row(
-          children: [
-            Icon(Icons.account_tree_rounded, color: colorScheme.primary),
-            const Gap(8),
-            Expanded(
-              child: Text(
-                '下发规划后，这里会按节点展示 Agent 的执行过程。',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _GraphSection extends StatelessWidget {
-  final String title;
-  final List<AsyncGraphNode> nodes;
-  final String emptyText;
-
-  const _GraphSection({
-    required this.title,
-    required this.nodes,
-    required this.emptyText,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const Gap(8),
-        if (nodes.isEmpty)
-          Text(
-            emptyText,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          )
-        else
-          for (var i = 0; i < nodes.length; i++)
-            _GraphNodeTile(
-              node: nodes[i],
-              isFirst: i == 0,
-              isLast: i == nodes.length - 1,
-            ),
-      ],
-    );
-  }
-}
-
-class _GraphNodeTile extends StatelessWidget {
-  final AsyncGraphNode node;
-  final bool isFirst;
-  final bool isLast;
-
-  const _GraphNodeTile({
-    required this.node,
-    required this.isFirst,
-    required this.isLast,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final nodeColor = _nodeColor(colorScheme, node.status);
-    return Padding(
-      padding: EdgeInsets.only(bottom: isLast ? 0 : 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 34,
-            child: Column(
-              children: [
-                if (!isFirst)
-                  Container(
-                    width: 2,
-                    height: 8,
-                    color: colorScheme.outlineVariant,
-                  ),
-                _StatusDot(status: node.status, color: nodeColor),
-                if (!isLast)
-                  Container(
-                    width: 2,
-                    height: 42,
-                    color: colorScheme.outlineVariant,
-                  ),
-              ],
-            ),
-          ),
-          const Gap(8),
-          Expanded(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOut,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: node.status == 'running'
-                    ? colorScheme.primaryContainer.withValues(alpha: 0.36)
-                    : colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: node.status == 'running'
-                      ? colorScheme.primary
-                      : colorScheme.outlineVariant,
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(_nodeIcon(node.icon), size: 20, color: nodeColor),
-                  const Gap(10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AppMarkdown(
-                          node.label,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        if (node.subtitle.trim().isNotEmpty) ...[
-                          const Gap(3),
-                          AppMarkdown(
-                            node.subtitle,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                  height: 1.35,
-                                ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatusDot extends StatelessWidget {
-  final String status;
-  final Color color;
-
-  const _StatusDot({required this.status, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: status == 'running' ? 1 : 0),
-      duration: const Duration(milliseconds: 520),
-      builder: (context, value, child) {
-        final pulse = status == 'running' ? 4.0 + (value * 4) : 0.0;
-        return Container(
-          width: 26,
-          height: 26,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: status == 'pending'
-                ? colorScheme.surfaceContainerLowest
-                : color,
-            border: Border.all(color: color, width: 2),
-            boxShadow: pulse == 0
-                ? null
-                : [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.22),
-                      blurRadius: pulse,
-                      spreadRadius: pulse / 2,
-                    ),
-                  ],
-          ),
-          child: Icon(
-            status == 'succeeded'
-                ? Icons.check_rounded
-                : status == 'failed'
-                ? Icons.close_rounded
-                : status == 'running'
-                ? Icons.more_horiz_rounded
-                : Icons.circle_outlined,
-            size: 15,
-            color: status == 'pending'
-                ? colorScheme.outline
-                : colorScheme.onPrimary,
-          ),
-        );
-      },
-    );
-  }
-}
-
-Color _nodeColor(ColorScheme colorScheme, String status) {
-  return switch (status) {
-    'succeeded' => colorScheme.primary,
-    'running' => colorScheme.primary,
-    'failed' => colorScheme.error,
-    _ => colorScheme.outline,
-  };
-}
-
-IconData _nodeIcon(String icon) {
-  return switch (icon) {
-    'search' => Icons.manage_search_rounded,
-    'build' => Icons.build_circle_rounded,
-    'route' => Icons.alt_route_rounded,
-    'check' => Icons.fact_check_rounded,
-    'flag' => Icons.flag_rounded,
-    'calendar' => Icons.calendar_month_rounded,
-    'place' => Icons.place_rounded,
-    _ => Icons.account_tree_rounded,
-  };
-}
-
 class _ResultPanel extends StatelessWidget {
   final AsyncTask? task;
+  final String destination;
   final genui.SurfaceController surfaceController;
   final List<String> surfaceIds;
 
   const _ResultPanel({
     required this.task,
+    required this.destination,
     required this.surfaceController,
     required this.surfaceIds,
   });
@@ -1859,9 +1574,16 @@ class _ResultPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final task = this.task;
+    final ticketChoices = task?.ticketChoices;
+    final tripChoices = task?.tripChoices;
+    final tripRoute = task?.tripRoute;
     final presentation = task == null
         ? null
         : AsyncPlanPresentation.fromTask(task);
+    final hasTicketChoices =
+        ticketChoices != null && ticketChoices.choices.isNotEmpty;
+    final hasTripChoices =
+        tripChoices != null && tripChoices.choices.isNotEmpty;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLowest,
@@ -1880,19 +1602,42 @@ class _ResultPanel extends StatelessWidget {
               ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
             ),
             const Gap(10),
-            if (presentation == null)
+            if (task == null)
               Text(
                 '暂无结果',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
               )
+            else if (tripRoute != null && !tripRoute.isEmpty)
+              TripRouteMapView(
+                key: ValueKey(
+                  'trip_route_${task.asyncId}_${task.updatedAt?.toIso8601String() ?? task.result.length}',
+                ),
+                route: tripRoute,
+              )
+            else if (task.isRunning || task.tripRouteError != null)
+              TripRoutePlanningView(
+                key: ValueKey(
+                  'trip_route_progress_${task.asyncId}_${task.updatedAt?.toIso8601String() ?? task.status}',
+                ),
+                destination: destination,
+                status: task.status,
+              )
             else
               PlanHtmlWebView(
                 key: ValueKey(
-                  'plan_html_${task!.asyncId}_${task.updatedAt?.toIso8601String() ?? task.result.length}',
+                  'plan_html_${task.asyncId}_${task.updatedAt?.toIso8601String() ?? task.result.length}_${hasTicketChoices
+                      ? 'ticket'
+                      : hasTripChoices
+                      ? 'trip'
+                      : 'plan'}',
                 ),
-                presentation: presentation,
+                presentation: hasTicketChoices || hasTripChoices
+                    ? null
+                    : presentation,
+                ticketChoices: hasTicketChoices ? ticketChoices : null,
+                tripChoices: hasTripChoices ? tripChoices : null,
               ),
             if (surfaceIds.isNotEmpty) ...[
               const Gap(12),
