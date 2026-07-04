@@ -581,8 +581,8 @@ class _TravelPlanSummary {
 
     final presentation = AsyncPlanPresentation.tryParse(task.presentation);
     final title = _compact(
-      _firstText([presentation?.title, task.title, task.prompt]),
-      fallback: '异步规划任务',
+      _planTitle(task, presentation),
+      fallback: '旅行规划',
       maxLength: 24,
     );
     final resultText = _plainResult(task.result);
@@ -628,6 +628,105 @@ class _TravelPlanSummary {
       if (text != null && text.isNotEmpty) return text;
     }
     return '';
+  }
+
+  static String _planTitle(
+    AsyncTask task,
+    AsyncPlanPresentation? presentation,
+  ) {
+    final route = task.tripRoute;
+    final routeTitle = _cleanPlanTitle(route?.title);
+    if (routeTitle.isNotEmpty) return routeTitle;
+
+    final destination = _cleanDestination(route?.destination);
+    if (destination.isNotEmpty) return _titleFromDestination(destination);
+
+    for (final candidate in [presentation?.title, task.title]) {
+      final title = _cleanPlanTitle(candidate);
+      if (title.isNotEmpty) return title;
+
+      final promptTitle = _titleFromPrompt(candidate);
+      if (promptTitle.isNotEmpty) return promptTitle;
+    }
+
+    final promptTitle = _titleFromPrompt(task.prompt);
+    if (promptTitle.isNotEmpty) return promptTitle;
+
+    return '';
+  }
+
+  static String _cleanPlanTitle(String? value) {
+    final text = value
+        ?.replaceAll(RegExp(r'\*\*|__|`'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (text == null || text.isEmpty) return '';
+    if (_looksLikeBadPlanTitle(text)) return '';
+    return text;
+  }
+
+  static String _cleanDestination(String? value) {
+    final text = value?.replaceAll(RegExp(r'\s+'), '').trim();
+    if (text == null || text.isEmpty) return '';
+    if (_looksLikeBadPlanTitle(text)) return '';
+    return text;
+  }
+
+  static String _titleFromPrompt(String? value) {
+    final text = value?.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text == null || text.isEmpty) return '';
+    if (_looksLikeBadPlanTitle(text)) return '';
+
+    final normalized = text
+        .replaceFirst(RegExp(r'^(请帮我|帮我|请|我想|想要|我要)\s*'), '')
+        .trim();
+    final destMatch = RegExp(
+      r'目的地[是为:：]?\s*([^。！!，,；;\n]+)',
+    ).firstMatch(normalized);
+    final planMatch = RegExp(r'规划\s*([^。！!，,；;\n]+)').firstMatch(normalized);
+    final destination = _cleanPromptDestination(
+      destMatch?.group(1) ?? planMatch?.group(1) ?? '',
+    );
+    if (destination.isEmpty) return '';
+    return _titleFromDestination(destination);
+  }
+
+  static String _cleanPromptDestination(String value) {
+    final text = value
+        .replaceFirst(RegExp(r'^(一次|一个|一趟|一下)\s*'), '')
+        .replaceFirst(RegExp(r'(的)?(行程|路线|计划)$'), '')
+        .replaceFirst(RegExp(r'(吧|一下)$'), '')
+        .replaceAll(RegExp(r'\s+'), '')
+        .trim();
+    if (text.isEmpty || _looksLikeBadPlanTitle(text)) return '';
+    return text;
+  }
+
+  static String _titleFromDestination(String destination) {
+    if (destination.endsWith('规划') || destination.endsWith('计划')) {
+      return destination;
+    }
+    if (destination.endsWith('旅行') || destination.endsWith('旅游')) {
+      return '$destination规划';
+    }
+    return '$destination旅行规划';
+  }
+
+  static bool _looksLikeBadPlanTitle(String value) {
+    final text = value.trim();
+    if (text.isEmpty) return true;
+    if (RegExp(r'^[\s\-_=#*`~|:：。.!！?？,，、；;]+$').hasMatch(text)) {
+      return true;
+    }
+    if (RegExp(
+      r'(\b(from_id|to_id|segments|stops|route_nodes|phase_nodes|timeline_sections|presentation_schema_version|source_status|trip_route|ticket_choices)\b|[\{\}\[\]]|schema|字段|引用同一天|stop id|json)',
+      caseSensitive: false,
+    ).hasMatch(text)) {
+      return true;
+    }
+    return RegExp(
+      r'^(好的|好|让我|我先|明白|下面|当然|正在加载|已加载|接下来)[，,!！。\s]*',
+    ).hasMatch(text);
   }
 
   static String _plainResult(String value) {

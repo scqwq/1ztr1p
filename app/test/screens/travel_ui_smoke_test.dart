@@ -617,6 +617,25 @@ void main() {
     expect(find.text('杭州周末松弛计划'), findsWidgets);
   });
 
+  testWidgets('trip home filters placeholder and agent-like plan titles', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    await tester.pumpWidget(
+      _wrap(
+        const TripShellScreen(),
+        overrides: [apiServiceProvider.overrideWithValue(_BadTitlePlansApi())],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('---'), findsNothing);
+    expect(find.textContaining('好的！让我先加载'), findsNothing);
+    expect(find.text('杭州周末游旅行规划'), findsOneWidget);
+    expect(find.text('大连旅行规划'), findsOneWidget);
+  });
+
   testWidgets('async home screen shows plan and query controls', (
     tester,
   ) async {
@@ -1442,6 +1461,34 @@ const _sampleTripRoute = TripRoutePayload(
   ),
 );
 
+const _dalianTripRouteWithoutTitle = TripRoutePayload(
+  destination: '大连',
+  title: '',
+  summary: '大连轻量路线。',
+  days: [
+    TripRouteDay(
+      date: '2026-07-10',
+      label: 'Day 1',
+      theme: '海边慢游',
+      stops: [
+        TripRouteStop(
+          id: 'dalian_stop_1',
+          index: 1,
+          name: '星海广场',
+          category: '城市地标',
+          startTime: '09:00',
+          endTime: '11:00',
+          duration: '2 小时',
+          description: '适合上午散步。',
+          lat: 38.8804,
+          lng: 121.5872,
+        ),
+      ],
+      segments: [],
+    ),
+  ],
+);
+
 class _AuthenticatedApi extends ApiService {
   @override
   Future<void> loadToken() async {}
@@ -1632,6 +1679,39 @@ class _HomePlansApi extends _AuthenticatedApi {
       title: '杭州周末松弛计划',
       chunks: const [],
       result: '西湖和灵隐寺轻松两日游。',
+    );
+  }
+}
+
+class _BadTitlePlansApi extends _AuthenticatedApi {
+  @override
+  Future<AsyncTaskList> listAsyncTasks({
+    int page = 1,
+    int pageSize = 20,
+    bool forceRefresh = false,
+  }) async {
+    return const AsyncTaskList(
+      tasks: [
+        AsyncTask(
+          asyncId: 'placeholder-title-plan',
+          planType: 'trip_async_plan',
+          status: 'succeeded',
+          title: '---',
+          prompt: '帮我规划杭州周末游',
+          chunks: [],
+          result: '西湖和灵隐寺轻松两日游。',
+        ),
+        AsyncTask(
+          asyncId: 'agent-title-plan',
+          planType: 'trip_async_plan',
+          status: 'succeeded',
+          title: '好的！让我先加载相关的旅行规划技能，并查询大连的城市信息。',
+          prompt: '目的地是大连',
+          chunks: [],
+          result: '大连海边慢游。',
+          tripRoute: _dalianTripRouteWithoutTitle,
+        ),
+      ],
     );
   }
 }
