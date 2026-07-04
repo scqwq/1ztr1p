@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:f_1ztrip/errors/app_error.dart';
+import 'package:f_1ztrip/logging/app_logger.dart';
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
 import 'package:f_1ztrip/models/async_plan_presentation.dart';
 import 'package:f_1ztrip/models/map_search.dart';
@@ -144,6 +146,28 @@ class TripHomeScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _refreshHomePlans(BuildContext context, WidgetRef ref) async {
+    try {
+      await ref
+          .read(apiServiceProvider)
+          .listAsyncTasks(pageSize: 50, forceRefresh: true);
+      ref.invalidate(_homeTravelPlansProvider);
+      await ref.read(_homeTravelPlansProvider.future);
+    } catch (e, stackTrace) {
+      final error = AppError.from(
+        e,
+        area: 'TRIP-HOME-REFRESH',
+        stackTrace: stackTrace,
+        fallbackTitle: '行程刷新失败',
+        fallbackMessage: '暂时无法更新行程，请稍后重试。',
+      );
+      logAppError(error, module: 'TripHome');
+      if (context.mounted) {
+        showErrorToast(context, error);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plans = ref.watch(_homeTravelPlansProvider);
@@ -151,28 +175,34 @@ class TripHomeScreen extends ConsumerWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final horizontalPadding = constraints.maxWidth >= 640 ? 32.0 : 22.0;
-          return ListView(
-            key: const Key('trip_home_scroll'),
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              24,
-              horizontalPadding,
-              40,
-            ),
-            children: [
-              _TripHomeHeader(onSearch: () => _openSearch(context)),
-              const Gap(24),
-              _HomePlanBanner(onCreatePlan: onCreatePlan),
-              const Gap(28),
-              _MyPlansSection(
-                plans: plans,
-                wide: constraints.maxWidth >= 640,
-                onCreatePlan: onCreatePlan,
-                onOpenAll: () => _openAllPlans(context),
-                onOpenPlan: (plan) => _openPlan(context, plan),
-                onRetry: () => ref.invalidate(_homeTravelPlansProvider),
+          return RefreshIndicator(
+            key: const Key('trip_home_refresh'),
+            color: _jianBlue,
+            onRefresh: () => _refreshHomePlans(context, ref),
+            child: ListView(
+              key: const Key('trip_home_scroll'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                24,
+                horizontalPadding,
+                40,
               ),
-            ],
+              children: [
+                _TripHomeHeader(onSearch: () => _openSearch(context)),
+                const Gap(24),
+                _HomePlanBanner(onCreatePlan: onCreatePlan),
+                const Gap(28),
+                _MyPlansSection(
+                  plans: plans,
+                  wide: constraints.maxWidth >= 640,
+                  onCreatePlan: onCreatePlan,
+                  onOpenAll: () => _openAllPlans(context),
+                  onOpenPlan: (plan) => _openPlan(context, plan),
+                  onRetry: () => _refreshHomePlans(context, ref),
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -186,7 +216,7 @@ class _MyPlansSection extends StatelessWidget {
   final VoidCallback onCreatePlan;
   final VoidCallback onOpenAll;
   final ValueChanged<_TravelPlanSummary> onOpenPlan;
-  final VoidCallback onRetry;
+  final Future<void> Function() onRetry;
 
   const _MyPlansSection({
     required this.plans,
@@ -305,7 +335,7 @@ class _PlanEmptyState extends StatelessWidget {
 }
 
 class _PlanErrorState extends StatelessWidget {
-  final VoidCallback onRetry;
+  final Future<void> Function() onRetry;
 
   const _PlanErrorState({required this.onRetry});
 
@@ -320,7 +350,7 @@ class _PlanErrorState extends StatelessWidget {
         padding: const EdgeInsets.only(top: 14),
         child: OutlinedButton.icon(
           key: const Key('home_retry_plans_button'),
-          onPressed: onRetry,
+          onPressed: () => unawaited(onRetry()),
           icon: const Icon(Icons.refresh_rounded),
           label: const Text('重试'),
           style: OutlinedButton.styleFrom(

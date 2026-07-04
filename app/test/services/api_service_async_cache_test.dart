@@ -45,6 +45,29 @@ void main() {
     expect(requests, 1);
   });
 
+  test('listAsyncTasks forceRefresh bypasses cached list payload', () async {
+    var requests = 0;
+    final api = ApiService(asyncTaskCache: cache());
+    api.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          requests += 1;
+          final title = requests == 1 ? '杭州周末计划' : '刷新后的杭州计划';
+          handler.resolve(_ok(options, _listPayload(title: title)));
+        },
+      ),
+    );
+
+    final first = await api.listAsyncTasks();
+    final cached = await api.listAsyncTasks();
+    final refreshed = await api.listAsyncTasks(forceRefresh: true);
+
+    expect(first.tasks.single.title, '杭州周末计划');
+    expect(cached.tasks.single.title, '杭州周末计划');
+    expect(refreshed.tasks.single.title, '刷新后的杭州计划');
+    expect(requests, 2);
+  });
+
   test('getAsyncTask reuses completed task cache', () async {
     var requests = 0;
     final api = ApiService(asyncTaskCache: cache());
@@ -98,9 +121,9 @@ Response<Map<String, Object?>> _ok(
   );
 }
 
-Map<String, dynamic> _listPayload() {
+Map<String, dynamic> _listPayload({String title = '杭州周末计划'}) {
   return {
-    'tasks': [_taskPayload('task-1')],
+    'tasks': [_taskPayload('task-1', 'succeeded', title)],
     'pagination': {'page': 1, 'page_size': 20, 'total': 1, 'total_pages': 1},
   };
 }
@@ -108,12 +131,13 @@ Map<String, dynamic> _listPayload() {
 Map<String, dynamic> _taskPayload(
   String asyncId, [
   String status = 'succeeded',
+  String title = '杭州周末计划',
 ]) {
   return {
     'async_id': asyncId,
     'plan_type': 'trip_async_plan',
     'status': status,
-    'title': '杭州周末计划',
+    'title': title,
     'chunks': [],
     'result': status == 'succeeded' ? '西湖和灵隐寺。' : '',
   };

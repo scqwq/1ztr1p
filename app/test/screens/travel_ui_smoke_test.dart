@@ -617,6 +617,37 @@ void main() {
     expect(find.text('杭州周末松弛计划'), findsWidgets);
   });
 
+  testWidgets('trip home pull refresh reloads travel plans from backend', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    final api = _RefreshableHomePlansApi();
+    await tester.pumpWidget(
+      _wrap(
+        const TripShellScreen(),
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('旧行程计划'), findsOneWidget);
+    expect(find.text('刷新后的行程'), findsNothing);
+
+    final refreshState = tester.state<RefreshIndicatorState>(
+      find.byKey(const Key('trip_home_refresh')),
+    );
+    final refresh = refreshState.show();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await refresh;
+    await tester.pumpAndSettle();
+
+    expect(api.forceRefreshes, contains(true));
+    expect(find.text('旧行程计划'), findsNothing);
+    expect(find.text('刷新后的行程'), findsOneWidget);
+  });
+
   testWidgets('trip home filters placeholder and agent-like plan titles', (
     tester,
   ) async {
@@ -1679,6 +1710,37 @@ class _HomePlansApi extends _AuthenticatedApi {
       title: '杭州周末松弛计划',
       chunks: const [],
       result: '西湖和灵隐寺轻松两日游。',
+    );
+  }
+}
+
+class _RefreshableHomePlansApi extends _AuthenticatedApi {
+  bool _refreshed = false;
+  final List<bool> forceRefreshes = [];
+
+  @override
+  Future<AsyncTaskList> listAsyncTasks({
+    int page = 1,
+    int pageSize = 20,
+    bool forceRefresh = false,
+  }) async {
+    forceRefreshes.add(forceRefresh);
+    if (forceRefresh) {
+      _refreshed = true;
+    }
+    return AsyncTaskList(
+      tasks: [
+        AsyncTask(
+          asyncId: _refreshed ? 'refreshed-trip-plan' : 'old-trip-plan',
+          planType: 'trip_async_plan',
+          status: 'succeeded',
+          title: _refreshed ? '刷新后的行程' : '旧行程计划',
+          prompt: '帮我规划杭州周末游',
+          chunks: const [],
+          result: _refreshed ? '服务端刷新后的行程。' : '本地已有行程。',
+          updatedAt: DateTime(2026, 7, _refreshed ? 4 : 3, 10, 20),
+        ),
+      ],
     );
   }
 }
