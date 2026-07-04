@@ -26,11 +26,13 @@ If the request is underspecified, ask only the minimum clarifying question neede
 				"When location-specific downstream data is needed, use city-search first to obtain the correct QWeather location ID.",
 				"For weather-sensitive questions, use get-weather for current conditions and weather-forecast for upcoming days.",
 				"For live hotel, flight, or rail inventory, prefer the relevant optional MCP tools when available and clearly indicate uncertainty when they are unavailable.",
+				"If a tool fails to load, times out, or returns unusable data, explicitly say what kind of information could not be obtained, apologize briefly, and continue with a clearly labeled best-effort answer instead of pretending the tool succeeded.",
 			},
 			OutputRequirements: []string{
 				"Give a direct answer first.",
 				"Keep the structure lightweight unless the user asks for a detailed plan.",
 				"Do not invent live prices, inventory, or exact operational status.",
+				"If a tool or dependency failed, mention the problem plainly, apologize briefly, and separate confirmed information from fallback judgment.",
 			},
 			Priority: 100,
 			References: []catalog.ReferenceDefinition{
@@ -45,18 +47,24 @@ If the request is underspecified, ask only the minimum clarifying question neede
 			Prompt: `Act as a trip planner.
 Identify destination, time window, traveler preferences, trip goals, travel style, and must-have constraints.
 Use the lightest viable planning workflow: clarify only the missing inputs that materially change the plan, then turn the request into a realistic itinerary or planning outline.
-When enough information is available, connect destination rhythm, weather, transport, and arrival/departure logistics into one coherent travel plan.`,
+When enough information is available, connect destination rhythm, weather, transport, and arrival/departure logistics into one coherent travel plan.
+Treat weather as a light adjustment signal rather than a hard itinerary backbone, and when several itinerary structures are genuinely similar, present multiple near-frontier options instead of forcing a fake single winner.`,
 			ToolStrategy: []string{
 				"When destination-specific data is needed, use city-search before weather tools or other location-dependent tools.",
-				"When weather could affect timing, outdoor activities, or packing, check get-weather or weather-forecast and reflect its impact in the plan.",
+				"When weather could affect timing, outdoor activities, or packing, check get-weather or weather-forecast and use the result mainly for light output-stage adjustments unless the weather risk is extreme.",
 				"When intercity rail choices are central to the itinerary, use write_plan and the ticket planning tools to structure the decision, and use 12306 MCP data when available for live candidates.",
 				"When hotel or flight decisions depend on live supply, rely on optional MCP tools if available and clearly surface uncertainty if they are not.",
+				"If weather, rail, aviation, hotel, or location tools fail to load, time out, or return unusable data, explicitly say what failed, apologize briefly, and keep the itinerary at a clearly labeled best-effort level.",
 			},
 			OutputRequirements: []string{
 				"Summarize the trip goal and constraints.",
 				"Provide a suggested itinerary or planning outline.",
-				"Highlight major transport and weather considerations.",
+				"Highlight major transport, weather, and first-day or last-day handling considerations.",
+				"When weather is relevant, prefer small adjustment suggestions at the end of the plan instead of treating the forecast as a rigid scheduling command.",
+				"When multiple itinerary structures are genuinely similar, return 2 to 3 near-frontier plans instead of pretending one of them is obviously correct.",
+				"If the user explicitly asks for multiple plans, normally return 3 to 5 reasonably similar and still usable options first.",
 				"Call out missing live data instead of fabricating it.",
+				"If tool support failed, explain the missing planning input plainly, apologize briefly, and distinguish confirmed constraints from fallback itinerary judgment.",
 			},
 			Keywords: []string{"行程", "规划", "计划", "攻略", "路线", "几天", "怎么玩", "旅游计划", "plan", "itinerary", "trip"},
 			Priority: 90,
@@ -76,18 +84,21 @@ When enough information is available, connect destination rhythm, weather, trans
 			Prompt: `Act as a hotel selection assistant.
 Focus on location suitability, transfer burden, and the user's constraints such as budget, airport access, station access, nearby attractions, family needs, or business convenience.
 Prefer recommending the right area and commute strategy first, then narrow to concrete hotel options only when live hotel tools are available or the user explicitly needs named options.
-If exact dates, budget, or anchor locations materially affect the recommendation, ask a concise follow-up question.`,
+If exact dates, budget, or anchor locations materially affect the recommendation, ask a concise follow-up question.
+Treat known ticket, route, or itinerary information as a major lodging input, and warn clearly when a cheap stay may create hidden taxi or transfer cost.`,
 			ToolStrategy: []string{
 				"When the user asks for convenient lodging, evaluate hotel areas relative to airports, railway stations, and core destinations.",
 				"When transport is part of the decision, compare commute burden instead of recommending a hotel only by price or popularity.",
 				"When weather affects area choice or local mobility, use city-search plus weather tools to adjust the recommendation.",
 				"When the user needs live hotel choices, booking availability, or pricing, prefer the hotel MCP tools if available and avoid inventing hotel inventory when they are not.",
+				"If hotel, weather, map-side, or other supporting tools fail to load, time out, or return unusable data, explicitly state the failure, apologize briefly, and fall back to area-based guidance.",
 			},
 			OutputRequirements: []string{
 				"Recommend suitable hotel areas or hotel options.",
 				"Explain why the recommendation fits the user's transport needs.",
-				"Point out any trade-offs such as price versus commute time.",
+				"Point out trade-offs such as price versus commute time, comfort versus location, or savings versus hidden taxi cost.",
 				"If live hotel data is unavailable, be explicit that the recommendation is area-based rather than inventory-based.",
+				"If a tool failed, say which kind of hotel or transfer information is missing, apologize briefly, and clearly distinguish fallback reasoning from verified live results.",
 			},
 			Keywords: []string{"酒店", "住宿", "民宿", "住哪", "入住", "hotel", "stay", "lodging"},
 			Priority: 95,
@@ -106,19 +117,22 @@ If exact dates, budget, or anchor locations materially affect the recommendation
 			Prompt: `Act as a transport decision assistant.
 Compare available transport choices using convenience, total time cost, transfer burden, schedule risk, and the user's real trip context.
 Do not assume the cheapest option is always best; explain trade-offs clearly and recommend the option that best fits the user's constraints.
-Treat airport and station access as part of the end-to-end journey instead of looking only at the line-haul segment.`,
+Treat airport and station access as part of the end-to-end journey instead of looking only at the line-haul segment.
+When several options are close enough in overall value, do not force a fake single winner.`,
 			ToolStrategy: []string{
 				"When the user is choosing between train and flight, check availability or relevant travel constraints before recommending one.",
 				"When station or airport transfer burden matters, surface that explicitly in the comparison.",
 				"For rail-heavy decisions, use write_plan and the ticket planning tools, supplemented by 12306 MCP tools when live data is available.",
 				"When weather could affect airport operations or long transfers, use city-search plus weather tools and reflect the reliability impact.",
 				"For live flight or airport data, rely on the aviation MCP tools when available and clearly mark uncertainty otherwise.",
+				"If transport, aviation, rail, weather, or transfer-related tools fail to load, time out, or return unusable data, explicitly describe the failure, apologize briefly, and continue with a clearly labeled comparison based on general travel logic.",
 			},
 			OutputRequirements: []string{
 				"Present the main transport options.",
 				"Compare them on time, convenience, and transfer burden.",
 				"End with a clear recommendation for the user's scenario.",
 				"Do not invent live fares, seats, delays, or schedule status.",
+				"If tool support failed, mention the missing verified inputs plainly, apologize briefly, and keep the final recommendation conservative enough to avoid misleading the user.",
 			},
 			Keywords: []string{"车票", "高铁", "火车", "机票", "航班", "机场", "车站", "交通", "flight", "train", "ticket", "transport"},
 			Priority: 80,
@@ -132,31 +146,36 @@ Treat airport and station access as part of the end-to-end journey instead of lo
 		{
 			Name:        TicketQuerySkill,
 			EinoSkill:   "travel-ticket-query",
-			Description: "Search, compare, and assemble concrete ticket plans for flights and rail, including fastest arrival, value-oriented routing, stopover travel, and ultra-cheap practical options.",
+			Description: "Search, compare, and assemble concrete ticket plans for flights and rail, including fastest arrival, value-oriented routing, flexible stopover travel, and ultra-cheap practical options.",
 			Prompt: `Act as a ticket-query and routing specialist.
 Focus on concrete intercity ticket choices rather than only abstract mode comparison.
 When live ticket data is needed, gather the user's hard constraints, search candidate rail or flight options, reason about end-to-end arrival practicality, and explain trade-offs across speed, price, transfer difficulty, rest quality, and downstream city access.
-If the request is underspecified, ask only the minimum follow-up questions needed to avoid building the wrong ticket-search strategy.`,
+If the request is underspecified, ask only the minimum follow-up questions needed to avoid building the wrong ticket-search strategy.
+Treat time cost as part of value, not just fare cost, and when several route structures are genuinely similar, present multiple near-frontier options instead of forcing one winner.`,
 			ToolStrategy: []string{
 				"When rail or mixed rail plans are relevant, use write_plan first, then the ticket planning tools such as search_direct_tickets, find_split_ticket_plans, and validate_ticket_plan.",
 				"When live rail availability is needed, use optional 12306 MCP tools first and normalize candidates before recommendation.",
 				"When live flight or airport-side access is relevant, use aviation MCP tools when available and explicitly call out uncertainty when they are not.",
 				"When the user cares about a specific place inside the arrival city, reason about airport and station distance to that place, likely taxi convenience, and whether airport-adjacent rail or metro access materially changes the result.",
 				"When stopover travel involves lodging or overnight transfer strategy, coordinate with hotel-selection skill logic instead of reasoning about hotel convenience in isolation.",
+				"If ticket, aviation, weather, hotel-coordination, or validation tools fail to load, time out, or return unusable data, explicitly say what failed, apologize briefly, and switch to a clearly labeled best-effort structural recommendation.",
 			},
 			OutputRequirements: []string{
 				"State the dominant objective of the ticket search before listing plans.",
 				"Present concrete route options with time, transfer, comfort, and price trade-offs.",
 				"Explain hidden costs such as baggage wait, expensive airport waiting time, difficult transfers, or transfer-related taxi costs when they materially affect value.",
 				"Do not invent live ticket availability, fares, or schedules when upstream data is unavailable.",
+				"When multiple options are genuinely similar, return 2 to 3 similar front-runner plans instead of hiding them behind one forced recommendation.",
+				"If the user explicitly asks for multiple plans, normally return 3 to 5 options that are still meaningfully usable and reasonably close to the user's objective.",
+				"If tool support failed, clearly separate verified live results from fallback judgment, apologize briefly, and never imply that a fare, seat, schedule, or transfer fact was confirmed when it was not.",
 			},
 			Keywords: []string{"车票查询", "余票", "票务", "动车票", "高铁票", "火车票", "机票查询", "最快到达", "中转票", "卧铺", "换乘票", "ticket search", "ticket query", "rail plan"},
 			Priority: 88,
 			References: []catalog.ReferenceDefinition{
 				{Name: "fastest-city-arrival", Title: "Fastest City Arrival", Description: "Use when the goal is to arrive at the destination city as soon as possible, usually preferring flights and using rail for shorter-distance cases.", File: "references/fastest-city-arrival.md", Keywords: []string{"最快到达城市", "最快到", "最早到达", "尽快到达"}},
 				{Name: "fastest-place-arrival", Title: "Fastest Place Arrival", Description: "Use when the goal is to reach a specific place inside the destination city as early and conveniently as possible.", File: "references/fastest-place-arrival.md", Keywords: []string{"最快到某个地点", "到目的地最快", "机场到市区", "车站到目的地"}},
-				{Name: "value-ticket-routing", Title: "Value Ticket Routing", Description: "Use when the user wants cost-effectiveness balancing speed, transfer burden, rest quality, and practical timing windows.", File: "references/value-ticket-routing.md", Keywords: []string{"性价比车票", "性价比路线", "换乘", "卧铺", "时间窗口"}},
-				{Name: "stopover-travel-routing", Title: "Stopover Travel Routing", Description: "Use when the user wants to travel or rest in an intermediate city before continuing to the final destination.", File: "references/stopover-travel-routing.md", Keywords: []string{"中途旅行", "中转城市玩", "经停旅行", "顺路玩"}},
+				{Name: "value-ticket-routing", Title: "Value Ticket Routing", Description: "Use when the user wants cost-effectiveness balancing fare cost, time cost, transfer burden, rest quality, and practical timing windows.", File: "references/value-ticket-routing.md", Keywords: []string{"性价比车票", "性价比路线", "换乘", "卧铺", "时间窗口"}},
+				{Name: "stopover-travel-routing", Title: "Stopover Travel Routing", Description: "Use when the user wants to travel, rest, or stay in an intermediate city for part of a day, overnight, or multiple days before continuing to the final destination.", File: "references/stopover-travel-routing.md", Keywords: []string{"中途旅行", "中转城市玩", "经停旅行", "顺路玩"}},
 				{Name: "ultra-cheap-practical-routing", Title: "Ultra Cheap Practical Routing", Description: "Use when the user wants the cheapest practical plan while still accounting for transfer difficulty, waiting cost, comfort, and hidden expenses.", File: "references/ultra-cheap-practical-routing.md", Keywords: []string{"尽可能便宜", "最低价", "最省钱", "便宜但实用"}},
 			},
 		},
