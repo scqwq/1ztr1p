@@ -175,6 +175,25 @@ func ChatCompletion() {}
 // @Router /agent/v1/chat/completions [post]
 func AgentChatCompletion() {}
 
+// AgentJSONChatCompletion documents the authenticated agent chat endpoint with JSON-wrapped assistant content.
+// @Summary Create agent chat completion with JSON content payload
+// @Description Creates an OpenAI-compatible chat completion under the agent route, but wraps the assistant message content as a JSON string containing role and message fields. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks whose content stream forms that JSON string.
+// @Tags agent
+// @Accept json,multipart/form-data
+// @Produce json,text/event-stream
+// @Security BearerAuth
+// @Param request body model.ChatRequest true "Chat completion request"
+// @Success 200 {object} model.ChatCompletionResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 403 {object} apidoc.ErrorResponse
+// @Failure 404 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Failure 502 {object} apidoc.ErrorResponse
+// @Failure 504 {object} apidoc.ErrorResponse
+// @Router /agent/v1/chat/completions/json [post]
+func AgentJSONChatCompletion() {}
+
 // AgentAsyncChatCompletion documents async chat task creation under the agent route.
 // @Summary Create async agent chat task
 // @Description Starts an asynchronous chat completion task and returns its snapshot.

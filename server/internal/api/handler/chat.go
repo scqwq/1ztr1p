@@ -2,16 +2,19 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	streamprotect "github.com/aimmetal-tech/1ztrip/server/internal/agent/stream_protect"
+	agenttools "github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
@@ -50,6 +53,14 @@ func NewChatHandler(chatService agent.ChatService) *ChatHandler {
 //
 // 支持普通和流式
 func (h *ChatHandler) CreateCompletion(c *gin.Context) {
+	h.createCompletion(c, false)
+}
+
+func (h *ChatHandler) CreateJSONCompletion(c *gin.Context) {
+	h.createCompletion(c, true)
+}
+
+func (h *ChatHandler) createCompletion(c *gin.Context, jsonWrapped bool) {
 	req, messages, err := h.parseCompletionRequest(c)
 	if err != nil {
 		writeCompletionRequestError(c, err)
@@ -63,7 +74,7 @@ func (h *ChatHandler) CreateCompletion(c *gin.Context) {
 	}
 	// 如果请求中stream为true，使用流式接口
 	if req.Stream {
-		h.streamCompletion(c, req, messages, userID)
+		h.streamCompletion(c, req, messages, userID, jsonWrapped)
 		return
 	}
 
@@ -101,25 +112,7 @@ func (h *ChatHandler) CreateCompletion(c *gin.Context) {
 		convID = &id
 	}
 
-	c.JSON(http.StatusOK, model.ChatCompletionResponse{
-		ID:             h.id(),
-		Object:         "chat.completion",
-		Created:        h.now().Unix(),
-		Model:          responseModel(req.Model),
-		ConversationID: convID,
-		Choices: []model.ChatCompletionChoice{
-			{
-				Index: 0,
-				Message: model.ChatCompletionMessage{
-					Role:      "assistant",
-					Content:   result.Content,
-					ToolCalls: genUIToolCallChunks(result.GenUIChunks),
-				},
-				FinishReason: "stop",
-			},
-		},
-		Usage: model.ChatCompletionUsage{},
-	})
+	c.JSON(http.StatusOK, h.buildCompletionResponse(req, convID, result, jsonWrapped))
 }
 
 // 解析请求体
@@ -143,7 +136,7 @@ func (h *ChatHandler) parseCompletionRequest(c *gin.Context) (model.ChatRequest,
 		if !req.Stream {
 			return model.ChatRequest{}, nil, errors.New("stream_resume_id requires stream=true")
 		}
-		if *req.StreamResumeID == "" {
+		if strings.TrimSpace(*req.StreamResumeID) == "" {
 			return model.ChatRequest{}, nil, errors.New("invalid stream_resume_id")
 		}
 		if req.StreamOffset < 0 {
@@ -164,7 +157,7 @@ func (h *ChatHandler) parseCompletionRequest(c *gin.Context) (model.ChatRequest,
 // 调用agent层的chatService.Stream方法
 //
 // 将用户请求传入agent层并获得响应输出
-func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, messages []*schema.Message, userID uint) {
+func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, messages []*schema.Message, userID uint, jsonWrapped bool) {
 	if !h.acquireStreamSlot() {
 		writeCodeError(c, constants.CodeTooManyRequests)
 		return
@@ -210,6 +203,16 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 	}); err != nil {
 		return
 	}
+	if jsonWrapped {
+		prefix, err := marshalJSONContentPrefix("assistant")
+		if err != nil {
+			_ = writeStreamError(c, constants.CodeInternalServerError, "")
+			return
+		}
+		if err := writeCompletionChunk(c, id, created, responseModelName, prefix); err != nil {
+			return
+		}
+	}
 
 	ticker := time.NewTicker(h.heartbeat)
 	defer ticker.Stop()
@@ -240,9 +243,14 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 				events = nil
 				continue
 			}
-			if err := writeCompletionAgentChunk(c, id, created, responseModelName, event.Chunk); err != nil {
+			if err := writeCompletionAgentChunk(c, id, created, responseModelName, event.Chunk, jsonWrapped); err != nil {
 				return
 			}
+		}
+	}
+	if jsonWrapped {
+		if err := writeCompletionChunk(c, id, created, responseModelName, "\"}"); err != nil {
+			return
 		}
 	}
 
@@ -282,6 +290,8 @@ func writeCompletionServiceError(c *gin.Context, err error) {
 		writeCodeError(c, constants.CodeConversationNotFound)
 	case errors.Is(err, agentmemory.ErrConversationAccessDenied):
 		writeCodeError(c, constants.CodeConversationAccessDenied)
+	case errors.Is(err, context.DeadlineExceeded):
+		writeCodeError(c, constants.CodeLLMServiceTimeout)
 	default:
 		writeCodeError(c, constants.CodeLLMServiceError)
 	}
@@ -365,7 +375,7 @@ func writeCompletionChunk(c *gin.Context, id string, created int64, modelName st
 	})
 }
 
-func writeCompletionAgentChunk(c *gin.Context, id string, created int64, modelName string, chunk agent.ChatChunk) error {
+func writeCompletionAgentChunk(c *gin.Context, id string, created int64, modelName string, chunk agent.ChatChunk, jsonWrapped bool) error {
 	if chunk.Type == agent.ChunkTypeGenUI {
 		return writeSSE(c, model.ChatCompletionChunk{
 			ID:      id,
@@ -379,7 +389,11 @@ func writeCompletionAgentChunk(c *gin.Context, id string, created int64, modelNa
 			},
 		})
 	}
-	return writeCompletionChunk(c, id, created, modelName, chunk.Content)
+	content := chunk.Content
+	if jsonWrapped {
+		content = escapeJSONStringChunk(chunk.Content)
+	}
+	return writeCompletionChunk(c, id, created, modelName, content)
 }
 
 func genUIToolCallChunks(chunks []agent.ChatChunk) []model.ToolCallChunk {
@@ -468,4 +482,71 @@ func logCompletionDebugError(event string, err error, conversationID *string, st
 		attrs = append(attrs, slog.String("conversation_id", *conversationID))
 	}
 	slog.LogAttrs(context.Background(), slog.LevelError, event, attrs...)
+}
+
+func (h *ChatHandler) buildCompletionResponse(req model.ChatRequest, convID *string, result agent.ChatResult, jsonWrapped bool) model.ChatCompletionResponse {
+	content := result.Content
+	if jsonWrapped {
+		content = formatAssistantJSONContent("assistant", result.Content)
+	}
+	return model.ChatCompletionResponse{
+		ID:             h.id(),
+		Object:         "chat.completion",
+		Created:        h.now().Unix(),
+		Model:          responseModel(req.Model),
+		ConversationID: convID,
+		Choices: []model.ChatCompletionChoice{
+			{
+				Index: 0,
+				Message: model.ChatCompletionMessage{
+					Role:      "assistant",
+					Content:   content,
+					ToolCalls: genUIToolCallChunks(result.GenUIChunks),
+				},
+				FinishReason: "stop",
+			},
+		},
+		Usage: model.ChatCompletionUsage{},
+	}
+}
+
+func formatAssistantJSONContent(role string, content string) string {
+	payload, err := agenttools.BuildJSONOutput(context.Background(), agenttools.JSONOutputParams{
+		Role:    role,
+		Message: content,
+	})
+	if err == nil {
+		return payload
+	}
+	fallback, marshalErr := json.Marshal(map[string]string{
+		"role":    role,
+		"message": content,
+	})
+	if marshalErr != nil {
+		return fmt.Sprintf(`{"role":%q,"message":%q}`, role, content)
+	}
+	return string(fallback)
+}
+
+func marshalJSONContentPrefix(role string) (string, error) {
+	prefix, err := json.Marshal(map[string]string{
+		"role": role,
+	})
+	if err != nil {
+		return "", err
+	}
+	text := string(prefix)
+	text = strings.TrimSuffix(text, "}")
+	return text + ",\"message\":\"", nil
+}
+
+func escapeJSONStringChunk(content string) string {
+	encoded, err := json.Marshal(content)
+	if err != nil {
+		return content
+	}
+	if len(encoded) < 2 {
+		return content
+	}
+	return string(encoded[1 : len(encoded)-1])
 }

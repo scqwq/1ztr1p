@@ -48,11 +48,14 @@ func TestToolsCatalogSkipsModelScopeWhenTokenEmpty(t *testing.T) {
 	if !modelScopeCalled {
 		t.Fatal("newModelScopeMCPTools was not called")
 	}
-	if len(catalog) != 8 {
-		t.Fatalf("len(catalog) = %d, want 8 base tools", len(catalog))
+	if len(catalog) != 9 {
+		t.Fatalf("len(catalog) = %d, want 9 base tools", len(catalog))
 	}
 	if countToolsByName(t, catalog, GenUIToolName) != 1 {
 		t.Fatalf("%s should be registered exactly once", GenUIToolName)
+	}
+	if countToolsByName(t, catalog, JSONOutputToolName) != 1 {
+		t.Fatalf("%s should be registered exactly once", JSONOutputToolName)
 	}
 }
 

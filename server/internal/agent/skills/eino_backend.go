@@ -13,7 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-//go:embed eino/skills/*/SKILL.md
+//go:embed eino/skills/*/SKILL.md eino/skills/*/references/*.md
 var einoSkillFS embed.FS
 
 type embeddedEinoBackend struct {
@@ -108,6 +108,14 @@ func (b *embeddedEinoBackend) Get(ctx context.Context, name string) (einoskill.S
 	rendered.Content = renderSkillTemplate(rendered.Content, data)
 	rendered.Description = renderSkillTemplate(rendered.Description, data)
 	return rendered, nil
+}
+
+func readEmbeddedReference(filePath string) (string, error) {
+	raw, err := einoSkillFS.ReadFile(filePath)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(raw)), nil
 }
 
 func renderSkillTemplate(content string, data map[string]string) string {

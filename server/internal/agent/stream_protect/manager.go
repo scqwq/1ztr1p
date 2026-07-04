@@ -30,12 +30,12 @@ var (
 )
 
 type Event struct {
-	// Offset is the zero-based chunk index within the protected stream session.
+	// Offset 表示该保护流会话内的 chunk 序号，从 0 开始。
 	Offset int
 	Chunk  agent.ChatChunk
-	// Done means the stream completed normally after all chunks were delivered.
+	// Done 表示流已经正常结束，且所有 chunk 都已发送完成。
 	Done bool
-	// Err means the stream ended abnormally. Done and Err are mutually exclusive.
+	// Err 表示流异常结束。实际使用中 Done 和 Err 二者只会出现其一。
 	Err error
 }
 
@@ -47,8 +47,8 @@ type Subscription struct {
 	closeFn        func()
 }
 
-// Close detaches the current subscriber from a running protected stream.
-// It is safe to call repeatedly and should run when the HTTP client disconnects.
+// Close 用于将当前订阅者从正在运行的保护流中解绑。
+// 它可以被安全地重复调用，并且应当在 HTTP 客户端提前断开时调用。
 func (s *Subscription) Close() {
 	if s == nil {
 		return
@@ -65,9 +65,9 @@ type StartInput struct {
 	ConversationID *string
 }
 
-// Manager keeps protected streaming sessions in memory.
-// Each session caches emitted chunks so reconnecting clients can replay missing
-// content without forcing the upstream model call to restart.
+// Manager 在内存中维护一组受保护的流式会话。
+// 每个会话都会缓存已经产出的 chunk，方便客户端重连后回放缺失内容，
+// 避免上游模型调用被迫从头开始。
 type Manager struct {
 	now         func() time.Time
 	newID       func() string
@@ -75,7 +75,7 @@ type Manager struct {
 	maxSessions int
 
 	mu       sync.Mutex
-	sessions map[string]*session
+	sessions map[string]*session //对话
 	order    []string
 	subSeq   int64
 }
@@ -85,12 +85,12 @@ type session struct {
 	userID         uint
 	conversationID *string
 	status         Status
-	// chunks is the replay buffer used for resumable streaming.
+	// 断点重连用的回放缓冲区 生成过的内容放这里
 	chunks      []agent.ChatChunk
 	err         error
 	completedAt *time.Time
-	// subscribers exists only while the stream is still running.
-	// Each subscriber receives replayed chunks first, then the live tail.
+	// subscribers 只在流仍然运行时存在。
+	// 每个订阅者会先回放历史 chunk，再接收后续实时产出的 tail。
 	subscribers map[int64]chan Event
 }
 
@@ -104,8 +104,8 @@ func NewManager() *Manager {
 	}
 }
 
-// Start creates a protected stream session and immediately attaches the first subscriber.
-// The producer continues server-side even if that first subscriber disconnects.
+// Start 创建一个新的保护流会话，并立即挂上第一个订阅者。
+// 即便这个首个订阅者稍后断开，底层 producer 也会继续在服务端运行。
 func (m *Manager) Start(ctx context.Context, input StartInput, producer func(context.Context) agent.ChatStream, cleanup func()) (*Subscription, error) {
 	if producer == nil {
 		return nil, errors.New("producer is nil")
@@ -113,7 +113,9 @@ func (m *Manager) Start(ctx context.Context, input StartInput, producer func(con
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// 清理过期旧会话
 	m.pruneExpiredLocked()
+	// new 一个 id
 	streamID := m.newID()
 	sess := &session{
 		id:             streamID,
@@ -122,9 +124,9 @@ func (m *Manager) Start(ctx context.Context, input StartInput, producer func(con
 		status:         StatusRunning,
 		subscribers:    make(map[int64]chan Event),
 	}
-	sub := m.newSubscriptionLocked(sess, 0)
+	sub := m.newSubscriptionLocked(sess, 0) // 给当前请求创建一个订阅 sub
 
-	m.sessions[streamID] = sess
+	m.sessions[streamID] = sess // 放进 m.sessions
 	m.order = append(m.order, streamID)
 	m.evictOverflowLocked()
 
@@ -132,9 +134,9 @@ func (m *Manager) Start(ctx context.Context, input StartInput, producer func(con
 	return sub, nil
 }
 
-// Resume reconnects a client to an existing protected stream session.
-// It replays cached chunks from offset and then attaches the caller to the live
-// tail when upstream generation is still running.
+// Resume 用于让客户端重新接入一个已存在的保护流会话。
+// 它会先从 offset 开始回放已缓存的 chunk；
+// 如果上游生成尚未结束，再把调用方挂到后续实时流上。
 func (m *Manager) Resume(streamID string, userID uint, offset int) (*Subscription, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -154,13 +156,13 @@ func (m *Manager) Resume(streamID string, userID uint, offset int) (*Subscriptio
 	return m.newSubscriptionLocked(sess, offset), nil
 }
 
-// run is the only consumer of the upstream model stream.
-// It converts the raw stream into cached events and broadcasts them to subscribers.
+// run 是上游模型流的唯一消费者。
+// 它负责把原始流转换为“可缓存事件 + 对当前订阅者的广播”。
 func (m *Manager) run(ctx context.Context, streamID string, producer func(context.Context) agent.ChatStream, cleanup func()) {
 	if cleanup != nil {
 		defer cleanup()
 	}
-	stream := producer(ctx)
+	stream := producer(ctx) // 返回原始 agent.ChatStream
 	chunks := stream.Chunks
 	errs := stream.Errors
 
@@ -174,7 +176,7 @@ func (m *Manager) run(ctx context.Context, streamID string, producer func(contex
 				chunks = nil
 				continue
 			}
-			m.appendChunk(streamID, chunk)
+			m.appendChunk(streamID, chunk) //每读一个 chunk，就append
 		case err, ok := <-errs:
 			if !ok {
 				errs = nil
@@ -190,8 +192,8 @@ func (m *Manager) run(ctx context.Context, streamID string, producer func(contex
 	m.finish(streamID, nil)
 }
 
-// appendChunk writes a new chunk to the replay buffer and broadcasts it to
-// all currently attached subscribers.
+// appendChunk 会把一个新的 chunk 写入回放缓冲区，
+// 并同步广播给当前所有在线订阅者。 一边缓存，一边广播
 func (m *Manager) appendChunk(streamID string, chunk agent.ChatChunk) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -208,8 +210,9 @@ func (m *Manager) appendChunk(streamID string, chunk agent.ChatChunk) {
 	}
 }
 
-// finish seals a session and sends a terminal event to all subscribers.
-// Completed sessions stay cached for a short TTL so later reconnects can still replay.
+// finish 用于封存一个会话，并向所有订阅者发送一次终止事件。
+// 会话结束后不会立刻删除，而是会在一个短 TTL 内保留缓存结果，
+// 这样稍后重连的客户端仍然可以完成回放。
 func (m *Manager) finish(streamID string, err error) {
 	m.mu.Lock()
 	sess, ok := m.sessions[streamID]
@@ -245,7 +248,7 @@ func (m *Manager) finish(streamID string, err error) {
 	})
 }
 
-// expire removes a completed session after its retention window has passed.
+// expire 会在保留窗口过期后移除一个已结束的会话。
 func (m *Manager) expire(streamID string, completedAt time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -258,9 +261,10 @@ func (m *Manager) expire(streamID string, completedAt time.Time) {
 	m.removeFromOrderLocked(streamID)
 }
 
-// newSubscriptionLocked creates a subscription view while the manager lock is held.
-// It queues cached chunks first, then attaches to the live tail or emits the
-// terminal event immediately when the session has already ended.
+// newSubscriptionLocked 在持锁状态下创建一个订阅视图。
+// 它会先把已缓存的 chunk 写入订阅通道；
+// 如果会话仍在运行，则继续挂接实时 tail；
+// 如果会话已经结束，则立刻补发终止事件。
 func (m *Manager) newSubscriptionLocked(sess *session, offset int) *Subscription {
 	events := make(chan Event, len(sess.chunks)-offset+8)
 	sub := &Subscription{
@@ -287,7 +291,7 @@ func (m *Manager) newSubscriptionLocked(sess *session, offset int) *Subscription
 	return sub
 }
 
-// pruneExpiredLocked opportunistically removes completed sessions whose TTL expired.
+// pruneExpiredLocked 会在合适时机顺手清理 TTL 已过的完成态会话。
 func (m *Manager) pruneExpiredLocked() {
 	now := m.now()
 	for _, streamID := range append([]string(nil), m.order...) {
@@ -303,7 +307,7 @@ func (m *Manager) pruneExpiredLocked() {
 	}
 }
 
-// evictOverflowLocked caps memory use when too many sessions are retained.
+// evictOverflowLocked 用于在会话数量过多时限制内存占用。
 func (m *Manager) evictOverflowLocked() {
 	for len(m.order) > m.maxSessions {
 		oldest := m.order[0]
@@ -322,8 +326,8 @@ func (m *Manager) removeFromOrderLocked(streamID string) {
 	}
 }
 
-// unsubscribe removes one online subscriber and closes its channel.
-// This prevents disconnected clients from leaving stale channels that slow or block broadcasts.
+// unsubscribe 会移除一个在线订阅者并关闭其通道。
+// 这样可以避免已经断开的客户端残留一个陈旧通道，最终拖慢甚至阻塞广播。
 func (m *Manager) unsubscribe(streamID string, subscriptionID int64, events chan Event) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
