@@ -22,6 +22,29 @@ final nearbyPoiProvider =
       MapQueryState<List<PoiSearchResult>>
     >(NearbyPoiNotifier.new);
 
+final nativeMapPauseProvider = NotifierProvider<NativeMapPauseNotifier, int>(
+  NativeMapPauseNotifier.new,
+);
+
+final nativeMapPausedProvider = Provider<bool>(
+  (ref) => ref.watch(nativeMapPauseProvider) > 0,
+);
+
+class NativeMapPauseNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void acquire() => state++;
+
+  void release() {
+    if (state <= 0) {
+      state = 0;
+      return;
+    }
+    state--;
+  }
+}
+
 class CitySearchNotifier
     extends AutoDisposeNotifier<MapQueryState<List<CitySearchResult>>> {
   @override

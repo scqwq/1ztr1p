@@ -38,6 +38,8 @@ func TestAMapClientProviderSearchCities(t *testing.T) {
 	if city.Lat == 0 || city.Lng == 0 {
 		t.Fatalf("city coordinates not parsed: %+v", city)
 	}
+	assertNear(t, city.Lat, 30.276429, 0.00001)
+	assertNear(t, city.Lng, 120.150406, 0.00001)
 }
 
 func TestAMapClientProviderSearchPois(t *testing.T) {
@@ -69,6 +71,8 @@ func TestAMapClientProviderSearchPois(t *testing.T) {
 	if poi.PoiID != "amap:B001" || poi.Source != SourceAmap || poi.Name != "西湖" || poi.CityName != "杭州市" {
 		t.Fatalf("poi = %+v", poi)
 	}
+	assertNear(t, poi.Lat, 30.246811, 0.00001)
+	assertNear(t, poi.Lng, 120.138274, 0.00001)
 	if poi.Province != "浙江省" || poi.District != "西湖区" || poi.Category != "风景名胜" {
 		t.Fatalf("poi region/category = %+v", poi)
 	}
@@ -87,7 +91,7 @@ func TestAMapClientProviderSearchNearby(t *testing.T) {
 		if r.URL.Path != "/v5/place/around" {
 			t.Fatalf("path = %s, want /v5/place/around", r.URL.Path)
 		}
-		if got := r.URL.Query().Get("location"); got != "120.140000,30.240000" {
+		if got := r.URL.Query().Get("location"); got != "120.144733,30.237693" {
 			t.Fatalf("location = %q", got)
 		}
 		if got := r.URL.Query().Get("radius"); got != "1800" {
@@ -108,6 +112,8 @@ func TestAMapClientProviderSearchNearby(t *testing.T) {
 	if len(pois[0].Photos) != 1 || pois[0].Photos[0].URL != "https://example.com/lingyin.jpg" {
 		t.Fatalf("pois[0].Photos = %+v", pois[0].Photos)
 	}
+	assertNear(t, pois[0].Lat, 30.242373, 0.00001)
+	assertNear(t, pois[0].Lng, 120.096395, 0.00001)
 }
 
 func TestAMapClientProviderReturnsAPIError(t *testing.T) {

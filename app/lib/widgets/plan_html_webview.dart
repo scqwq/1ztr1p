@@ -493,12 +493,20 @@ String _buildTicketChoicesHtml(TicketChoicesPayload ticketChoices) {
     p { margin: 0; color: var(--muted); }
     .stack { display: grid; gap: 12px; margin-top: 12px; }
     .choice { padding: 14px; }
+    .choice-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
     .route {
       display: grid;
       grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
       align-items: center;
       gap: 8px;
       font-weight: 900;
+      flex: 1 1 auto;
+      min-width: 0;
     }
     .station {
       min-width: 0;
@@ -513,6 +521,17 @@ String _buildTicketChoicesHtml(TicketChoicesPayload ticketChoices) {
       background: var(--primary);
       color: white;
       font-weight: 900;
+    }
+    .badge {
+      flex: 0 0 auto;
+      border-radius: 999px;
+      padding: 4px 8px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1px solid var(--line);
+      font-size: 12px;
+      font-weight: 850;
+      white-space: nowrap;
     }
     .time {
       margin-top: 8px;
@@ -536,6 +555,41 @@ String _buildTicketChoicesHtml(TicketChoicesPayload ticketChoices) {
       font-size: 12px;
       overflow-wrap: anywhere;
     }
+    .segments {
+      display: grid;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .segment {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr);
+      gap: 9px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #ffffff;
+    }
+    .segment-index {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: var(--primary);
+      color: white;
+      font-size: 12px;
+      font-weight: 900;
+    }
+    .segment-route {
+      font-weight: 850;
+      overflow-wrap: anywhere;
+    }
+    .segment-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
     .risk {
       margin-top: 10px;
       color: var(--warning);
@@ -545,8 +599,10 @@ String _buildTicketChoicesHtml(TicketChoicesPayload ticketChoices) {
     @media (max-width: 360px) {
       h1 { font-size: 19px; }
       .hero, .choice { padding: 12px; }
+      .choice-head { display: grid; }
       .route { grid-template-columns: minmax(0, 1fr); }
       .arrow { transform: rotate(90deg); }
+      .badge { justify-self: start; }
     }
   </style>
 </head>
@@ -570,13 +626,56 @@ String _buildTicketChoicesHtml(TicketChoicesPayload ticketChoices) {
       if (!value) return null;
       return el('span', 'metric', label + '：' + value);
     }
+    function routeChain(choice) {
+      const segments = choice.segments || [];
+      if (!segments.length) return null;
+      const stations = [];
+      segments.forEach((segment, index) => {
+        if (index === 0 && segment.from) stations.push(text(segment.from));
+        if (segment.to) stations.push(text(segment.to));
+      });
+      return stations.filter(Boolean).join(' → ');
+    }
+    function segmentBadge(choice) {
+      const count = (choice.segments || []).length;
+      if (count > 1) return count + '段中转';
+      if (count === 1) return '直达';
+      return '';
+    }
+    function renderSegments(choice) {
+      const segments = choice.segments || [];
+      if (!segments.length) return null;
+      const list = el('div', 'segments');
+      segments.forEach((segment, index) => {
+        const item = el('div', 'segment');
+        append(item, el('div', 'segment-index', String(index + 1)));
+        const body = el('div', '');
+        append(body, el('div', 'segment-route', text(segment.from || '出发站') + ' → ' + text(segment.to || '到达站')));
+        const meta = el('div', 'segment-meta');
+        append(meta, metric('车次', segment.train_number));
+        append(meta, metric('时间', segment.time));
+        append(meta, metric('座席', segment.seat));
+        append(meta, metric('价格', segment.price));
+        append(meta, metric('耗时', segment.duration));
+        append(body, meta);
+        append(item, body);
+        append(list, item);
+      });
+      return list;
+    }
     function renderChoice(choice, index) {
       const card = el('article', 'choice');
+      const head = el('div', 'choice-head');
       const route = el('div', 'route');
+      const chain = routeChain(choice);
       append(route, el('div', 'station', choice.dest || '出发地'));
       append(route, el('div', 'arrow', '→'));
       append(route, el('div', 'station', choice.arrival || '到达地'));
-      append(card, route);
+      append(head, route);
+      const badge = segmentBadge(choice);
+      if (badge) append(head, el('span', 'badge', badge));
+      append(card, head);
+      if (chain) append(card, el('p', '', chain));
       append(card, el('div', 'time', choice.time || '待确认时间'));
       const metrics = el('div', 'metrics');
       append(metrics, metric('车次', choice.train_number));
@@ -585,6 +684,7 @@ String _buildTicketChoicesHtml(TicketChoicesPayload ticketChoices) {
       append(metrics, metric('耗时', choice.duration));
       append(metrics, metric('来源', choice.source));
       append(card, metrics);
+      append(card, renderSegments(choice));
       if (choice.risk) append(card, el('div', 'risk', choice.risk));
       return card;
     }

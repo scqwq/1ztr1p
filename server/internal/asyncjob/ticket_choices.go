@@ -16,15 +16,26 @@ type TicketChoices struct {
 }
 
 type TicketChoice struct {
-	Dest        string `json:"dest"`
-	Arrival     string `json:"arrival"`
-	Time        string `json:"time"`
+	Dest        string          `json:"dest"`
+	Arrival     string          `json:"arrival"`
+	Time        string          `json:"time"`
+	TrainNumber string          `json:"train_number,omitempty"`
+	Seat        string          `json:"seat,omitempty"`
+	Price       string          `json:"price,omitempty"`
+	Duration    string          `json:"duration,omitempty"`
+	Risk        string          `json:"risk,omitempty"`
+	Source      string          `json:"source,omitempty"`
+	Segments    []TicketSegment `json:"segments,omitempty"`
+}
+
+type TicketSegment struct {
+	From        string `json:"from"`
+	To          string `json:"to"`
 	TrainNumber string `json:"train_number,omitempty"`
+	Time        string `json:"time,omitempty"`
 	Seat        string `json:"seat,omitempty"`
 	Price       string `json:"price,omitempty"`
 	Duration    string `json:"duration,omitempty"`
-	Risk        string `json:"risk,omitempty"`
-	Source      string `json:"source,omitempty"`
 }
 
 type TicketChoicesRepairInput struct {
@@ -102,24 +113,45 @@ func BuildTicketChoicesRepairPrompt(input TicketChoicesRepairInput) string {
 		"校验错误：\n%s\n\n" +
 		"必须遵守：\n" +
 		"1. 如果上一轮已经有真实且通过 validate_ticket_plan 的候选，请只重新输出一个 fenced JSON 块，格式必须是 ```json ticket_choices。\n" +
-		"2. JSON 顶层只能有 choices；每个 choice 只能包含 dest、arrival、time、train_number、seat、price、duration、risk、source。\n" +
-		"3. choices 至少 1 条；dest、arrival、time 必填且是非空字符串。\n" +
-		"4. 不要加入 unknown 字段，不要在 choice 字段里写工具调用、工具状态、校验过程、source_status、数据不可用声明。\n" +
-		"5. 如果没有真实且已校验候选，不要编造车票；用一句中文说明无法形成结构化方案。\n\n" +
+		"2. JSON 顶层只能有 choices；每个 choice 只能包含 dest、arrival、time、train_number、seat、price、duration、risk、source、segments。\n" +
+		"3. choices 至少 1 条；dest、arrival、time 必填且是非空字符串；中转方案必须提供按行程顺序排列的 segments，直达方案可省略 segments。\n" +
+		"4. 每个 segment 只能包含 from、to、train_number、time、seat、price、duration；from、to 必填且是非空字符串。\n" +
+		"5. 不要加入 unknown 字段，不要在 choice 或 segment 字段里写工具调用、工具状态、校验过程、source_status、数据不可用声明。\n" +
+		"6. 如果没有真实且已校验候选，不要编造车票；用一句中文说明无法形成结构化方案。\n\n" +
 		"正确格式示例：\n" +
 		"```json ticket_choices\n" +
 		"{\n" +
 		"  \"choices\": [\n" +
 		"    {\n" +
 		"      \"dest\": \"北京南\",\n" +
-		"      \"arrival\": \"南京南\",\n" +
-		"      \"time\": \"2026-07-10 08:20-12:10\",\n" +
+		"      \"arrival\": \"上海虹桥\",\n" +
+		"      \"time\": \"2026-07-10 08:20-14:10\",\n" +
 		"      \"train_number\": \"G123\",\n" +
 		"      \"seat\": \"二等座\",\n" +
-		"      \"price\": \"553元\",\n" +
-		"      \"duration\": \"3小时50分\",\n" +
+		"      \"price\": \"698元\",\n" +
+		"      \"duration\": \"5小时50分\",\n" +
 		"      \"risk\": \"需复核余票\",\n" +
-		"      \"source\": \"12306 MCP\"\n" +
+		"      \"source\": \"12306 MCP\",\n" +
+		"      \"segments\": [\n" +
+		"        {\n" +
+		"          \"from\": \"北京南\",\n" +
+		"          \"to\": \"南京南\",\n" +
+		"          \"train_number\": \"G123\",\n" +
+		"          \"time\": \"2026-07-10 08:20-12:10\",\n" +
+		"          \"seat\": \"二等座\",\n" +
+		"          \"price\": \"553元\",\n" +
+		"          \"duration\": \"3小时50分\"\n" +
+		"        },\n" +
+		"        {\n" +
+		"          \"from\": \"南京南\",\n" +
+		"          \"to\": \"上海虹桥\",\n" +
+		"          \"train_number\": \"G456\",\n" +
+		"          \"time\": \"2026-07-10 13:00-14:10\",\n" +
+		"          \"seat\": \"二等座\",\n" +
+		"          \"price\": \"145元\",\n" +
+		"          \"duration\": \"1小时10分\"\n" +
+		"        }\n" +
+		"      ]\n" +
 		"    }\n" +
 		"  ]\n" +
 		"}\n" +
@@ -177,6 +209,24 @@ func compileTicketChoicesSchema() (*jsonschema.Schema, error) {
 						"duration":     stringSchema(),
 						"risk":         stringSchema(),
 						"source":       stringSchema(),
+						"segments": map[string]any{
+							"type":     "array",
+							"minItems": 1,
+							"items": map[string]any{
+								"type":                 "object",
+								"additionalProperties": false,
+								"required":             []any{"from", "to"},
+								"properties": map[string]any{
+									"from":         stringSchema(),
+									"to":           stringSchema(),
+									"train_number": stringSchema(),
+									"time":         stringSchema(),
+									"seat":         stringSchema(),
+									"price":        stringSchema(),
+									"duration":     stringSchema(),
+								},
+							},
+						},
 					},
 				},
 			},
@@ -208,6 +258,17 @@ func validateTicketChoices(choices TicketChoices) error {
 			choice.Duration,
 			choice.Risk,
 			choice.Source,
+		}
+		for _, segment := range choice.Segments {
+			values = append(values,
+				segment.From,
+				segment.To,
+				segment.TrainNumber,
+				segment.Time,
+				segment.Seat,
+				segment.Price,
+				segment.Duration,
+			)
 		}
 		for _, value := range values {
 			if ticketChoiceStatusPattern.MatchString(value) {

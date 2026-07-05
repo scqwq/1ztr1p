@@ -17,6 +17,7 @@ import 'package:f_1ztrip/services/api_error.dart';
 import 'package:f_1ztrip/services/api_service.dart';
 import 'package:f_1ztrip/utils/date_format.dart';
 import 'package:f_1ztrip/widgets/app_toast.dart';
+import 'package:f_1ztrip/widgets/mock_map_canvas.dart';
 import 'package:f_1ztrip/widgets/plan_html_webview.dart';
 import 'package:f_1ztrip/widgets/travel_ui.dart';
 import 'package:f_1ztrip/widgets/trip_route_map_view.dart';
@@ -25,6 +26,7 @@ import 'package:flutter_advanced_drawer/flutter_advanced_drawer.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:genui/genui.dart' as genui;
+import 'package:latlong2/latlong.dart';
 
 class AsyncPlanScreen extends ConsumerStatefulWidget {
   final String? initialPrompt;
@@ -49,14 +51,21 @@ class AsyncPlanScreen extends ConsumerStatefulWidget {
 }
 
 class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
+  static const _pollInterval = Duration(seconds: 25);
+  static const _mapZoomStep = 1.0;
+  static const _minMapZoom = 4.0;
+  static const _maxMapZoom = 18.0;
+
   static final _log = AppLogger.forModule('AsyncPlan');
   final _destController = TextEditingController();
   final _notesController = TextEditingController();
-  final _scrollController = ScrollController();
+  final _sheetController = DraggableScrollableController();
   final _drawerController = AdvancedDrawerController();
+  final _routeMapController = TripRouteMapController();
   late genui.SurfaceController _surfaceController;
   List<String> _surfaceIds = [];
   Timer? _pollTimer;
+  Timer? _visualTimer;
   AsyncTask? _task;
   final List<_TrackedAsyncTask> _tasks = [];
   String? _selectedAsyncId;
@@ -67,6 +76,8 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
   bool _isSubmitting = false;
   bool _isQuerying = false;
   bool _isLoadingTasks = false;
+  double _sheetExtent = 0.42;
+  DateTime _visualNow = DateTime.now();
 
   @override
   void initState() {
@@ -104,15 +115,21 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
       );
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadTasks());
+    _visualTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _visualNow = DateTime.now());
+    });
   }
 
   @override
   void dispose() {
     _stopPolling();
+    _visualTimer?.cancel();
     _destController.dispose();
     _notesController.dispose();
-    _scrollController.dispose();
+    _sheetController.dispose();
     _drawerController.dispose();
+    _routeMapController.dispose();
     _surfaceController.dispose();
     super.dispose();
   }
@@ -250,7 +267,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
   void _startPolling() {
     if (_pollTimer?.isActive == true) return;
     _log.info('Started async task polling');
-    _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    _pollTimer = Timer.periodic(_pollInterval, (_) {
       if (!_isQuerying && _selectedAsyncId != null) {
         _queryTask(asyncId: _selectedAsyncId);
       }
@@ -412,13 +429,39 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
 
   void _scrollToResult() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients) return;
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
+      if (!_sheetController.isAttached) return;
+      _sheetController.animateTo(
+        0.88,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
       );
     });
+  }
+
+  void _focusPlanningMap() {
+    final route = _task?.tripRoute;
+    if (route != null && !route.isEmpty) {
+      _routeMapController.focusCurrentDay(route);
+      return;
+    }
+    _routeMapController.mapController.move(
+      _fallbackMapCenter(_destController.text),
+      10.8,
+    );
+  }
+
+  void _zoomPlanningMap(double delta) {
+    final camera = _routeMapController.mapController.camera;
+    final nextZoom = (camera.zoom + delta).clamp(_minMapZoom, _maxMapZoom);
+    if (nextZoom == camera.zoom) return;
+    _routeMapController.mapController.move(camera.center, nextZoom);
+  }
+
+  bool _handleSheetNotification(DraggableScrollableNotification notification) {
+    if ((_sheetExtent - notification.extent).abs() > 0.005) {
+      setState(() => _sheetExtent = notification.extent);
+    }
+    return false;
   }
 
   Future<void> _selectDateRange() async {
@@ -474,7 +517,6 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final task = _task;
     final colorScheme = Theme.of(context).colorScheme;
 
@@ -486,6 +528,7 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
       openScale: 0.88,
       initialDrawerScale: 0.92,
       drawerSlideRatio: 0.12,
+      disabledGestures: true,
       drawerCloseSemanticLabel: '关闭任务抽屉',
       backdrop: DecoratedBox(
         decoration: BoxDecoration(
@@ -524,137 +567,418 @@ class _AsyncPlanScreenState extends ConsumerState<AsyncPlanScreen> {
           );
         },
       ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Scaffold(
-            appBar: AppBar(
-              leading: IconButton(
-                tooltip: '打开任务抽屉',
-                onPressed: _drawerController.showDrawer,
-                icon: ValueListenableBuilder<AdvancedDrawerValue>(
+      child: Scaffold(
+        extendBodyBehindAppBar: true,
+        backgroundColor: Colors.transparent,
+        appBar: _AsyncPlanAppBar(
+          drawerController: _drawerController,
+          onOpenProfile: () {
+            pushAppRoute<void>(
+              context,
+              AppRoutes.profile,
+              fallbackBuilder: (_) => const UserProfileScreen(),
+            );
+          },
+        ),
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final sheetHeight = constraints.maxHeight * _sheetExtent;
+            final floatingBottom = (sheetHeight + 22).clamp(
+              104.0,
+              constraints.maxHeight - 96,
+            );
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                _AsyncPlanMapBackground(
+                  task: task,
+                  destination: _destController.text,
+                  routeMapController: _routeMapController,
+                ),
+                Positioned(
+                  right: 22,
+                  bottom: floatingBottom,
+                  child: _AsyncPlanMapActions(
+                    hasRoute: task?.tripRoute?.isEmpty == false,
+                    onFocus: _focusPlanningMap,
+                  ),
+                ),
+                Positioned(
+                  left: 22,
+                  bottom: floatingBottom,
+                  child: _AsyncPlanZoomControls(
+                    onZoomIn: () => _zoomPlanningMap(_mapZoomStep),
+                    onZoomOut: () => _zoomPlanningMap(-_mapZoomStep),
+                  ),
+                ),
+                NotificationListener<DraggableScrollableNotification>(
+                  onNotification: _handleSheetNotification,
+                  child: _AsyncPlanBottomSheet(
+                    controller: _sheetController,
+                    children: task == null
+                        ? [
+                            _PlanRequestPanel(
+                              destController: _destController,
+                              notesController: _notesController,
+                              selectedDateRange: _selectedDateRange,
+                              selectedPreferences: _selectedPreferences,
+                              isSubmitting: _isSubmitting,
+                              onSubmit: _submitPlan,
+                              onSelectDateRange: _selectDateRange,
+                              onTogglePreference: _togglePreference,
+                            ),
+                            if (widget.ticketRequest != null) ...[
+                              const Gap(12),
+                              _TicketRequestSummary(
+                                request: widget.ticketRequest!,
+                              ),
+                            ],
+                            if (_retryFailure != null) ...[
+                              const Gap(12),
+                              _RetryNotice(
+                                label: _retryFailure == 'submit'
+                                    ? '下发没有成功'
+                                    : '查询没有成功',
+                                onRetry: _retryFailure == 'submit'
+                                    ? _submitPlan
+                                    : () => _queryTask(),
+                              ),
+                            ],
+                          ]
+                        : [
+                            _TaskSummary(
+                              task: task,
+                              lastCheckedAt: _lastCheckedAt,
+                              now: _visualNow,
+                              pollInterval: _pollInterval,
+                            ),
+                            if (_retryFailure != null) ...[
+                              const Gap(12),
+                              _RetryNotice(
+                                label: _retryFailure == 'submit'
+                                    ? '下发没有成功'
+                                    : '查询没有成功',
+                                onRetry: _retryFailure == 'submit'
+                                    ? _submitPlan
+                                    : () => _queryTask(),
+                              ),
+                            ],
+                            const Gap(12),
+                            _ResultPanel(
+                              task: task,
+                              destination: _destController.text,
+                              routeMapController: _routeMapController,
+                              surfaceController: _surfaceController,
+                              surfaceIds: _surfaceIds,
+                            ),
+                          ],
+                  ),
+                ),
+                ValueListenableBuilder<AdvancedDrawerValue>(
                   valueListenable: _drawerController,
                   builder: (context, value, child) {
-                    return AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      child: Icon(
-                        value.visible
-                            ? Icons.close_rounded
-                            : Icons.menu_open_rounded,
-                        key: ValueKey(value.visible),
+                    return IgnorePointer(
+                      child: AnimatedOpacity(
+                        opacity: value.visible ? 1 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(18),
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 2.4, sigmaY: 2.4),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: colorScheme.surface.withValues(
+                                  alpha: 0.18,
+                                ),
+                              ),
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
+                        ),
                       ),
                     );
                   },
                 ),
-              ),
-              title: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const ZTripBrandMark(size: 32),
-                  const Gap(10),
-                  Text(
-                    '简旅规划',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            body: LayoutBuilder(
-              builder: (context, constraints) {
-                return Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 920),
-                    child: ListView(
-                      key: const Key('async_plan_scroll'),
-                      controller: _scrollController,
-                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
-                      children: task == null
-                          ? [
-                              _PlanRequestPanel(
-                                destController: _destController,
-                                notesController: _notesController,
-                                selectedDateRange: _selectedDateRange,
-                                selectedPreferences: _selectedPreferences,
-                                isSubmitting: _isSubmitting,
-                                onSubmit: _submitPlan,
-                                onSelectDateRange: _selectDateRange,
-                                onTogglePreference: _togglePreference,
-                              ),
-                              if (widget.ticketRequest != null) ...[
-                                const Gap(12),
-                                _TicketRequestSummary(
-                                  request: widget.ticketRequest!,
-                                ),
-                              ],
-                              if (_retryFailure != null) ...[
-                                const Gap(12),
-                                _RetryNotice(
-                                  label: _retryFailure == 'submit'
-                                      ? '下发没有成功'
-                                      : '查询没有成功',
-                                  onRetry: _retryFailure == 'submit'
-                                      ? _submitPlan
-                                      : () => _queryTask(),
-                                ),
-                              ],
-                            ]
-                          : [
-                              _TaskSummary(
-                                task: task,
-                                lastCheckedAt: _lastCheckedAt,
-                              ),
-                              if (_retryFailure != null) ...[
-                                const Gap(12),
-                                _RetryNotice(
-                                  label: _retryFailure == 'submit'
-                                      ? '下发没有成功'
-                                      : '查询没有成功',
-                                  onRetry: _retryFailure == 'submit'
-                                      ? _submitPlan
-                                      : () => _queryTask(),
-                                ),
-                              ],
-                              const Gap(12),
-                              _ResultPanel(
-                                task: task,
-                                destination: _destController.text,
-                                surfaceController: _surfaceController,
-                                surfaceIds: _surfaceIds,
-                              ),
-                            ],
-                    ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _AsyncPlanMapBackground extends StatelessWidget {
+  final AsyncTask? task;
+  final String destination;
+  final TripRouteMapController routeMapController;
+
+  const _AsyncPlanMapBackground({
+    required this.task,
+    required this.destination,
+    required this.routeMapController,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final route = task?.tripRoute;
+    return TripPlanningMapCanvas(
+      key: const Key('async_plan_background_map'),
+      route: route == null || route.isEmpty ? null : route,
+      controller: routeMapController,
+      pois: const [],
+      initialCenter: _fallbackMapCenter(destination),
+      initialZoom: 10.8,
+    );
+  }
+}
+
+class _AsyncPlanAppBar extends StatelessWidget implements PreferredSizeWidget {
+  final AdvancedDrawerController drawerController;
+  final VoidCallback onOpenProfile;
+
+  const _AsyncPlanAppBar({
+    required this.drawerController,
+    required this.onOpenProfile,
+  });
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final titleStyle = Theme.of(context).textTheme.titleLarge?.copyWith(
+      fontWeight: FontWeight.w900,
+      color: colorScheme.onSurface,
+    );
+    return AppBar(
+      backgroundColor: Colors.white.withValues(alpha: 0.78),
+      foregroundColor: colorScheme.onSurfaceVariant,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+      centerTitle: true,
+      leadingWidth: 72,
+      leading: Padding(
+        padding: const EdgeInsets.only(left: 14),
+        child: Center(
+          child: IconButton.filledTonal(
+            tooltip: '打开任务抽屉',
+            onPressed: () {
+              if (drawerController.value.visible) {
+                drawerController.hideDrawer();
+              } else {
+                drawerController.showDrawer();
+              }
+            },
+            icon: ValueListenableBuilder<AdvancedDrawerValue>(
+              valueListenable: drawerController,
+              builder: (context, value, child) {
+                return AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: Icon(
+                    value.visible
+                        ? Icons.close_rounded
+                        : Icons.menu_open_rounded,
+                    key: ValueKey(value.visible),
                   ),
                 );
               },
             ),
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.white.withValues(alpha: 0.88),
+              foregroundColor: colorScheme.onSurfaceVariant,
+            ),
           ),
-          ValueListenableBuilder<AdvancedDrawerValue>(
-            valueListenable: _drawerController,
-            builder: (context, value, child) {
-              return IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: value.visible ? 1 : 0,
-                  duration: const Duration(milliseconds: 180),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(18),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 2.4, sigmaY: 2.4),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: colorScheme.surface.withValues(alpha: 0.18),
-                        ),
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
+        ),
+      ),
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const ZTripBrandMark(size: 28),
+          const Gap(8),
+          Flexible(
+            child: Text(
+              '简旅规划',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: titleStyle,
+            ),
           ),
         ],
       ),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 14),
+          child: IconButton.filledTonal(
+            tooltip: '个人中心',
+            onPressed: onOpenProfile,
+            icon: const Icon(Icons.person_outline_rounded),
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.white.withValues(alpha: 0.88),
+              foregroundColor: colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+      flexibleSpace: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.42),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AsyncPlanMapActions extends StatelessWidget {
+  final bool hasRoute;
+  final VoidCallback onFocus;
+
+  const _AsyncPlanMapActions({required this.hasRoute, required this.onFocus});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton.filled(
+          key: const Key('async_plan_focus_map_button'),
+          tooltip: hasRoute ? '回到当前路线' : '回到目的地',
+          onPressed: onFocus,
+          icon: Icon(
+            hasRoute
+                ? Icons.center_focus_strong_rounded
+                : Icons.location_searching_rounded,
+          ),
+          style: IconButton.styleFrom(
+            backgroundColor: colorScheme.primary,
+            foregroundColor: colorScheme.onPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AsyncPlanZoomControls extends StatelessWidget {
+  final VoidCallback onZoomIn;
+  final VoidCallback onZoomOut;
+
+  const _AsyncPlanZoomControls({
+    required this.onZoomIn,
+    required this.onZoomOut,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.88),
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: [
+          BoxShadow(
+            color: colorScheme.shadow.withValues(alpha: 0.10),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            key: const Key('async_plan_zoom_in_button'),
+            tooltip: '放大',
+            onPressed: onZoomIn,
+            icon: const Icon(Icons.add_rounded),
+            color: colorScheme.primary,
+          ),
+          SizedBox(
+            width: 28,
+            child: Divider(height: 1, color: colorScheme.outlineVariant),
+          ),
+          IconButton(
+            key: const Key('async_plan_zoom_out_button'),
+            tooltip: '缩小',
+            onPressed: onZoomOut,
+            icon: const Icon(Icons.remove_rounded),
+            color: colorScheme.primary,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AsyncPlanBottomSheet extends StatelessWidget {
+  final DraggableScrollableController controller;
+  final List<Widget> children;
+
+  const _AsyncPlanBottomSheet({
+    required this.controller,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return DraggableScrollableSheet(
+      key: const Key('async_plan_sheet'),
+      controller: controller,
+      minChildSize: 0.30,
+      initialChildSize: 0.42,
+      maxChildSize: 0.88,
+      snap: true,
+      snapSizes: const [0.30, 0.42, 0.88],
+      builder: (context, scrollController) {
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            boxShadow: [
+              BoxShadow(
+                color: colorScheme.primary.withValues(alpha: 0.13),
+                blurRadius: 24,
+                offset: const Offset(0, -8),
+              ),
+            ],
+          ),
+          child: SafeArea(
+            top: false,
+            child: ListView(
+              key: const Key('async_plan_sheet_scroll'),
+              controller: scrollController,
+              padding: const EdgeInsets.fromLTRB(22, 10, 22, 24),
+              children: [
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.black12,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const Gap(22),
+                ...children,
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -705,6 +1029,13 @@ String _initialTaskTitle(
   }
   final dest = tripRequest?.dest.trim() ?? '';
   return dest.isEmpty ? '规划任务' : '$dest旅行规划';
+}
+
+LatLng _fallbackMapCenter(String destination) {
+  final compact = destination.trim();
+  if (compact.contains('杭州')) return hangzhouMapCenter;
+  if (compact.contains('南京')) return nanjingMapCenter;
+  return dalianMapCenter;
 }
 
 class _AsyncTaskDrawer extends StatelessWidget {
@@ -1231,13 +1562,24 @@ class _PreferenceChips extends StatelessWidget {
 class _TaskSummary extends StatelessWidget {
   final AsyncTask? task;
   final DateTime? lastCheckedAt;
+  final DateTime now;
+  final Duration pollInterval;
 
-  const _TaskSummary({required this.task, required this.lastCheckedAt});
+  const _TaskSummary({
+    required this.task,
+    required this.lastCheckedAt,
+    required this.now,
+    required this.pollInterval,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final task = this.task;
+    final progress = _visualTaskProgress(task, now);
+    final activity = _taskActivityText(task);
+    final countdown = _refreshCountdown(lastCheckedAt, now, pollInterval);
+    final showProgress = task?.isRunning == true || task?.status == 'succeeded';
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLowest,
@@ -1262,12 +1604,44 @@ class _TaskSummary extends StatelessWidget {
                 _StatusChip(status: task?.status ?? 'idle'),
               ],
             ),
+            if (showProgress) ...[
+              const Gap(12),
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0, end: progress),
+                duration: const Duration(milliseconds: 520),
+                curve: Curves.easeOutCubic,
+                builder: (context, value, _) {
+                  return ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: value,
+                      minHeight: 7,
+                      backgroundColor: colorScheme.surfaceContainerHighest,
+                    ),
+                  );
+                },
+              ),
+              const Gap(8),
+              Text(
+                activity,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
             const Gap(12),
             _MetaLine(
               icon: Icons.schedule_rounded,
               label: '最近查询',
               value: formatDisplayDateTime(lastCheckedAt) ?? '尚未查询',
             ),
+            if (task?.isRunning == true)
+              _MetaLine(
+                icon: Icons.update_rounded,
+                label: '下次刷新',
+                value: countdown <= 0 ? '即将刷新' : '$countdown 秒后',
+              ),
             if (task?.error != null)
               _MetaLine(
                 icon: Icons.error_outline_rounded,
@@ -1279,6 +1653,79 @@ class _TaskSummary extends StatelessWidget {
       ),
     );
   }
+}
+
+double _visualTaskProgress(AsyncTask? task, DateTime now) {
+  if (task == null) return 0;
+  if (task.status == 'succeeded') return 1;
+  if (task.status == 'failed') return 1;
+
+  var progress = task.status == 'pending' ? 0.08 : 0.16;
+  final nodes = [...task.graph.phaseNodes, ...task.graph.routeNodes];
+  if (nodes.isNotEmpty) {
+    var weighted = 0.0;
+    for (final node in nodes) {
+      weighted += switch (node.status) {
+        'succeeded' || 'completed' || 'done' => 1.0,
+        'running' || 'active' || 'in_progress' => 0.55,
+        'failed' => 1.0,
+        _ => 0.0,
+      };
+    }
+    progress = progress.clamp(0, 1).toDouble();
+    progress = progress > 0.08 + weighted / nodes.length * 0.78
+        ? progress
+        : 0.08 + weighted / nodes.length * 0.78;
+  }
+  if (task.chunks.isNotEmpty) {
+    final chunkProgress = 0.24 + (task.chunks.length * 0.025).clamp(0, 0.3);
+    if (chunkProgress > progress) progress = chunkProgress.toDouble();
+  }
+  if (task.phaseSummaries.isNotEmpty) {
+    final summaryProgress =
+        0.32 + (task.phaseSummaries.length * 0.08).clamp(0, 0.32);
+    if (summaryProgress > progress) progress = summaryProgress.toDouble();
+  }
+
+  final startedAt = task.startedAt ?? task.createdAt;
+  if (startedAt != null) {
+    final elapsedSeconds = now.difference(startedAt).inSeconds.clamp(0, 240);
+    progress += elapsedSeconds / 240 * 0.12;
+  }
+  return progress.clamp(0.05, 0.94).toDouble();
+}
+
+int _refreshCountdown(
+  DateTime? lastCheckedAt,
+  DateTime now,
+  Duration interval,
+) {
+  if (lastCheckedAt == null) return interval.inSeconds;
+  final remaining = interval - now.difference(lastCheckedAt);
+  return remaining.inSeconds.clamp(0, interval.inSeconds).toInt();
+}
+
+String _taskActivityText(AsyncTask? task) {
+  if (task == null) return '准备创建任务';
+  if (task.status == 'succeeded') return '结果已整理完成';
+  if (task.status == 'failed') return '任务执行失败';
+  final summary = task.currentSummary?.trim();
+  if (summary != null && summary.isNotEmpty) return summary;
+  for (final phase in task.phaseSummaries.reversed) {
+    final text = phase.summary.trim().isNotEmpty
+        ? phase.summary.trim()
+        : phase.title.trim();
+    if (text.isNotEmpty) return text;
+  }
+  final activeNodes = [...task.graph.phaseNodes, ...task.graph.routeNodes]
+      .where((node) => node.status == 'running' || node.status == 'active')
+      .toList();
+  if (activeNodes.isNotEmpty) return '正在处理：${activeNodes.last.label}';
+  if (task.chunks.any((chunk) => chunk.type == 'tool')) {
+    return '正在结合实时工具结果';
+  }
+  if (task.chunks.isNotEmpty) return 'Agent 正在生成规划内容';
+  return task.status == 'pending' ? '任务已排队，等待 Agent 接手' : 'Agent 正在理解需求';
 }
 
 class _RetryNotice extends StatelessWidget {
@@ -1560,12 +2007,14 @@ class _MetaLine extends StatelessWidget {
 class _ResultPanel extends StatelessWidget {
   final AsyncTask? task;
   final String destination;
+  final TripRouteMapController routeMapController;
   final genui.SurfaceController surfaceController;
   final List<String> surfaceIds;
 
   const _ResultPanel({
     required this.task,
     required this.destination,
+    required this.routeMapController,
     required this.surfaceController,
     required this.surfaceIds,
   });
@@ -1610,11 +2059,12 @@ class _ResultPanel extends StatelessWidget {
                 ),
               )
             else if (tripRoute != null && !tripRoute.isEmpty)
-              TripRouteMapView(
+              TripRouteDetailsView(
                 key: ValueKey(
                   'trip_route_${task.asyncId}_${task.updatedAt?.toIso8601String() ?? task.result.length}',
                 ),
                 route: tripRoute,
+                controller: routeMapController,
               )
             else if (task.isRunning || task.tripRouteError != null)
               TripRoutePlanningView(
@@ -1623,6 +2073,7 @@ class _ResultPanel extends StatelessWidget {
                 ),
                 destination: destination,
                 status: task.status,
+                showMap: false,
               )
             else
               PlanHtmlWebView(

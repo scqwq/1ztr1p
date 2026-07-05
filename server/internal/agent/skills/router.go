@@ -53,6 +53,9 @@ func (r *Router) Route(ctx context.Context, messages []*schema.Message) (RouteRe
 	if text == "" {
 		return r.defaultRoute("empty_input"), nil
 	}
+	if result, ok := r.routeByKeywords(ctx, text); ok {
+		return result, nil
+	}
 	if r.model == nil {
 		return r.defaultRoute("no_router_model"), nil
 	}
@@ -65,6 +68,81 @@ func (r *Router) Route(ctx context.Context, messages []*schema.Message) (RouteRe
 		return r.defaultRoute("llm_router_failed"), nil
 	}
 	return result, nil
+}
+
+func (r *Router) routeByKeywords(ctx context.Context, content string) (RouteResult, bool) {
+	normalized := strings.ToLower(strings.TrimSpace(content))
+	if normalized == "" {
+		return RouteResult{}, false
+	}
+
+	selected := make([]string, 0, 2)
+	references := make(map[string][]string)
+	for _, def := range r.registry.RoutableDefinitions() {
+		if def.Name == NormalChatSkill || len(def.Keywords) == 0 {
+			continue
+		}
+		if !containsAnyKeyword(normalized, def.Keywords) {
+			continue
+		}
+		selected = append(selected, def.Name)
+		if matched := matchedReferences(normalized, def); len(matched) > 0 {
+			references[def.Name] = matched
+		}
+		if len(selected) >= 2 {
+			break
+		}
+	}
+	if len(selected) == 0 {
+		return RouteResult{}, false
+	}
+
+	if len(references) == 0 {
+		references = nil
+	}
+	result := RouteResult{
+		Skills:       selected,
+		References:   references,
+		Confidence:   0.88,
+		NeedFollowup: false,
+		Reason:       "matched built-in skill keywords",
+		Source:       "keyword_skill_router",
+	}
+	if r.logger != nil {
+		r.logger.InfoContext(ctx, "skill_keyword_router_hit",
+			slog.String("skills", strings.Join(selected, ",")),
+			slog.Int("reference_count", countReferences(references)),
+		)
+	}
+	return result, true
+}
+
+func containsAnyKeyword(content string, keywords []string) bool {
+	for _, keyword := range keywords {
+		keyword = strings.ToLower(strings.TrimSpace(keyword))
+		if keyword != "" && strings.Contains(content, keyword) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchedReferences(content string, def Definition) []string {
+	out := make([]string, 0, len(def.References))
+	for _, reference := range def.References {
+		if containsAnyKeyword(content, reference.Keywords) {
+			out = append(out, reference.Name)
+		}
+	}
+	return out
+}
+
+func countReferences(references map[string][]string) int {
+	total := 0
+	for _, items := range references {
+		total += len(items)
+	}
+	return total
 }
 
 func (r *Router) routeByLLM(ctx context.Context, content string) (RouteResult, error) {

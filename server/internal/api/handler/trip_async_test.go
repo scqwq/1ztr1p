@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -100,8 +101,106 @@ func TestTripAsyncCreateSubmitsRenderedPrompt(t *testing.T) {
 	if body.Data.TripRoute == nil || len(body.Data.TripRoute.Days) != 1 || len(body.Data.TripRoute.Days[0].Stops) != 1 {
 		t.Fatalf("trip route not parsed: %+v", body.Data.TripRoute)
 	}
+	if body.Data.CurrentSummary != "围绕星海湾安排的轻量路线。" {
+		t.Fatalf("current summary = %q", body.Data.CurrentSummary)
+	}
 	if strings.Contains(body.Data.Result, "trip_route") {
 		t.Fatalf("result should not expose trip_route block: %q", body.Data.Result)
+	}
+}
+
+func TestTripAsyncGeneratesPhaseSummaries(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	asyncID := "00000000-0000-0000-0000-000000000403"
+	service := fakeChatService{
+		chatFunc: func(context.Context, []*schema.Message) (agent.ChatResult, error) {
+			return agent.ChatResult{Content: `{"title":"阶段摘要","summary":"已形成当前阶段的行程摘要。"}`}, nil
+		},
+		streamFunc: func(context.Context, []*schema.Message) agent.ChatStream {
+			chunks := make(chan agent.ChatChunk, 1)
+			errs := make(chan error)
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_route\n" + validTripAsyncRouteJSON() + "\n```"}
+			close(chunks)
+			close(errs)
+			return agent.ChatStream{Chunks: chunks, Errors: errs}
+		},
+	}
+	manager := asyncjob.NewManager(
+		service,
+		nil,
+		asyncjob.WithIDGenerator(func() string { return asyncID }),
+		asyncjob.WithTimeout(time.Second),
+	)
+	handler := NewTripAsyncHandler(manager)
+	router := newTripAsyncTestRouter(handler, "1")
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/agent/trips/async", strings.NewReader(`{"dest":"大连市"}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusAccepted, rec.Body.String())
+	}
+	body := waitForTripAsyncStatus(t, router, "/async/"+asyncID, "succeeded")
+	if body.Data.CurrentSummary != "已形成当前阶段的行程摘要。" {
+		t.Fatalf("current summary = %q", body.Data.CurrentSummary)
+	}
+	phaseIDs := map[string]bool{}
+	for _, item := range body.Data.PhaseSummaries {
+		phaseIDs[item.PhaseID] = true
+	}
+	for _, want := range []string{"phase_understand", "phase_plan", "phase_validate", "phase_result"} {
+		if !phaseIDs[want] {
+			t.Fatalf("phase summary %s missing: %+v", want, body.Data.PhaseSummaries)
+		}
+	}
+}
+
+func TestTripAsyncSummaryAgentFailureDoesNotBlockTask(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	asyncID := "00000000-0000-0000-0000-000000000404"
+	service := fakeChatService{
+		chatFunc: func(context.Context, []*schema.Message) (agent.ChatResult, error) {
+			return agent.ChatResult{}, errors.New("summary failed")
+		},
+		streamFunc: func(context.Context, []*schema.Message) agent.ChatStream {
+			chunks := make(chan agent.ChatChunk, 1)
+			errs := make(chan error)
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "```json trip_route\n" + validTripAsyncRouteJSON() + "\n```"}
+			close(chunks)
+			close(errs)
+			return agent.ChatStream{Chunks: chunks, Errors: errs}
+		},
+	}
+	manager := asyncjob.NewManager(
+		service,
+		nil,
+		asyncjob.WithIDGenerator(func() string { return asyncID }),
+		asyncjob.WithTimeout(time.Second),
+	)
+	handler := NewTripAsyncHandler(manager)
+	router := newTripAsyncTestRouter(handler, "1")
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/agent/trips/async", strings.NewReader(`{"dest":"大连市"}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusAccepted, rec.Body.String())
+	}
+	body := waitForTripAsyncStatus(t, router, "/async/"+asyncID, "succeeded")
+	if body.Data.TripRoute == nil {
+		t.Fatal("trip route should still be parsed")
+	}
+	if len(body.Data.PhaseSummaries) != 0 {
+		t.Fatalf("phase summaries should be empty after summary failure: %+v", body.Data.PhaseSummaries)
+	}
+	if body.Data.CurrentSummary != "围绕星海湾安排的轻量路线。" {
+		t.Fatalf("current summary fallback = %q", body.Data.CurrentSummary)
 	}
 }
 
@@ -227,6 +326,8 @@ type tripAsyncTestResponse struct {
 		TripChoicesError *asyncjob.StructuredResultError `json:"trip_choices_error"`
 		TripRoute        *asyncjob.TripRoute             `json:"trip_route"`
 		TripRouteError   *asyncjob.StructuredResultError `json:"trip_route_error"`
+		PhaseSummaries   []asyncjob.PhaseSummary         `json:"phase_summaries"`
+		CurrentSummary   string                          `json:"current_summary"`
 		Error            *asyncjob.TaskError             `json:"error"`
 	} `json:"data"`
 }

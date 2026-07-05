@@ -104,7 +104,7 @@ func Main() {
 		mapsearch.NewCache(redisClient),
 		logger,
 	)
-	router := api.NewRouter(chatAgent, authService, logger, db, rateLimiter, mapService, genuiService)
+	router := api.NewRouterWithAgentConfig(chatAgent, authService, logger, db, rateLimiter, mapService, cfg.Agent, genuiService)
 	server := &http.Server{
 		Addr:    cfg.ServerAddr,
 		Handler: router,

@@ -29,7 +29,7 @@ func TestBuildTicketAsyncPromptFillsTemplateFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildTicketAsyncPrompt() error = %v", err)
 	}
-	for _, want := range []string{"dest: 北京南", "arrival: 大连北", "travel_date: 2026-07-10", "write_plan", "ticket_choices"} {
+	for _, want := range []string{"dest: 北京南", "arrival: 大连北", "travel_date: 2026-07-10", "write_plan", "ticket_choices", "segments", "\"from\"", "\"to\""} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
 		}
@@ -59,7 +59,21 @@ func TestTicketAsyncCreateSubmitsRenderedPrompt(t *testing.T) {
     "dest": "北京南",
     "arrival": "南京南",
     "time": "2026-07-10 08:20-12:10",
-    "source": "12306 MCP"
+    "source": "12306 MCP",
+    "segments": [
+      {
+        "from": "北京南",
+        "to": "南京南",
+        "train_number": "G123",
+        "time": "2026-07-10 08:20-12:10"
+      },
+      {
+        "from": "南京南",
+        "to": "大连北",
+        "train_number": "G456",
+        "time": "2026-07-10 13:00-16:10"
+      }
+    ]
   }]
 }` + "\n```"}
 			close(chunks)
@@ -106,6 +120,9 @@ func TestTicketAsyncCreateSubmitsRenderedPrompt(t *testing.T) {
 	}
 	if body.Data.TicketChoices == nil || len(body.Data.TicketChoices.Choices) != 1 {
 		t.Fatalf("ticket choices not parsed: %+v", body.Data.TicketChoices)
+	}
+	if segments := body.Data.TicketChoices.Choices[0].Segments; len(segments) != 2 || segments[1].To != "大连北" {
+		t.Fatalf("ticket segments not parsed: %+v", segments)
 	}
 	if strings.Contains(body.Data.Result, "ticket_choices") {
 		t.Fatalf("result should not expose ticket_choices block: %q", body.Data.Result)

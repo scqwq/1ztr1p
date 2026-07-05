@@ -18,9 +18,9 @@ import 'package:f_1ztrip/services/api_service.dart';
 import 'package:f_1ztrip/services/location_service.dart';
 import 'package:f_1ztrip/utils/date_format.dart';
 import 'package:f_1ztrip/widgets/app_toast.dart';
+import 'package:f_1ztrip/widgets/map_vector_config.dart';
 import 'package:f_1ztrip/widgets/mock_map_canvas.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:latlong2/latlong.dart';
@@ -618,9 +618,10 @@ class _TravelPlanSummary {
     final resultText = _plainResult(task.result);
     final summary = _compact(
       _firstText([
+        task.currentSummary,
+        task.tripRoute?.summary,
         presentation?.summary,
         _firstParagraph(resultText),
-        task.prompt,
       ]),
       fallback: task.isRunning ? '计划正在生成中，完成后会自动整理成结果。' : '已生成行程计划。',
       maxLength: 58,
@@ -1745,7 +1746,7 @@ class _ExploreMapScreenState extends ConsumerState<ExploreMapScreen> {
   static const _nearbyRadius = 1800;
   static const _sheetInitialExtent = 0.36;
 
-  final _mapController = MapController();
+  final _mapController = TripMapController();
   LatLng? _currentLocation;
   LatLng? _appliedStartupLocation;
   String? _locationStatus;
@@ -1939,6 +1940,7 @@ class _ExploreMapScreenState extends ConsumerState<ExploreMapScreen> {
         _selectedCity?.name ??
         activePoi?.cityName ??
         mockExploreRegion.cityName;
+    final nativeMapPaused = ref.watch(nativeMapPausedProvider);
     return LayoutBuilder(
       builder: (context, constraints) {
         final sheetHeight = constraints.maxHeight * _sheetExtent;
@@ -1949,20 +1951,26 @@ class _ExploreMapScreenState extends ConsumerState<ExploreMapScreen> {
         return Stack(
           fit: StackFit.expand,
           children: [
-            TripMapCanvas(
-              pois: markerData,
-              controller: _mapController,
-              initialCenter: _activeCenter,
-              currentLocation: _currentLocation,
-              selectedPoiId: activePoi?.poiId,
-              onPoiTap: (poiId) {
-                for (final poi in nearbyPois) {
-                  if (poi.poiId != poiId) continue;
-                  _selectPoi(poi);
-                  return;
-                }
-              },
-            ),
+            if (nativeMapPaused)
+              const ColoredBox(
+                key: Key('explore_native_map_paused_background'),
+                color: jianTripMapBackground,
+              )
+            else
+              TripMapCanvas(
+                pois: markerData,
+                controller: _mapController,
+                initialCenter: _activeCenter,
+                currentLocation: _currentLocation,
+                selectedPoiId: activePoi?.poiId,
+                onPoiTap: (poiId) {
+                  for (final poi in nearbyPois) {
+                    if (poi.poiId != poiId) continue;
+                    _selectPoi(poi);
+                    return;
+                  }
+                },
+              ),
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(22, 28, 22, 0),

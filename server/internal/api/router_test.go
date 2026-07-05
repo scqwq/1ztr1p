@@ -21,6 +21,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const routerTestUserAgent = "1zTrip Router Test"
+
 type routerFakeChatService struct{}
 
 func (routerFakeChatService) Chat(context.Context, []*schema.Message) (agent.ChatResult, error) {
@@ -55,6 +57,7 @@ func TestChatCompletionRoutesShareAuthenticatedHandler(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("User-Agent", routerTestUserAgent)
 			rec := httptest.NewRecorder()
 
 			router.ServeHTTP(rec, req)
@@ -71,6 +74,7 @@ func TestChatCompletionRoutesShareAuthenticatedHandler(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/agent/v1/chat/completions/json", strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", routerTestUserAgent)
 	rec := httptest.NewRecorder()
 
 	router.ServeHTTP(rec, req)
@@ -231,6 +235,7 @@ func TestChatCompletionRoutesRequireAuth(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("User-Agent", routerTestUserAgent)
 			rec := httptest.NewRecorder()
 
 			router.ServeHTTP(rec, req)
@@ -260,6 +265,7 @@ func TestChatCompletionRoutesRejectInvalidToken(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer invalid-token")
+	req.Header.Set("User-Agent", routerTestUserAgent)
 	rec := httptest.NewRecorder()
 
 	router.ServeHTTP(rec, req)
@@ -288,6 +294,7 @@ func TestRouterRecoversHandlerPanic(t *testing.T) {
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/panic", nil)
+	req.Header.Set("User-Agent", routerTestUserAgent)
 	rec := httptest.NewRecorder()
 
 	router.ServeHTTP(rec, req)

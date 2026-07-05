@@ -23,6 +23,8 @@ type redisCache struct {
 	client *redis.Client
 }
 
+const mapSearchCachePrefix = "mapsearch:v2:"
+
 func NewCache(client *redis.Client) Cache {
 	return &redisCache{client: client}
 }
@@ -31,42 +33,42 @@ func (c *redisCache) GetCities(ctx context.Context, key string) (*CitySearchResp
 	if c == nil || c.client == nil {
 		return nil, nil
 	}
-	return database.GetJSON[CitySearchResponse](ctx, c.client, "mapsearch:cities:"+key)
+	return database.GetJSON[CitySearchResponse](ctx, c.client, mapSearchCachePrefix+"cities:"+key)
 }
 
 func (c *redisCache) SetCities(ctx context.Context, key string, response CitySearchResponse, ttl time.Duration) error {
 	if c == nil || c.client == nil {
 		return nil
 	}
-	return database.SetJSON(ctx, c.client, "mapsearch:cities:"+key, response, ttl)
+	return database.SetJSON(ctx, c.client, mapSearchCachePrefix+"cities:"+key, response, ttl)
 }
 
 func (c *redisCache) GetPois(ctx context.Context, key string) (*PoiSearchResponse, error) {
 	if c == nil || c.client == nil {
 		return nil, nil
 	}
-	return database.GetJSON[PoiSearchResponse](ctx, c.client, "mapsearch:pois:"+key)
+	return database.GetJSON[PoiSearchResponse](ctx, c.client, mapSearchCachePrefix+"pois:"+key)
 }
 
 func (c *redisCache) SetPois(ctx context.Context, key string, response PoiSearchResponse, ttl time.Duration) error {
 	if c == nil || c.client == nil {
 		return nil
 	}
-	return database.SetJSON(ctx, c.client, "mapsearch:pois:"+key, response, ttl)
+	return database.SetJSON(ctx, c.client, mapSearchCachePrefix+"pois:"+key, response, ttl)
 }
 
 func (c *redisCache) GetPoi(ctx context.Context, poiID string) (*Poi, error) {
 	if c == nil || c.client == nil {
 		return nil, nil
 	}
-	return database.GetJSON[Poi](ctx, c.client, "mapsearch:poi:"+poiID)
+	return database.GetJSON[Poi](ctx, c.client, mapSearchCachePrefix+"poi:"+poiID)
 }
 
 func (c *redisCache) SetPoi(ctx context.Context, poi Poi, ttl time.Duration) error {
 	if c == nil || c.client == nil {
 		return nil
 	}
-	return database.SetJSON(ctx, c.client, "mapsearch:poi:"+poi.PoiID, poi, ttl)
+	return database.SetJSON(ctx, c.client, mapSearchCachePrefix+"poi:"+poi.PoiID, poi, ttl)
 }
 
 type memoryDetailCache struct {

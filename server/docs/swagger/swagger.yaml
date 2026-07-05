@@ -35,10 +35,17 @@ definitions:
         type: string
       created_at:
         type: string
+      current_summary:
+        example: 已完成大连滨海路线摘要
+        type: string
       error:
         $ref: '#/definitions/asyncjob.TaskError'
       graph:
         $ref: '#/definitions/asyncjob.AsyncGraph'
+      phase_summaries:
+        items:
+          $ref: '#/definitions/asyncjob.PhaseSummary'
+        type: array
       plan_type:
         example: async_plan
         type: string
@@ -540,6 +547,21 @@ definitions:
     - GraphNodeRunning
     - GraphNodeSucceeded
     - GraphNodeFailed
+  asyncjob.PhaseSummary:
+    properties:
+      created_at:
+        type: string
+      phase_id:
+        type: string
+      status:
+        $ref: '#/definitions/asyncjob.GraphNodeStatus'
+      summary:
+        type: string
+      title:
+        type: string
+      updated_at:
+        type: string
+    type: object
   asyncjob.PresentationNotice:
     properties:
       body:
@@ -664,6 +686,10 @@ definitions:
         type: string
       seat:
         type: string
+      segments:
+        items:
+          $ref: '#/definitions/asyncjob.TicketSegment'
+        type: array
       source:
         type: string
       time:
@@ -677,6 +703,23 @@ definitions:
         items:
           $ref: '#/definitions/asyncjob.TicketChoice'
         type: array
+    type: object
+  asyncjob.TicketSegment:
+    properties:
+      duration:
+        type: string
+      from:
+        type: string
+      price:
+        type: string
+      seat:
+        type: string
+      time:
+        type: string
+      to:
+        type: string
+      train_number:
+        type: string
     type: object
   asyncjob.TripChoice:
     properties:
@@ -1590,7 +1633,7 @@ paths:
   /app/map/cities/search:
     get:
       description: Searches cities through the AMAP Web API via AMAP-client and returns
-        results in the custom response envelope.
+        WGS84 coordinates in the custom response envelope.
       parameters:
       - description: City keyword
         in: query
@@ -1666,16 +1709,16 @@ paths:
       - map
   /app/map/pois/nearby:
     get:
-      description: Searches nearby POIs around a coordinate through the AMAP Web API
-        via AMAP-client. Third-party provider failures return errcode 60000 with HTTP
-        502.
+      description: Searches nearby POIs around a WGS84 coordinate through the AMAP
+        Web API via AMAP-client and returns WGS84 coordinates. Third-party provider
+        failures return errcode 60000 with HTTP 502.
       parameters:
-      - description: Latitude
+      - description: WGS84 latitude
         in: query
         name: lat
         required: true
         type: number
-      - description: Longitude
+      - description: WGS84 longitude
         in: query
         name: lng
         required: true
@@ -1721,7 +1764,7 @@ paths:
   /app/map/pois/search:
     get:
       description: Searches POIs by keyword through the AMAP Web API via AMAP-client
-        and returns results in the custom response envelope.
+        and returns WGS84 coordinates in the custom response envelope.
       parameters:
       - description: POI keyword
         in: query

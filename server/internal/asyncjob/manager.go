@@ -11,6 +11,7 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
@@ -47,6 +48,8 @@ type Snapshot struct {
 	Chunks             []agent.ChatChunk      `json:"chunks"`
 	Result             string                 `json:"result"`
 	Graph              AsyncGraph             `json:"graph"`
+	PhaseSummaries     []PhaseSummary         `json:"phase_summaries"`
+	CurrentSummary     string                 `json:"current_summary,omitempty"`
 	Presentation       *AsyncPlanPresentation `json:"presentation,omitempty"`
 	TicketChoices      *TicketChoices         `json:"ticket_choices,omitempty"`
 	TicketChoicesError *StructuredResultError `json:"ticket_choices_error,omitempty"`
@@ -62,24 +65,28 @@ type Snapshot struct {
 }
 
 type Manager struct {
-	chatService   agent.ChatService
-	logger        *slog.Logger
-	now           func() time.Time
-	newID         func() string
-	timeout       time.Duration
-	maxTasks      int
-	semaphore     chan struct{}
-	store         Store
-	mu            sync.RWMutex
-	tasks         map[string]*task
-	insertionList []string
+	chatService             agent.ChatService
+	logger                  *slog.Logger
+	now                     func() time.Time
+	newID                   func() string
+	timeout                 time.Duration
+	phaseSummaryTimeout     time.Duration
+	progressPersistInterval time.Duration
+	maxTasks                int
+	semaphore               chan struct{}
+	store                   Store
+	mu                      sync.RWMutex
+	tasks                   map[string]*task
+	phaseSummaryInFlight    map[string]map[string]struct{}
+	insertionList           []string
 }
 
 type task struct {
 	Snapshot
-	conversationIDInput *string
-	messages            []*schema.Message
-	options             submitOptions
+	conversationIDInput   *string
+	messages              []*schema.Message
+	options               submitOptions
+	lastProgressPersistAt time.Time
 }
 
 type submitOptions struct {
@@ -120,6 +127,17 @@ func WithTimeout(timeout time.Duration) Option {
 	}
 }
 
+func WithAgentConfig(cfg config.AgentConfig) Option {
+	return func(m *Manager) {
+		if cfg.AsyncPhaseSummaryTimeoutSeconds > 0 {
+			m.phaseSummaryTimeout = time.Duration(cfg.AsyncPhaseSummaryTimeoutSeconds) * time.Second
+		}
+		if cfg.AsyncProgressPersistIntervalMS > 0 {
+			m.progressPersistInterval = time.Duration(cfg.AsyncProgressPersistIntervalMS) * time.Millisecond
+		}
+	}
+}
+
 func WithMaxConcurrent(maxConcurrent int) Option {
 	return func(m *Manager) {
 		if maxConcurrent > 0 {
@@ -144,14 +162,17 @@ func WithStore(store Store) Option {
 
 func NewManager(chatService agent.ChatService, logger *slog.Logger, opts ...Option) *Manager {
 	m := &Manager{
-		chatService: chatService,
-		logger:      logger,
-		now:         time.Now,
-		newID:       uuid.NewString,
-		timeout:     10 * time.Minute,
-		maxTasks:    512,
-		semaphore:   make(chan struct{}, 16),
-		tasks:       make(map[string]*task),
+		chatService:             chatService,
+		logger:                  logger,
+		now:                     time.Now,
+		newID:                   uuid.NewString,
+		timeout:                 10 * time.Minute,
+		phaseSummaryTimeout:     8 * time.Second,
+		progressPersistInterval: 750 * time.Millisecond,
+		maxTasks:                512,
+		semaphore:               make(chan struct{}, 16),
+		tasks:                   make(map[string]*task),
+		phaseSummaryInFlight:    make(map[string]map[string]struct{}),
 	}
 	for _, opt := range opts {
 		opt(m)
@@ -200,15 +221,16 @@ func (m *Manager) submit(userID uint, conversationID *string, messages []*schema
 	}
 	t := &task{
 		Snapshot: Snapshot{
-			AsyncID:   id,
-			PlanType:  opts.planType,
-			Status:    StatusPending,
-			UserID:    userID,
-			Title:     title,
-			Prompt:    prompt,
-			Chunks:    []agent.ChatChunk{},
-			CreatedAt: now,
-			UpdatedAt: now,
+			AsyncID:        id,
+			PlanType:       opts.planType,
+			Status:         StatusPending,
+			UserID:         userID,
+			Title:          title,
+			Prompt:         prompt,
+			Chunks:         []agent.ChatChunk{},
+			PhaseSummaries: []PhaseSummary{},
+			CreatedAt:      now,
+			UpdatedAt:      now,
 		},
 		conversationIDInput: conversationID,
 		messages:            messages,
@@ -262,6 +284,7 @@ func (m *Manager) DeleteForUser(ctx context.Context, asyncID string, userID uint
 	m.mu.Lock()
 	if t, ok := m.tasks[asyncID]; ok && t.UserID == userID {
 		delete(m.tasks, asyncID)
+		delete(m.phaseSummaryInFlight, asyncID)
 		for i, id := range m.insertionList {
 			if id == asyncID {
 				m.insertionList = append(m.insertionList[:i], m.insertionList[i+1:]...)
@@ -313,12 +336,14 @@ func (m *Manager) run(asyncID string) {
 		ctx = agentmemory.WithSession(ctx, session)
 		m.setConversationID(asyncID, &convID)
 	}
+	m.schedulePhaseSummary(ctx, asyncID, "phase_understand")
 
 	result, err := m.streamTask(ctx, asyncID, t.messages)
 	if err != nil {
 		m.failStreamError(asyncID, err)
 		return
 	}
+	m.schedulePhaseSummary(ctx, asyncID, "phase_plan")
 	if t.options.repairTicketChoices {
 		result, err = m.repairTicketChoices(ctx, asyncID, t.messages, result, t.options.ticketChoicesMaxAttempts)
 		if err != nil {
@@ -339,8 +364,10 @@ func (m *Manager) run(asyncID string) {
 			m.failWithStructuredError(asyncID, constants.CodeAgentResponseFailed, tripRouteFailureMessage, err)
 			return
 		}
+		m.schedulePhaseSummary(ctx, asyncID, "phase_validate")
 	}
 
+	m.schedulePhaseSummary(ctx, asyncID, "phase_result")
 	m.succeed(asyncID, result)
 }
 
@@ -349,6 +376,7 @@ func (m *Manager) streamTask(ctx context.Context, asyncID string, messages []*sc
 	chunks := stream.Chunks
 	errs := stream.Errors
 	var result string
+	var generatedToolsSummary bool
 
 	for chunks != nil || errs != nil {
 		select {
@@ -363,6 +391,10 @@ func (m *Manager) streamTask(ctx context.Context, asyncID string, messages []*sc
 				result += chunk.Content
 			}
 			m.appendChunk(asyncID, chunk, result)
+			if chunk.Type == agent.ChunkTypeTool && !generatedToolsSummary {
+				generatedToolsSummary = true
+				m.schedulePhaseSummary(ctx, asyncID, "phase_tools")
+			}
 		case err, ok := <-errs:
 			if !ok {
 				errs = nil
@@ -374,6 +406,26 @@ func (m *Manager) streamTask(ctx context.Context, asyncID string, messages []*sc
 		}
 	}
 	return result, nil
+}
+
+func (m *Manager) logRepairAttempt(ctx context.Context, asyncID string, target string, attempt int, maxAttempts int, duration time.Duration, err error, completed bool) {
+	if m.logger == nil {
+		return
+	}
+	attrs := []slog.Attr{
+		slog.String("async_id", asyncID),
+		slog.String("target", target),
+		slog.Int("attempt", attempt),
+		slog.Int("max_attempts", maxAttempts),
+		slog.Bool("completed", completed),
+	}
+	if duration > 0 {
+		attrs = append(attrs, slog.Duration("duration", duration))
+	}
+	if err != nil {
+		attrs = append(attrs, slog.Any("error", err))
+	}
+	m.logger.LogAttrs(ctx, slog.LevelInfo, "async_structured_repair_attempt", attrs...)
 }
 
 func (m *Manager) repairTicketChoices(ctx context.Context, asyncID string, baseMessages []*schema.Message, result string, maxAttempts int) (string, error) {
@@ -397,10 +449,14 @@ func (m *Manager) repairTicketChoices(ctx context.Context, asyncID string, baseM
 		}
 
 		repairMessages := buildTicketChoicesRepairMessages(baseMessages, current, lastErr, attempt, maxAttempts)
+		startedAt := time.Now()
+		m.logRepairAttempt(ctx, asyncID, "ticket_choices", attempt, maxAttempts, 0, lastErr, false)
 		next, err := m.streamTask(ctx, asyncID, repairMessages)
 		if err != nil {
+			m.logRepairAttempt(ctx, asyncID, "ticket_choices", attempt, maxAttempts, time.Since(startedAt), err, true)
 			return current, err
 		}
+		m.logRepairAttempt(ctx, asyncID, "ticket_choices", attempt, maxAttempts, time.Since(startedAt), nil, true)
 		current = next
 	}
 	if _, err := ParseTicketChoices(current); err == nil {
@@ -507,10 +563,14 @@ func (m *Manager) repairTripRoute(ctx context.Context, asyncID string, baseMessa
 		}
 
 		repairMessages := buildTripRouteRepairMessages(baseMessages, current, lastErr, attempt, maxAttempts)
+		startedAt := time.Now()
+		m.logRepairAttempt(ctx, asyncID, "trip_route", attempt, maxAttempts, 0, lastErr, false)
 		next, err := m.streamTask(ctx, asyncID, repairMessages)
 		if err != nil {
+			m.logRepairAttempt(ctx, asyncID, "trip_route", attempt, maxAttempts, time.Since(startedAt), err, true)
 			return current, err
 		}
+		m.logRepairAttempt(ctx, asyncID, "trip_route", attempt, maxAttempts, time.Since(startedAt), nil, true)
 		current = next
 	}
 	if _, err := ParseTripRoute(current); err == nil {
@@ -600,7 +660,10 @@ func (m *Manager) appendChunk(asyncID string, chunk agent.ChatChunk, result stri
 		t.Chunks = append(t.Chunks, chunk)
 		t.Result = result
 		t.UpdatedAt = now
-		m.persistProgress(asyncID, t.Chunks, result, now)
+		if m.shouldPersistProgressLocked(t, now, false) {
+			t.lastProgressPersistAt = now
+			m.persistProgress(asyncID, t.Chunks, result, now)
+		}
 	}
 }
 
@@ -612,10 +675,205 @@ func (m *Manager) succeed(asyncID string, result string) {
 		now := m.now()
 		t.Status = StatusSucceeded
 		t.Result = result
+		if strings.TrimSpace(t.CurrentSummary) == "" {
+			t.CurrentSummary = finalSummaryFallback(result)
+		}
 		t.UpdatedAt = now
 		t.CompletedAt = &now
+		t.lastProgressPersistAt = now
+		m.persistProgress(asyncID, t.Chunks, result, now)
+		if strings.TrimSpace(t.CurrentSummary) != "" || len(t.PhaseSummaries) > 0 {
+			m.persistPhaseSummaries(asyncID, t.PhaseSummaries, t.CurrentSummary, now)
+		}
 		m.persistSucceeded(asyncID, result, now)
 	}
+}
+
+func (m *Manager) shouldPersistProgressLocked(t *task, now time.Time, force bool) bool {
+	if force || m.progressPersistInterval <= 0 || t.lastProgressPersistAt.IsZero() {
+		return true
+	}
+	return now.Sub(t.lastProgressPersistAt) >= m.progressPersistInterval
+}
+
+func (m *Manager) schedulePhaseSummary(parent context.Context, asyncID string, phaseID string) {
+	if m.chatService == nil {
+		return
+	}
+	snapshot, requestPayload, ok := m.reservePhaseSummary(asyncID, phaseID)
+	if !ok {
+		return
+	}
+	go m.generatePhaseSummary(parent, asyncID, phaseID, snapshot, requestPayload)
+}
+
+func (m *Manager) maybeGeneratePhaseSummary(parent context.Context, asyncID string, phaseID string) {
+	if m.chatService == nil {
+		return
+	}
+	snapshot, requestPayload, ok := m.phaseSummaryContext(asyncID, phaseID)
+	if !ok {
+		return
+	}
+	m.generatePhaseSummary(parent, asyncID, phaseID, snapshot, requestPayload)
+}
+
+func (m *Manager) generatePhaseSummary(parent context.Context, asyncID string, phaseID string, snapshot Snapshot, requestPayload []byte) {
+	startedAt := time.Now()
+	defer m.releasePhaseSummary(asyncID, phaseID)
+
+	input := buildPhaseSummaryInput(snapshot, requestPayload, phaseID)
+	timeout := m.phaseSummaryTimeout
+	if timeout <= 0 {
+		timeout = 8 * time.Second
+	}
+	summaryCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if parent != nil {
+		stop := make(chan struct{})
+		go func() {
+			select {
+			case <-parent.Done():
+				cancel()
+			case <-stop:
+			}
+		}()
+		defer close(stop)
+	}
+	result, err := m.chatService.Chat(summaryCtx, buildPhaseSummaryMessages(input))
+	if err != nil {
+		m.logPhaseSummaryWarning(parent, asyncID, phaseID, err)
+		return
+	}
+	title, summary, err := ParsePhaseSummaryResult(result.Content)
+	if err != nil {
+		m.logPhaseSummaryWarning(parent, asyncID, phaseID, err)
+		return
+	}
+	now := m.now()
+	m.setPhaseSummary(asyncID, PhaseSummary{
+		PhaseID:   phaseID,
+		Title:     title,
+		Summary:   summary,
+		Status:    GraphNodeSucceeded,
+		CreatedAt: now,
+		UpdatedAt: now,
+	})
+	if m.logger != nil {
+		m.logger.InfoContext(context.Background(), "async_phase_summary_generated",
+			slog.String("async_id", asyncID),
+			slog.String("phase_id", phaseID),
+			slog.Duration("duration", time.Since(startedAt)),
+		)
+	}
+}
+
+func (m *Manager) phaseSummaryContext(asyncID string, phaseID string) (Snapshot, []byte, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	t, ok := m.tasks[asyncID]
+	if !ok {
+		return Snapshot{}, nil, false
+	}
+	if t.PlanType != tripPlanType && !t.options.repairTripRoute {
+		return Snapshot{}, nil, false
+	}
+	if hasPhaseSummary(t.PhaseSummaries, phaseID) {
+		return Snapshot{}, nil, false
+	}
+	snapshot := t.Snapshot
+	snapshot.Chunks = append([]agent.ChatChunk(nil), t.Chunks...)
+	snapshot.PhaseSummaries = append([]PhaseSummary(nil), t.PhaseSummaries...)
+	requestPayload := append([]byte(nil), t.options.requestPayload...)
+	return snapshot, requestPayload, true
+}
+
+func (m *Manager) reservePhaseSummary(asyncID string, phaseID string) (Snapshot, []byte, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	t, ok := m.tasks[asyncID]
+	if !ok {
+		return Snapshot{}, nil, false
+	}
+	if t.PlanType != tripPlanType && !t.options.repairTripRoute {
+		return Snapshot{}, nil, false
+	}
+	if hasPhaseSummary(t.PhaseSummaries, phaseID) {
+		return Snapshot{}, nil, false
+	}
+	phases := m.phaseSummaryInFlight[asyncID]
+	if phases == nil {
+		phases = make(map[string]struct{})
+		m.phaseSummaryInFlight[asyncID] = phases
+	}
+	if _, exists := phases[phaseID]; exists {
+		return Snapshot{}, nil, false
+	}
+	phases[phaseID] = struct{}{}
+	snapshot := t.Snapshot
+	snapshot.Chunks = append([]agent.ChatChunk(nil), t.Chunks...)
+	snapshot.PhaseSummaries = append([]PhaseSummary(nil), t.PhaseSummaries...)
+	requestPayload := append([]byte(nil), t.options.requestPayload...)
+	return snapshot, requestPayload, true
+}
+
+func (m *Manager) releasePhaseSummary(asyncID string, phaseID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	phases := m.phaseSummaryInFlight[asyncID]
+	if phases == nil {
+		return
+	}
+	delete(phases, phaseID)
+	if len(phases) == 0 {
+		delete(m.phaseSummaryInFlight, asyncID)
+	}
+}
+
+func (m *Manager) setPhaseSummary(asyncID string, summary PhaseSummary) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if t, ok := m.tasks[asyncID]; ok {
+		if hasPhaseSummary(t.PhaseSummaries, summary.PhaseID) {
+			return
+		}
+		now := m.now()
+		if summary.CreatedAt.IsZero() {
+			summary.CreatedAt = now
+		}
+		summary.UpdatedAt = now
+		t.PhaseSummaries = upsertPhaseSummary(t.PhaseSummaries, summary)
+		t.CurrentSummary = latestPhaseSummaryText(t.PhaseSummaries)
+		t.UpdatedAt = now
+		m.persistPhaseSummaries(asyncID, t.PhaseSummaries, t.CurrentSummary, now)
+	}
+}
+
+func hasPhaseSummary(summaries []PhaseSummary, phaseID string) bool {
+	for _, item := range summaries {
+		if item.PhaseID == phaseID && strings.TrimSpace(item.Summary) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) logPhaseSummaryWarning(ctx context.Context, asyncID string, phaseID string, err error) {
+	if m.logger == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	m.logger.WarnContext(ctx, "async_phase_summary_failed",
+		slog.String("async_id", asyncID),
+		slog.String("phase_id", phaseID),
+		slog.Any("error", err),
+	)
 }
 
 func (m *Manager) fail(asyncID string, code constants.ErrCode) {
@@ -764,6 +1022,7 @@ func (m *Manager) evictLocked() {
 		oldest := m.insertionList[0]
 		m.insertionList = m.insertionList[1:]
 		delete(m.tasks, oldest)
+		delete(m.phaseSummaryInFlight, oldest)
 	}
 }
 
@@ -806,6 +1065,15 @@ func (m *Manager) persistProgress(asyncID string, chunks []agent.ChatChunk, resu
 	}
 }
 
+func (m *Manager) persistPhaseSummaries(asyncID string, summaries []PhaseSummary, currentSummary string, updatedAt time.Time) {
+	if m.store == nil {
+		return
+	}
+	if err := m.store.UpdatePhaseSummaries(context.Background(), asyncID, summaries, currentSummary, updatedAt); err != nil {
+		m.logPersistError("async_task_persist_phase_summary_failed", asyncID, err)
+	}
+}
+
 func (m *Manager) persistSucceeded(asyncID string, result string, completedAt time.Time) {
 	if m.store == nil {
 		return
@@ -836,13 +1104,46 @@ func (m *Manager) logPersistError(message string, asyncID string, err error) {
 
 func cloneSnapshot(snapshot Snapshot) Snapshot {
 	snapshot.Chunks = append([]agent.ChatChunk(nil), snapshot.Chunks...)
+	snapshot.PhaseSummaries = append([]PhaseSummary(nil), snapshot.PhaseSummaries...)
 	snapshot.Presentation = BuildAsyncPresentation(snapshot.Result)
 	snapshot.TicketChoices = BuildTicketChoices(snapshot.Result)
 	snapshot.TripChoices = BuildTripChoices(snapshot.Result)
 	snapshot.TripRoute = BuildTripRoute(snapshot.Result)
 	snapshot.Result = StripTripRouteBlocks(StripTripChoicesBlocks(StripTicketChoicesBlocks(StripPlanPresentationBlocks(snapshot.Result))))
+	if strings.TrimSpace(snapshot.CurrentSummary) == "" {
+		snapshot.CurrentSummary = finalSummaryFallbackFromSnapshot(snapshot)
+	}
 	snapshot.Graph = BuildAsyncGraph(snapshot)
 	return snapshot
+}
+
+func finalSummaryFallback(result string) string {
+	return finalSummaryFallbackFromSnapshot(Snapshot{
+		Result:       result,
+		TripRoute:    BuildTripRoute(result),
+		Presentation: BuildAsyncPresentation(result),
+	})
+}
+
+func finalSummaryFallbackFromSnapshot(snapshot Snapshot) string {
+	if text := latestPhaseSummaryText(snapshot.PhaseSummaries); text != "" {
+		return text
+	}
+	if snapshot.TripRoute != nil {
+		if text := strings.TrimSpace(snapshot.TripRoute.Summary); text != "" {
+			return compactSummaryText(text, phaseSummaryMaxSummaryRunes)
+		}
+	}
+	if snapshot.Presentation != nil {
+		if text := strings.TrimSpace(snapshot.Presentation.Summary); text != "" {
+			return compactSummaryText(text, phaseSummaryMaxSummaryRunes)
+		}
+	}
+	text := compactSummaryText(stripInternalResultBlocks(snapshot.Result), phaseSummaryMaxSummaryRunes)
+	if strings.Contains(text, "用户输入结构") {
+		return ""
+	}
+	return text
 }
 
 func errCodeForError(err error) constants.ErrCode {

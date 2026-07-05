@@ -20,6 +20,8 @@ type AsyncPlanTask struct {
 	Status         string         `gorm:"type:VARCHAR(32);not null;index:idx_async_plan_tasks_status" json:"status"`
 	Chunks         datatypes.JSON `gorm:"type:JSONB;not null;default:'[]'" json:"chunks"`
 	Result         string         `gorm:"type:TEXT;not null;default:''" json:"result"`
+	PhaseSummaries datatypes.JSON `gorm:"type:JSONB;not null;default:'[]'" json:"phase_summaries"`
+	CurrentSummary string         `gorm:"type:TEXT;not null;default:''" json:"current_summary"`
 	Error          datatypes.JSON `gorm:"type:JSONB" json:"error,omitempty"`
 	CreatedAt      time.Time      `gorm:"autoCreateTime;type:TIMESTAMPTZ" json:"created_at"`
 	StartedAt      *time.Time     `gorm:"type:TIMESTAMPTZ" json:"started_at,omitempty"`

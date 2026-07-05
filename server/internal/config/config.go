@@ -55,8 +55,10 @@ type AuthConfig struct {
 }
 
 type AgentConfig struct {
-	ToolTimeoutSeconds int
-	ToolMaxAttempts    int
+	ToolTimeoutSeconds              int
+	ToolMaxAttempts                 int
+	AsyncPhaseSummaryTimeoutSeconds int
+	AsyncProgressPersistIntervalMS  int
 }
 
 type ModelScopeConfig struct {
@@ -129,8 +131,10 @@ func Load() (Config, error) {
 			JWTExpiresHours: envIntOrDefault("JWT_EXPIRES_IN_HOURS", 24),
 		},
 		Agent: AgentConfig{
-			ToolTimeoutSeconds: envIntOrDefault("AGENT_TOOL_TIMEOUT_SECONDS", 5),
-			ToolMaxAttempts:    envIntOrDefault("AGENT_TOOL_MAX_ATTEMPTS", 3),
+			ToolTimeoutSeconds:              envIntOrDefault("AGENT_TOOL_TIMEOUT_SECONDS", 5),
+			ToolMaxAttempts:                 envIntOrDefault("AGENT_TOOL_MAX_ATTEMPTS", 3),
+			AsyncPhaseSummaryTimeoutSeconds: envIntOrDefault("ASYNC_PHASE_SUMMARY_TIMEOUT_SECONDS", 8),
+			AsyncProgressPersistIntervalMS:  envIntOrDefault("ASYNC_PROGRESS_PERSIST_INTERVAL_MS", 750),
 		},
 		ModelScope: ModelScopeConfig{
 			Token:                 os.Getenv("MODELSCOPE_TOKEN"),

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/router/app_router.dart';
 import 'package:f_1ztrip/router/navigation.dart';
@@ -41,42 +39,100 @@ class DestinationSearchScreen extends ConsumerStatefulWidget {
 class _DestinationSearchScreenState
     extends ConsumerState<DestinationSearchScreen> {
   final _controller = TextEditingController();
-  Timer? _debounce;
+  String? _submittedQuery;
+  int _searchGeneration = 0;
+  bool _queryDirtySinceSubmit = false;
+  NativeMapPauseNotifier? _nativeMapPauseNotifier;
+  bool _nativeMapPauseRequested = false;
+  bool _nativeMapPauseAcquired = false;
 
   @override
   void initState() {
     super.initState();
+    _nativeMapPauseNotifier = ref.read(nativeMapPauseProvider.notifier);
+    _scheduleNativeMapPauseAcquire();
     _controller.text = widget.initialQuery ?? '';
     _controller.addListener(_onQueryChanged);
-    if (_controller.text.trim().isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _runSearch());
-    }
   }
 
   @override
   void dispose() {
-    _debounce?.cancel();
+    _scheduleNativeMapPauseRelease();
     _controller.removeListener(_onQueryChanged);
     _controller.dispose();
     super.dispose();
   }
 
-  void _onQueryChanged() {
-    setState(() {});
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 320), _runSearch);
+  void _scheduleNativeMapPauseAcquire() {
+    if (_nativeMapPauseRequested) return;
+    _nativeMapPauseRequested = true;
+    Future<void>.microtask(() {
+      if (!mounted ||
+          !_nativeMapPauseRequested ||
+          _nativeMapPauseAcquired ||
+          _nativeMapPauseNotifier == null) {
+        return;
+      }
+      _nativeMapPauseNotifier!.acquire();
+      _nativeMapPauseAcquired = true;
+    });
   }
 
-  Future<void> _runSearch() async {
+  void _scheduleNativeMapPauseRelease() {
+    _nativeMapPauseRequested = false;
+    if (!_nativeMapPauseAcquired) return;
+    _nativeMapPauseAcquired = false;
+    final notifier = _nativeMapPauseNotifier;
+    if (notifier == null) return;
+    Future<void>.microtask(notifier.release);
+  }
+
+  void _onQueryChanged() {
+    final query = _controller.text.trim();
+    if (query != _submittedQuery) {
+      _searchGeneration++;
+      _queryDirtySinceSubmit = true;
+    }
+    setState(() {});
+  }
+
+  Future<void> _submitSearch() async {
     final query = _controller.text.trim();
     if (query.isEmpty) {
+      _searchGeneration++;
+      setState(() {
+        _submittedQuery = null;
+        _queryDirtySinceSubmit = false;
+      });
+      await ref.read(citySearchProvider.notifier).search('');
+      await ref.read(poiSearchProvider.notifier).search('');
+      return;
+    }
+    if (query == _submittedQuery && !_queryDirtySinceSubmit) {
       return;
     }
 
+    final generation = ++_searchGeneration;
+    setState(() {
+      _submittedQuery = query;
+      _queryDirtySinceSubmit = false;
+    });
+    await ref.read(citySearchProvider.notifier).search('');
+    await ref.read(poiSearchProvider.notifier).search('');
     await ref.read(citySearchProvider.notifier).search(query);
+    if (!mounted ||
+        generation != _searchGeneration ||
+        _controller.text.trim() != query) {
+      return;
+    }
     final cities = ref.read(citySearchProvider).data;
     final city =
         widget.selectedCity ?? (cities.isNotEmpty ? cities.first : null);
+    if (!mounted ||
+        generation != _searchGeneration ||
+        _controller.text.trim() != query) {
+      return;
+    }
     await ref.read(poiSearchProvider.notifier).search(query, city: city);
   }
 
@@ -115,14 +171,21 @@ class _DestinationSearchScreenState
     final isLoading =
         cityState.status == MapQueryStatus.loading ||
         poiState.status == MapQueryStatus.loading;
-    final shouldShowResults = query.isNotEmpty;
+    final shouldShowResults =
+        query.isNotEmpty && query == _submittedQuery && !_queryDirtySinceSubmit;
 
     return Scaffold(
       backgroundColor: _jianSurface,
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: ListView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
+          padding: EdgeInsets.fromLTRB(
+            22,
+            18,
+            22,
+            28 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
           children: [
             Row(
               children: [
@@ -179,6 +242,8 @@ class _DestinationSearchScreenState
             const Gap(28),
             _DestinationInput(
               controller: _controller,
+              onSubmitted: (_) => _submitSearch(),
+              onSearchPressed: _submitSearch,
               hintText:
                   widget.hintText ??
                   (widget.selectionMode
@@ -251,9 +316,16 @@ class _DestinationSearchScreenState
 
 class _DestinationInput extends StatelessWidget {
   final TextEditingController controller;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback onSearchPressed;
   final String hintText;
 
-  const _DestinationInput({required this.controller, required this.hintText});
+  const _DestinationInput({
+    required this.controller,
+    required this.onSubmitted,
+    required this.onSearchPressed,
+    required this.hintText,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -274,6 +346,7 @@ class _DestinationInput extends StatelessWidget {
         key: const Key('destination_search_input'),
         controller: controller,
         textInputAction: TextInputAction.search,
+        onSubmitted: onSubmitted,
         style: Theme.of(context).textTheme.titleLarge?.copyWith(
           color: _jianInk,
           fontWeight: FontWeight.w800,
@@ -285,14 +358,24 @@ class _DestinationInput extends StatelessWidget {
             fontWeight: FontWeight.w800,
           ),
           prefixIcon: const Icon(Icons.auto_awesome_rounded, color: _jianBlue),
-          suffixIcon: controller.text.isEmpty
-              ? null
-              : IconButton(
+          suffixIcon: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: const Key('submit_destination_query'),
+                tooltip: '搜索',
+                onPressed: onSearchPressed,
+                icon: const Icon(Icons.search_rounded),
+              ),
+              if (controller.text.isNotEmpty)
+                IconButton(
                   key: const Key('clear_destination_query'),
                   tooltip: '清空',
                   onPressed: controller.clear,
                   icon: const Icon(Icons.cancel_rounded),
                 ),
+            ],
+          ),
           filled: false,
           border: InputBorder.none,
           enabledBorder: InputBorder.none,

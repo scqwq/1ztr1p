@@ -180,6 +180,24 @@ void main() {
             'duration': '3小时50分',
             'risk': '需复核余票',
             'source': '12306 MCP',
+            'segments': [
+              {
+                'from': '北京南',
+                'to': '南京南',
+                'train_number': 'G123',
+                'time': '2026-07-10 08:20-12:10',
+                'seat': '二等座',
+                'price': '553元',
+                'duration': '3小时50分',
+              },
+              {
+                'from': '南京南',
+                'to': '大连北',
+                'train_number': 'G456',
+                'time': '2026-07-10 13:00-16:10',
+              },
+              {'from': '', 'to': '无效站'},
+            ],
           },
         ],
       },
@@ -189,6 +207,12 @@ void main() {
     expect(task.planType, 'async_plan');
     expect(task.ticketChoices!.choices, hasLength(1));
     expect(task.ticketChoices!.choices.single.price, '553元');
+    expect(task.ticketChoices!.choices.single.segments, hasLength(2));
+    expect(task.ticketChoices!.choices.single.segments.last.to, '大连北');
+    expect(
+      task.ticketChoices!.choices.single.toJson()['segments'],
+      hasLength(2),
+    );
   });
 
   test('AsyncTask parses ticket choices validation error', () {
@@ -234,6 +258,33 @@ void main() {
     expect(task.tripChoices!.choices.single.place, '星海广场');
   });
 
+  test('AsyncTask parses current summary and phase summaries', () {
+    final task = AsyncTask.fromJson({
+      'async_id': 'async-trip-summary',
+      'plan_type': 'trip_async_plan',
+      'status': 'running',
+      'chunks': const [],
+      'result': '',
+      'current_summary': '已完成需求理解摘要。',
+      'phase_summaries': [
+        {
+          'phase_id': 'phase_understand',
+          'title': '理解需求',
+          'summary': '已识别目的地和偏好。',
+          'status': 'succeeded',
+          'created_at': '2026-07-05T10:00:00+08:00',
+          'updated_at': '2026-07-05T10:01:00+08:00',
+        },
+      ],
+    });
+
+    expect(task.currentSummary, '已完成需求理解摘要。');
+    expect(task.phaseSummaries, hasLength(1));
+    expect(task.phaseSummaries.single.phaseId, 'phase_understand');
+    expect(task.phaseSummaries.single.title, '理解需求');
+    expect(task.phaseSummaries.single.updatedAt, isNotNull);
+  });
+
   testWidgets('PlanHtmlWebView preview renders ticket choices in tests', (
     tester,
   ) async {
@@ -249,6 +300,20 @@ void main() {
             'arrival': '大连北',
             'time': '2026-07-10 08:20-12:10',
             'price': '553元',
+            'segments': [
+              {
+                'from': '北京南',
+                'to': '南京南',
+                'train_number': 'G123',
+                'time': '2026-07-10 08:20-12:10',
+              },
+              {
+                'from': '南京南',
+                'to': '大连北',
+                'train_number': 'G456',
+                'time': '2026-07-10 13:00-16:10',
+              },
+            ],
           },
         ],
       },
@@ -263,6 +328,8 @@ void main() {
     );
 
     expect(find.textContaining('北京南 -> 大连北'), findsOneWidget);
+    expect(find.textContaining('北京南 -> 南京南'), findsOneWidget);
+    expect(find.textContaining('南京南 -> 大连北'), findsOneWidget);
     expect(find.textContaining('553元'), findsOneWidget);
   });
 

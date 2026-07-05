@@ -37,6 +37,7 @@ func (p *AMapClientProvider) SearchCities(query string, limit int) ([]City, erro
 		return nil, err
 	}
 	lat, lng := parseLocation(result.Location)
+	lat, lng = gcj02ToWGS84(lat, lng)
 	cityID := strings.TrimSpace(result.Adcode)
 	if cityID == "" {
 		cityID = query
@@ -76,9 +77,10 @@ func (p *AMapClientProvider) SearchNearby(req NearbySearchRequest) ([]Poi, error
 	if p == nil || p.client == nil {
 		return nil, errors.New("amap provider unavailable")
 	}
+	amapLat, amapLng := wgs84ToGCJ02(req.Lat, req.Lng)
 	resp, err := p.client.NearbySearch(context.Background(), amap.NearbySearchRequest{
 		Keywords: strings.TrimSpace(req.Category),
-		Location: formatLocation(req.Lat, req.Lng),
+		Location: formatLocation(amapLat, amapLng),
 		Radius:   req.Radius,
 		Limit:    req.Limit,
 	})
@@ -95,6 +97,7 @@ func poisFromAMap(items []amap.POI, limit int, originLat float64, originLng floa
 	results := make([]Poi, 0, len(items))
 	for _, item := range items {
 		lat, lng := parseLocation(item.Location)
+		lat, lng = gcj02ToWGS84(lat, lng)
 		id := strings.TrimSpace(item.ID)
 		if id == "" {
 			id = stablePoiID(item.City, item.Name, item.Address, item.Location)

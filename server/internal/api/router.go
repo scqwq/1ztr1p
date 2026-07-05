@@ -14,6 +14,7 @@ import (
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
 	"github.com/aimmetal-tech/1ztrip/server/internal/asyncjob"
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
@@ -25,13 +26,17 @@ import (
 )
 
 func NewRouter(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB, rateLimiter database.RateLimiter, mapService *mapsearch.Service, genuiServices ...*agent.GenuiChatService) *gin.Engine {
+	return NewRouterWithAgentConfig(chatService, authService, logger, db, rateLimiter, mapService, config.AgentConfig{}, genuiServices...)
+}
+
+func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB, rateLimiter database.RateLimiter, mapService *mapsearch.Service, agentCfg config.AgentConfig, genuiServices ...*agent.GenuiChatService) *gin.Engine {
 	if os.Getenv(gin.EnvGinMode) == "Release" {
 		gin.SetMode(gin.ReleaseMode)
 	} else {
 		gin.SetMode(gin.DebugMode)
 	}
 	router := gin.New()
-	router.Use(middleware.CORS(), middleware.Recovery(logger), middleware.RequestLogger(logger))
+	router.Use(middleware.CORS(), middleware.Recovery(logger), middleware.RequestLogger(logger), middleware.ClientIdentityMiddleware())
 	if swaggerEnabled() {
 		router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	}
@@ -55,7 +60,7 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	// 注册chatHandler
 	chatHandler := handler.NewChatHandler(chatService)
 	asyncStore := asyncjob.NewGormStore(db)
-	asyncManager := asyncjob.NewManager(chatService, logger, asyncjob.WithStore(asyncStore))
+	asyncManager := asyncjob.NewManager(chatService, logger, asyncjob.WithStore(asyncStore), asyncjob.WithAgentConfig(agentCfg))
 	if asyncStore != nil {
 		if err := asyncManager.MarkInterrupted(context.Background()); err != nil && logger != nil {
 			logger.Error("async_task_recovery_failed", slog.Any("error", err))
@@ -64,7 +69,7 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	asyncHandler := handler.NewAsyncHandler(chatHandler, asyncManager)
 	ticketAsyncHandler := handler.NewTicketAsyncHandler(asyncManager)
 	tripAsyncHandler := handler.NewTripAsyncHandler(asyncManager)
-	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 10, time.Minute, logger)
+	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 20, time.Minute, logger)
 
 	// 保留OpenAI Compatible接口
 	router.POST("/v1/chat/completions", middleware.AuthMiddleware(authService), userRateLimiter, chatHandler.CreateCompletion)

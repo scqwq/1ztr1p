@@ -70,7 +70,7 @@ func Logout() {}
 
 // SearchMapCities documents city search for map exploration.
 // @Summary Search map cities
-// @Description Searches cities through the AMAP Web API via AMAP-client and returns results in the custom response envelope.
+// @Description Searches cities through the AMAP Web API via AMAP-client and returns WGS84 coordinates in the custom response envelope.
 // @Tags map
 // @Produce json
 // @Security BearerAuth
@@ -85,7 +85,7 @@ func SearchMapCities() {}
 
 // SearchMapPois documents text POI search for map exploration.
 // @Summary Search map POIs
-// @Description Searches POIs by keyword through the AMAP Web API via AMAP-client and returns results in the custom response envelope.
+// @Description Searches POIs by keyword through the AMAP Web API via AMAP-client and returns WGS84 coordinates in the custom response envelope.
 // @Tags map
 // @Produce json
 // @Security BearerAuth
@@ -102,12 +102,12 @@ func SearchMapPois() {}
 
 // SearchNearbyMapPois documents nearby POI search for map exploration.
 // @Summary Search nearby map POIs
-// @Description Searches nearby POIs around a coordinate through the AMAP Web API via AMAP-client. Third-party provider failures return errcode 60000 with HTTP 502.
+// @Description Searches nearby POIs around a WGS84 coordinate through the AMAP Web API via AMAP-client and returns WGS84 coordinates. Third-party provider failures return errcode 60000 with HTTP 502.
 // @Tags map
 // @Produce json
 // @Security BearerAuth
-// @Param lat query number true "Latitude"
-// @Param lng query number true "Longitude"
+// @Param lat query number true "WGS84 latitude"
+// @Param lng query number true "WGS84 longitude"
 // @Param radius query int false "Search radius in meters" default(1500) maximum(50000)
 // @Param category query string false "POI category or keyword"
 // @Success 200 {object} apidoc.MapPoiSearchResponse

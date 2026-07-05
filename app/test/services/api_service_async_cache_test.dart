@@ -45,6 +45,24 @@ void main() {
     expect(requests, 1);
   });
 
+  test('requests include 1zTrip user agent header', () async {
+    late RequestOptions capturedOptions;
+    final api = ApiService(asyncTaskCache: cache());
+    api.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          capturedOptions = options;
+          handler.resolve(_ok(options, _listPayload()));
+        },
+      ),
+    );
+
+    await api.listAsyncTasks();
+
+    expect(capturedOptions.headers['User-Agent'], ApiService.clientUserAgent);
+    expect(capturedOptions.headers['User-Agent'], contains('1zTrip'));
+  });
+
   test('listAsyncTasks forceRefresh bypasses cached list payload', () async {
     var requests = 0;
     final api = ApiService(asyncTaskCache: cache());

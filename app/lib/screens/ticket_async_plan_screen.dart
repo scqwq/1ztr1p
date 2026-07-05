@@ -19,6 +19,7 @@ const _ticketCyan = Color(0xff38bdf8);
 const _ticketInk = Color(0xff0c4a6e);
 const _ticketSurface = Color(0xfff0f9ff);
 const _ticketOrange = Color(0xfff97316);
+const _ticketPollInterval = Duration(seconds: 25);
 
 class TicketAsyncPlanScreen extends ConsumerStatefulWidget {
   final TicketPlanRequest request;
@@ -40,12 +41,14 @@ class TicketAsyncPlanScreen extends ConsumerStatefulWidget {
 class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
   static final _log = AppLogger.forModule('TicketAsyncPlan');
   Timer? _pollTimer;
+  Timer? _visualTimer;
   AsyncTask? _task;
   String? _selectedAsyncId;
   String? _failureMessage;
   DateTime? _lastCheckedAt;
   bool _isSubmitting = false;
   bool _isQuerying = false;
+  DateTime _visualNow = DateTime.now();
 
   @override
   void initState() {
@@ -59,11 +62,16 @@ class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) => _submitTicketTask());
     }
+    _visualTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _visualNow = DateTime.now());
+    });
   }
 
   @override
   void dispose() {
     _stopPolling();
+    _visualTimer?.cancel();
     super.dispose();
   }
 
@@ -160,7 +168,7 @@ class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
   void _startPolling() {
     if (_pollTimer?.isActive == true) return;
     _log.info('Started ticket async polling');
-    _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    _pollTimer = Timer.periodic(_ticketPollInterval, (_) {
       if (!_isQuerying && _selectedAsyncId != null) {
         _queryTask(asyncId: _selectedAsyncId);
       }
@@ -233,6 +241,7 @@ class _TicketAsyncPlanScreenState extends ConsumerState<TicketAsyncPlanScreen> {
                     isSubmitting: _isSubmitting,
                     isQuerying: _isQuerying,
                     lastCheckedAt: _lastCheckedAt,
+                    now: _visualNow,
                   ),
                   const Gap(12),
                   _TicketResultPanel(
@@ -353,17 +362,22 @@ class _TicketStatusPanel extends StatelessWidget {
   final bool isSubmitting;
   final bool isQuerying;
   final DateTime? lastCheckedAt;
+  final DateTime now;
 
   const _TicketStatusPanel({
     required this.task,
     required this.isSubmitting,
     required this.isQuerying,
     required this.lastCheckedAt,
+    required this.now,
   });
 
   @override
   Widget build(BuildContext context) {
     final status = task?.status ?? (isSubmitting ? 'pending' : 'idle');
+    final progress = _ticketVisualProgress(task, now, isSubmitting);
+    final countdown = _ticketRefreshCountdown(lastCheckedAt, now);
+    final isActive = isSubmitting || isQuerying || task?.isRunning == true;
     return _TicketPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -381,21 +395,39 @@ class _TicketStatusPanel extends StatelessWidget {
           ),
           const Gap(12),
           _TicketStepRail(status: status, task: task),
-          if (isSubmitting || isQuerying || task?.isRunning == true) ...[
+          if (isActive || task?.status == 'succeeded') ...[
             const Gap(12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: const LinearProgressIndicator(
-                minHeight: 6,
-                color: _ticketSky,
-                backgroundColor: Color(0xffd8eef8),
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: progress),
+              duration: const Duration(milliseconds: 520),
+              curve: Curves.easeOutCubic,
+              builder: (context, value, _) {
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: value,
+                    minHeight: 6,
+                    color: _ticketSky,
+                    backgroundColor: const Color(0xffd8eef8),
+                  ),
+                );
+              },
+            ),
+            const Gap(8),
+            Text(
+              _ticketActivityText(task, isSubmitting, isQuerying),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: _ticketInk.withValues(alpha: 0.72),
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
           if (lastCheckedAt != null) ...[
             const Gap(10),
             Text(
-              '上次刷新：${formatDisplayDateTime(lastCheckedAt)}',
+              task?.isRunning == true
+                  ? '上次刷新：${formatDisplayDateTime(lastCheckedAt)} · 下次刷新：${countdown <= 0 ? '即将刷新' : '$countdown 秒后'}'
+                  : '上次刷新：${formatDisplayDateTime(lastCheckedAt)}',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: _ticketInk.withValues(alpha: 0.62),
               ),
@@ -405,6 +437,52 @@ class _TicketStatusPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+double _ticketVisualProgress(AsyncTask? task, DateTime now, bool isSubmitting) {
+  if (task == null) return isSubmitting ? 0.08 : 0;
+  if (task.status == 'succeeded') return 1;
+  if (task.status == 'failed') return 1;
+
+  var progress = task.status == 'pending' ? 0.1 : 0.18;
+  if (task.chunks.isNotEmpty) {
+    final chunkProgress = 0.28 + (task.chunks.length * 0.035).clamp(0, 0.34);
+    if (chunkProgress > progress) progress = chunkProgress.toDouble();
+  }
+  if (task.ticketChoicesError != null) {
+    progress = progress < 0.74 ? 0.74 : progress;
+  }
+  if (task.ticketChoices != null) {
+    progress = 0.94;
+  }
+  final startedAt = task.startedAt ?? task.createdAt;
+  if (startedAt != null) {
+    final elapsedSeconds = now.difference(startedAt).inSeconds.clamp(0, 180);
+    progress += elapsedSeconds / 180 * 0.12;
+  }
+  return progress.clamp(0.06, 0.94).toDouble();
+}
+
+int _ticketRefreshCountdown(DateTime? lastCheckedAt, DateTime now) {
+  if (lastCheckedAt == null) return _ticketPollInterval.inSeconds;
+  final remaining = _ticketPollInterval - now.difference(lastCheckedAt);
+  return remaining.inSeconds.clamp(0, _ticketPollInterval.inSeconds).toInt();
+}
+
+String _ticketActivityText(
+  AsyncTask? task,
+  bool isSubmitting,
+  bool isQuerying,
+) {
+  if (isSubmitting) return '正在提交车票查询任务';
+  if (isQuerying) return '正在拉取最新进度';
+  if (task == null) return '准备查询车票方案';
+  if (task.status == 'succeeded') return '车票方案已整理完成';
+  if (task.status == 'failed') return '车票查询失败';
+  if (task.ticketChoicesError != null) return '正在重新整理车票方案结构';
+  if (task.chunks.any((chunk) => chunk.type == 'tool')) return '正在查询和比对票源';
+  if (task.chunks.isNotEmpty) return 'Agent 正在整理可选方案';
+  return task.status == 'pending' ? '任务已排队' : 'Agent 正在理解查询条件';
 }
 
 class _TicketResultPanel extends StatelessWidget {

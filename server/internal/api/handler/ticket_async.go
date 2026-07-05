@@ -63,19 +63,40 @@ final_json_contract:
   "choices": [
     {
       "dest": "北京南",
-      "arrival": "南京南",
-      "time": "2026-07-10 08:20-12:10",
+      "arrival": "上海虹桥",
+      "time": "2026-07-10 08:20-14:10",
       "train_number": "G123",
       "seat": "二等座",
-      "price": "553元",
-      "duration": "3小时50分",
+      "price": "698元",
+      "duration": "5小时50分",
       "risk": "需复核余票",
-      "source": "12306 MCP"
+      "source": "12306 MCP",
+      "segments": [
+        {
+          "from": "北京南",
+          "to": "南京南",
+          "train_number": "G123",
+          "time": "2026-07-10 08:20-12:10",
+          "seat": "二等座",
+          "price": "553元",
+          "duration": "3小时50分"
+        },
+        {
+          "from": "南京南",
+          "to": "上海虹桥",
+          "train_number": "G456",
+          "time": "2026-07-10 13:00-14:10",
+          "seat": "二等座",
+          "price": "145元",
+          "duration": "1小时10分"
+        }
+      ]
     }
   ]
 }
 ` + "```" + `
 choices 只能放真实且已校验的候选方案；不要把工具调用、工具状态、数据不可用声明、校验过程或 source_status 放进 choices。
+直达方案可以省略 segments；中转方案必须提供按全程顺序排列的 segments，每段只描述真实的 from/to、车次、时间、座席、价格和耗时。
 如果没有实时票源或没有通过 validate_ticket_plan 的候选，不要编造 choices；在普通中文摘要里说明失败原因。
 `
 

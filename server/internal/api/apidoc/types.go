@@ -137,6 +137,8 @@ type AsyncSnapshot struct {
 	Chunks             []agent.ChatChunk               `json:"chunks"`
 	Result             string                          `json:"result" example:"Trip plan content"`
 	Graph              asyncjob.AsyncGraph             `json:"graph"`
+	PhaseSummaries     []asyncjob.PhaseSummary         `json:"phase_summaries"`
+	CurrentSummary     string                          `json:"current_summary,omitempty" example:"已完成大连滨海路线摘要"`
 	Presentation       *asyncjob.AsyncPlanPresentation `json:"presentation,omitempty"`
 	TicketChoices      *asyncjob.TicketChoices         `json:"ticket_choices,omitempty"`
 	TicketChoicesError *asyncjob.StructuredResultError `json:"ticket_choices_error,omitempty"`

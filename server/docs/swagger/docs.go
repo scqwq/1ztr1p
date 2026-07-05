@@ -710,7 +710,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Searches cities through the AMAP Web API via AMAP-client and returns results in the custom response envelope.",
+                "description": "Searches cities through the AMAP Web API via AMAP-client and returns WGS84 coordinates in the custom response envelope.",
                 "produces": [
                     "application/json"
                 ],
@@ -768,7 +768,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Searches nearby POIs around a coordinate through the AMAP Web API via AMAP-client. Third-party provider failures return errcode 60000 with HTTP 502.",
+                "description": "Searches nearby POIs around a WGS84 coordinate through the AMAP Web API via AMAP-client and returns WGS84 coordinates. Third-party provider failures return errcode 60000 with HTTP 502.",
                 "produces": [
                     "application/json"
                 ],
@@ -779,14 +779,14 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "number",
-                        "description": "Latitude",
+                        "description": "WGS84 latitude",
                         "name": "lat",
                         "in": "query",
                         "required": true
                     },
                     {
                         "type": "number",
-                        "description": "Longitude",
+                        "description": "WGS84 longitude",
                         "name": "lng",
                         "in": "query",
                         "required": true
@@ -847,7 +847,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Searches POIs by keyword through the AMAP Web API via AMAP-client and returns results in the custom response envelope.",
+                "description": "Searches POIs by keyword through the AMAP Web API via AMAP-client and returns WGS84 coordinates in the custom response envelope.",
                 "produces": [
                     "application/json"
                 ],
@@ -1469,11 +1469,21 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "current_summary": {
+                    "type": "string",
+                    "example": "已完成大连滨海路线摘要"
+                },
                 "error": {
                     "$ref": "#/definitions/asyncjob.TaskError"
                 },
                 "graph": {
                     "$ref": "#/definitions/asyncjob.AsyncGraph"
+                },
+                "phase_summaries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.PhaseSummary"
+                    }
                 },
                 "plan_type": {
                     "type": "string",
@@ -2237,6 +2247,29 @@ const docTemplate = `{
                 "GraphNodeFailed"
             ]
         },
+        "asyncjob.PhaseSummary": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "phase_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/asyncjob.GraphNodeStatus"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "asyncjob.PresentationNotice": {
             "type": "object",
             "properties": {
@@ -2424,6 +2457,12 @@ const docTemplate = `{
                 "seat": {
                     "type": "string"
                 },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TicketSegment"
+                    }
+                },
                 "source": {
                     "type": "string"
                 },
@@ -2443,6 +2482,32 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/asyncjob.TicketChoice"
                     }
+                }
+            }
+        },
+        "asyncjob.TicketSegment": {
+            "type": "object",
+            "properties": {
+                "duration": {
+                    "type": "string"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "price": {
+                    "type": "string"
+                },
+                "seat": {
+                    "type": "string"
+                },
+                "time": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "train_number": {
+                    "type": "string"
                 }
             }
         },

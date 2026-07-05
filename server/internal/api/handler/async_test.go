@@ -234,6 +234,16 @@ func TestAsyncPersistedTaskCanBeRestoredFromStore(t *testing.T) {
 	if err := store.UpdateSucceeded(context.Background(), asyncID, "plan", time.Now()); err != nil {
 		t.Fatalf("mark succeeded: %v", err)
 	}
+	if err := store.UpdatePhaseSummaries(context.Background(), asyncID, []asyncjob.PhaseSummary{{
+		PhaseID:   "phase_result",
+		Title:     "最终摘要",
+		Summary:   "杭州两日游摘要",
+		Status:    asyncjob.GraphNodeSucceeded,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}}, "杭州两日游摘要", time.Now()); err != nil {
+		t.Fatalf("update phase summaries: %v", err)
+	}
 	manager := asyncjob.NewManager(fakeChatService{}, nil, asyncjob.WithStore(store))
 	handler := NewAsyncHandler(NewChatHandler(fakeChatService{}), manager)
 	router := newAsyncTestRouter(handler, fmt.Sprint(user.ID))
@@ -245,7 +255,7 @@ func TestAsyncPersistedTaskCanBeRestoredFromStore(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), `"result":"plan"`) || !strings.Contains(rec.Body.String(), `"title":"杭州两日游"`) || !strings.Contains(rec.Body.String(), `"plan_type":"async_plan"`) {
+	if !strings.Contains(rec.Body.String(), `"result":"plan"`) || !strings.Contains(rec.Body.String(), `"title":"杭州两日游"`) || !strings.Contains(rec.Body.String(), `"plan_type":"async_plan"`) || !strings.Contains(rec.Body.String(), `"current_summary":"杭州两日游摘要"`) {
 		t.Fatalf("body missing persisted task data: %s", rec.Body.String())
 	}
 }
@@ -373,12 +383,14 @@ func submitAsyncTestRequest(t *testing.T, router *gin.Engine) {
 func waitForAsyncStatus(t *testing.T, router *gin.Engine, path string, want string) struct {
 	ErrCode int `json:"errcode"`
 	Data    struct {
-		AsyncID      string                          `json:"async_id"`
-		Status       string                          `json:"status"`
-		Chunks       []agent.ChatChunk               `json:"chunks"`
-		Result       string                          `json:"result"`
-		Graph        asyncjob.AsyncGraph             `json:"graph"`
-		Presentation *asyncjob.AsyncPlanPresentation `json:"presentation"`
+		AsyncID        string                          `json:"async_id"`
+		Status         string                          `json:"status"`
+		Chunks         []agent.ChatChunk               `json:"chunks"`
+		Result         string                          `json:"result"`
+		Graph          asyncjob.AsyncGraph             `json:"graph"`
+		PhaseSummaries []asyncjob.PhaseSummary         `json:"phase_summaries"`
+		CurrentSummary string                          `json:"current_summary"`
+		Presentation   *asyncjob.AsyncPlanPresentation `json:"presentation"`
 	} `json:"data"`
 } {
 	t.Helper()
@@ -386,12 +398,14 @@ func waitForAsyncStatus(t *testing.T, router *gin.Engine, path string, want stri
 	var body struct {
 		ErrCode int `json:"errcode"`
 		Data    struct {
-			AsyncID      string                          `json:"async_id"`
-			Status       string                          `json:"status"`
-			Chunks       []agent.ChatChunk               `json:"chunks"`
-			Result       string                          `json:"result"`
-			Graph        asyncjob.AsyncGraph             `json:"graph"`
-			Presentation *asyncjob.AsyncPlanPresentation `json:"presentation"`
+			AsyncID        string                          `json:"async_id"`
+			Status         string                          `json:"status"`
+			Chunks         []agent.ChatChunk               `json:"chunks"`
+			Result         string                          `json:"result"`
+			Graph          asyncjob.AsyncGraph             `json:"graph"`
+			PhaseSummaries []asyncjob.PhaseSummary         `json:"phase_summaries"`
+			CurrentSummary string                          `json:"current_summary"`
+			Presentation   *asyncjob.AsyncPlanPresentation `json:"presentation"`
 		} `json:"data"`
 	}
 	deadline := time.Now().Add(time.Second)

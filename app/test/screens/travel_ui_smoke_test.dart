@@ -24,13 +24,15 @@ import 'package:f_1ztrip/services/api_service.dart';
 import 'package:f_1ztrip/services/local_notification_service.dart';
 import 'package:f_1ztrip/services/location_service.dart';
 import 'package:f_1ztrip/themes/theme.dart';
+import 'package:f_1ztrip/widgets/mock_map_canvas.dart';
+import 'package:f_1ztrip/widgets/trip_route_map_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_advanced_drawer/flutter_advanced_drawer.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:toastification/toastification.dart';
 
@@ -139,7 +141,8 @@ void main() {
       find.byKey(const Key('destination_search_input')),
       '大连',
     );
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const Key('submit_destination_query')));
+    await tester.pumpAndSettle();
 
     expect(find.text('大连市'), findsOneWidget);
     expect(find.text('中国辽宁省大连市'), findsOneWidget);
@@ -178,9 +181,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('暂无图片'), findsOneWidget);
-    expect(find.byType(FlutterMap), findsOneWidget);
-    expect(find.byType(TileLayer), findsOneWidget);
-    expect(find.byType(MarkerLayer), findsWidgets);
+    expect(find.byType(TripMapCanvas), findsOneWidget);
+    expect(find.byKey(const Key('map_poi_nearby-daheishan')), findsOneWidget);
   });
 
   testWidgets('explore poi drawer expands and selects nearby places', (
@@ -296,7 +298,7 @@ void main() {
       find.byKey(const Key('destination_search_input')),
       '北京',
     );
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const Key('submit_destination_query')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add_destination_北京')));
     await tester.pumpAndSettle();
@@ -308,7 +310,7 @@ void main() {
       find.byKey(const Key('destination_search_input')),
       '上海',
     );
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const Key('submit_destination_query')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add_destination_上海')));
     await tester.pumpAndSettle();
@@ -400,7 +402,7 @@ void main() {
     await tester.tap(find.text('探索'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(FlutterMap), findsOneWidget);
+    expect(find.byType(TripMapCanvas), findsOneWidget);
     expect(find.byKey(const Key('explore_recenter_button')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -452,7 +454,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('定位服务未开启'), findsWidgets);
-    expect(find.byType(FlutterMap), findsOneWidget);
+    expect(find.byType(TripMapCanvas), findsOneWidget);
     await _cleanUpToasts(tester);
   });
 
@@ -468,7 +470,7 @@ void main() {
       find.byKey(const Key('destination_search_input')),
       '西湖',
     );
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const Key('submit_destination_query')));
     await tester.pumpAndSettle();
 
     expect(find.text('西湖'), findsWidgets);
@@ -501,6 +503,223 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
+  testWidgets('explore search keeps map covered while keyboard opens', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 420);
+    addTearDown(tester.view.resetViewInsets);
+
+    await tester.pumpWidget(_wrap(const TripShellScreen()));
+    await tester.pump();
+
+    await tester.tap(find.text('探索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TripMapCanvas), findsOneWidget);
+    expect(
+      find.byKey(
+        const Key('explore_native_map_paused_background'),
+        skipOffstage: false,
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(find.byIcon(Icons.search_rounded).first);
+    await tester.pumpAndSettle();
+
+    final inputFinder = find.byKey(const Key('destination_search_input'));
+    expect(find.text('搜索城市或地点'), findsOneWidget);
+    expect(inputFinder, findsOneWidget);
+    expect(find.byType(TripMapCanvas, skipOffstage: false), findsNothing);
+    expect(
+      find.byKey(
+        const Key('explore_native_map_paused_background'),
+        skipOffstage: false,
+      ),
+      findsOneWidget,
+    );
+
+    final scaffold = tester.widget<Scaffold>(
+      find.ancestor(of: inputFinder, matching: find.byType(Scaffold)),
+    );
+    expect(scaffold.resizeToAvoidBottomInset, isFalse);
+
+    await tester.tap(inputFinder);
+    await tester.pump();
+
+    final searchList = tester.widget<ListView>(
+      find.descendant(
+        of: find.byType(DestinationSearchScreen),
+        matching: find.byType(ListView),
+      ),
+    );
+    expect(searchList.padding, const EdgeInsets.fromLTRB(22, 18, 22, 448));
+    expect(tester.takeException(), isNull);
+
+    Navigator.of(tester.element(find.byType(DestinationSearchScreen))).pop();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TripMapCanvas), findsOneWidget);
+    expect(
+      find.byKey(
+        const Key('explore_native_map_paused_background'),
+        skipOffstage: false,
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('destination search pauses cached explore map from other tabs', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    await tester.pumpWidget(_wrap(const TripShellScreen()));
+    await tester.pump();
+
+    await tester.tap(find.text('探索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TripMapCanvas), findsOneWidget);
+
+    await tester.tap(find.text('行程'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TripMapCanvas, skipOffstage: false), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('trip_create_fab')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DestinationSearchScreen), findsOneWidget);
+    expect(find.byType(TripMapCanvas, skipOffstage: false), findsNothing);
+    expect(
+      find.byKey(
+        const Key('explore_native_map_paused_background'),
+        skipOffstage: false,
+      ),
+      findsOneWidget,
+    );
+
+    Navigator.of(tester.element(find.byType(DestinationSearchScreen))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(TripMapCanvas, skipOffstage: false), findsOneWidget);
+
+    await tester.tap(find.text('车票'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ticket_origin_input')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('选择出发城市'), findsOneWidget);
+    expect(find.byType(TripMapCanvas, skipOffstage: false), findsNothing);
+    expect(
+      find.byKey(
+        const Key('explore_native_map_paused_background'),
+        skipOffstage: false,
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('destination search does not request until explicit submit', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    final api = _CountingMapSearchApi();
+    await tester.pumpWidget(
+      _wrap(
+        const DestinationSearchScreen(initialQuery: '北京'),
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.cityQueries, isEmpty);
+    expect(api.poiQueries, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('destination_search_input')),
+      '西湖',
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(api.cityQueries, isEmpty);
+    expect(api.poiQueries, isEmpty);
+    expect(find.text('城市结果'), findsNothing);
+    expect(find.text('地点结果'), findsNothing);
+  });
+
+  testWidgets('destination search keyboard submit requests once', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    final api = _CountingMapSearchApi();
+    await tester.pumpWidget(
+      _wrap(
+        const DestinationSearchScreen(),
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(
+      find.byKey(const Key('destination_search_input')),
+      '西湖',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    expect(api.cityQueries, ['西湖']);
+    expect(api.poiQueries, ['西湖']);
+    expect(
+      find.byKey(const Key('poi_result_city-hangzhou-poi-westlake')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('destination search tap submit avoids duplicate requests', (
+    tester,
+  ) async {
+    _useTallTestSurface(tester);
+    final api = _CountingMapSearchApi();
+    await tester.pumpWidget(
+      _wrap(
+        const DestinationSearchScreen(),
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(
+      find.byKey(const Key('destination_search_input')),
+      '大连',
+    );
+    await tester.tap(find.byKey(const Key('submit_destination_query')));
+    await tester.pumpAndSettle();
+
+    expect(api.cityQueries, ['大连']);
+    expect(api.poiQueries, ['大连']);
+    expect(find.text('发现王国主题公园'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('submit_destination_query')));
+    await tester.pumpAndSettle();
+
+    expect(api.cityQueries, ['大连']);
+    expect(api.poiQueries, ['大连']);
+
+    await tester.enterText(
+      find.byKey(const Key('destination_search_input')),
+      '大连星',
+    );
+    await tester.pump();
+
+    expect(find.text('发现王国主题公园'), findsNothing);
+    expect(api.cityQueries, ['大连']);
+    expect(api.poiQueries, ['大连']);
+
+    await tester.tap(find.byKey(const Key('clear_destination_query')));
+    await tester.pump();
+
+    expect(api.cityQueries, ['大连']);
+    expect(api.poiQueries, ['大连']);
+  });
+
   testWidgets(
     'explore search renders backend-like poi results without layout exceptions',
     (tester) async {
@@ -518,7 +737,7 @@ void main() {
         find.byKey(const Key('destination_search_input')),
         '大连',
       );
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('submit_destination_query')));
       await tester.pumpAndSettle();
 
       expect(find.text('超长类别标签-用于验证约束表现'), findsOneWidget);
@@ -557,7 +776,7 @@ void main() {
       find.byKey(const Key('destination_search_input')),
       '大连',
     );
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const Key('submit_destination_query')));
     await tester.pumpAndSettle();
 
     expect(find.text('第三方服务暂时不可用，请稍后再试。'), findsOneWidget);
@@ -585,9 +804,49 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byType(FlutterMap), findsOneWidget);
-    expect(find.byType(TileLayer), findsOneWidget);
+    expect(find.byType(TripMapCanvas), findsOneWidget);
     expect(find.byKey(const Key('map_poi_west_lake')), findsOneWidget);
+  });
+
+  testWidgets('trip map uses compact centered markers', (tester) async {
+    _useTallTestSurface(tester);
+    await tester.pumpWidget(
+      _wrap(
+        TripMapCanvas(
+          pois: const [
+            MapPoiMarkerData(
+              id: 'p1',
+              name: '普通地点',
+              coordinate: LatLng(39.0872, 121.7441),
+              icon: Icons.place_rounded,
+            ),
+            MapPoiMarkerData(
+              id: 'p2',
+              name: '选中地点',
+              coordinate: LatLng(39.0882, 121.7451),
+              icon: Icons.restaurant_rounded,
+            ),
+          ],
+          currentLocation: dalianMapCenter,
+          selectedPoiId: 'p2',
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(TripMapCanvas), findsOneWidget);
+    expect(find.byKey(const Key('map_poi_p1')), findsOneWidget);
+    expect(find.byKey(const Key('map_poi_p2')), findsOneWidget);
+    expect(find.byKey(const Key('map_current_location')), findsOneWidget);
+
+    final firstMarker = tester.widget<MapPoiMarker>(
+      find.byKey(const Key('map_poi_p1')),
+    );
+    final selectedMarker = tester.widget<MapPoiMarker>(
+      find.byKey(const Key('map_poi_p2')),
+    );
+    expect(firstMarker.selected, isFalse);
+    expect(selectedMarker.selected, isTrue);
   });
 
   testWidgets('trip home shows user travel plans and opens async detail', (
@@ -605,6 +864,8 @@ void main() {
 
     expect(find.text('我的计划'), findsOneWidget);
     expect(find.text('杭州周末松弛计划'), findsOneWidget);
+    expect(find.text('阶段摘要：杭州周末安排已整理。'), findsOneWidget);
+    expect(find.textContaining('用户输入结构'), findsNothing);
     expect(find.text('生成中'), findsOneWidget);
     expect(find.text('北京到大连车票规划'), findsNothing);
     expect(find.text('失败任务'), findsNothing);
@@ -686,6 +947,20 @@ void main() {
     expect(find.text('开始规划'), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.byType(AdvancedDrawer), findsOneWidget);
+    final drawer = tester.widget<AdvancedDrawer>(find.byType(AdvancedDrawer));
+    expect(drawer.disabledGestures, isTrue);
+    expect(find.byType(DraggableScrollableSheet), findsOneWidget);
+    expect(find.byKey(const Key('async_plan_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('async_plan_sheet_scroll')), findsOneWidget);
+    expect(find.byKey(const Key('async_plan_background_map')), findsOneWidget);
+    expect(find.byKey(const Key('async_plan_scroll')), findsNothing);
+    expect(find.byType(TripPlanningMapCanvas), findsOneWidget);
+    expect(
+      find.byKey(const Key('async_plan_focus_map_button')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('async_plan_zoom_in_button')), findsOneWidget);
+    expect(find.byKey(const Key('async_plan_zoom_out_button')), findsOneWidget);
 
     await tester.tap(find.byTooltip('打开任务抽屉'));
     await tester.pumpAndSettle();
@@ -800,7 +1075,20 @@ void main() {
     expect(find.text('西湖'), findsWidgets);
     expect(find.text('灵隐寺'), findsWidgets);
     expect(find.text('补充组件'), findsNothing);
-    expect(find.byType(FlutterMap), findsOneWidget);
+    expect(find.byKey(const Key('async_plan_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('async_plan_sheet_scroll')), findsOneWidget);
+    expect(find.byKey(const Key('async_plan_background_map')), findsOneWidget);
+    expect(find.byKey(const Key('trip_route_day_0')), findsOneWidget);
+    expect(find.byType(DraggableScrollableSheet), findsOneWidget);
+    expect(find.byType(TripPlanningMapCanvas), findsOneWidget);
+    expect(find.byType(TripMapCanvas), findsNothing);
+    expect(find.byType(TripRouteMapLayer), findsNothing);
+    expect(find.byType(TripRouteDetailsView), findsOneWidget);
+    expect(find.byType(TripRouteMapView), findsNothing);
+    expect(
+      find.byKey(const Key('trip_route_map_stop_day1_stop1')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byTooltip('打开任务抽屉'));
     await tester.pumpAndSettle();
@@ -936,6 +1224,20 @@ void main() {
                 trainNumber: 'G123',
                 seat: '二等座',
                 price: '553元',
+                segments: [
+                  TicketSegment(
+                    from: '北京南',
+                    to: '南京南',
+                    trainNumber: 'G123',
+                    time: '2026-07-10 08:20-12:10',
+                  ),
+                  TicketSegment(
+                    from: '南京南',
+                    to: '大连北',
+                    trainNumber: 'G456',
+                    time: '2026-07-10 13:00-16:10',
+                  ),
+                ],
               ),
             ],
           ),
@@ -953,6 +1255,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.textContaining('北京南 -> 大连北'), findsOneWidget);
+    expect(find.textContaining('北京南 -> 南京南'), findsOneWidget);
+    expect(find.textContaining('南京南 -> 大连北'), findsOneWidget);
     expect(find.textContaining('2026-07-10 08:20-12:10'), findsOneWidget);
     expect(find.textContaining('553元'), findsOneWidget);
   });
@@ -1139,7 +1443,9 @@ void main() {
     },
   );
 
-  testWidgets('async page polls every minute until completed', (tester) async {
+  testWidgets('async page polls every 25 seconds until completed', (
+    tester,
+  ) async {
     _useTallTestSurface(tester);
     final api = _FakeAsyncApiService(
       createTask: const AsyncTask(
@@ -1186,21 +1492,21 @@ void main() {
 
     expect(api.queryCount, 1);
 
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 24));
     await tester.pump();
     expect(api.queryCount, 1);
 
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     expect(api.queryCount, 2);
     expect(find.text('正在整理路线'), findsOneWidget);
 
-    await tester.pump(const Duration(seconds: 10));
+    await tester.pump(const Duration(seconds: 25));
     await tester.pump();
     expect(api.queryCount, 3);
     expect(find.text('杭州路线地图'), findsOneWidget);
 
-    await tester.pump(const Duration(seconds: 10));
+    await tester.pump(const Duration(seconds: 25));
     await tester.pump();
     expect(api.queryCount, 3);
   });
@@ -1340,7 +1646,8 @@ void main() {
     expect(find.text('旅行搜索'), findsOneWidget);
     expect(find.text('西湖路线'), findsOneWidget);
     expect(find.text('无坐标路线'), findsOneWidget);
-    expect(find.byType(FlutterMap), findsOneWidget);
+    expect(find.byType(TripRouteMapLayer), findsOneWidget);
+    expect(find.byKey(const Key('trip_route_map_stop_a')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1633,6 +1940,27 @@ class _AuthenticatedApi extends ApiService {
   }
 }
 
+class _CountingMapSearchApi extends _AuthenticatedApi {
+  final cityQueries = <String>[];
+  final poiQueries = <String>[];
+
+  @override
+  Future<CitySearchResponse> searchCities(String query) async {
+    cityQueries.add(query.trim());
+    return super.searchCities(query);
+  }
+
+  @override
+  Future<PoiSearchResponse> searchPois(
+    String query, {
+    String? cityId,
+    String? cityName,
+  }) async {
+    poiQueries.add(query.trim());
+    return super.searchPois(query, cityId: cityId, cityName: cityName);
+  }
+}
+
 class _HomePlansApi extends _AuthenticatedApi {
   @override
   Future<AsyncTaskList> listAsyncTasks({
@@ -1647,7 +1975,8 @@ class _HomePlansApi extends _AuthenticatedApi {
           planType: 'trip_async_plan',
           status: 'succeeded',
           title: '杭州周末松弛计划',
-          prompt: '帮我规划杭州周末游',
+          prompt: '用户输入结构 JSON：{"dest":"杭州"}',
+          currentSummary: '阶段摘要：杭州周末安排已整理。',
           chunks: const [],
           result: '西湖和灵隐寺轻松两日游。',
           presentation: const {

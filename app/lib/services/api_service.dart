@@ -12,9 +12,10 @@ import 'package:f_1ztrip/services/chat_sse_decoder.dart';
 
 class ApiService {
   static const _tokenKey = 'auth_token';
+  static const clientUserAgent = '1zTrip Flutter Android';
   static const _baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:18080',
+    defaultValue: 'http://localhost:18080',
   );
 
   late final Dio _dio;
@@ -25,10 +26,13 @@ class ApiService {
 
   ApiService({AsyncTaskCacheService? asyncTaskCache}) {
     _asyncTaskCache = asyncTaskCache ?? AsyncTaskCacheService();
-    _dio = Dio(BaseOptions(baseUrl: _baseUrl));
+    _dio = Dio(
+      BaseOptions(baseUrl: _baseUrl, headers: {'User-Agent': clientUserAgent}),
+    );
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
+          options.headers['User-Agent'] ??= clientUserAgent;
           if (_token != null) {
             options.headers['Authorization'] = 'Bearer $_token';
           }
@@ -543,6 +547,8 @@ class AsyncTask {
   final String? prompt;
   final List<AsyncTaskChunk> chunks;
   final String result;
+  final List<AsyncPhaseSummary> phaseSummaries;
+  final String? currentSummary;
   final Map<String, dynamic>? presentation;
   final TicketChoicesPayload? ticketChoices;
   final StructuredResultError? ticketChoicesError;
@@ -562,6 +568,8 @@ class AsyncTask {
     required this.status,
     required this.chunks,
     required this.result,
+    this.phaseSummaries = const [],
+    this.currentSummary,
     this.planType = 'async_plan',
     this.presentation,
     this.ticketChoices,
@@ -599,6 +607,7 @@ class AsyncTask {
     final status = json['status'] as String? ?? 'pending';
     final result = json['result'] as String? ?? '';
     final updatedAt = _parseDateTime(json['updated_at']);
+    final rawPhaseSummaries = json['phase_summaries'] as List? ?? const [];
     return AsyncTask(
       asyncId: json['async_id'] as String? ?? '',
       planType: json['plan_type'] as String? ?? 'async_plan',
@@ -608,6 +617,14 @@ class AsyncTask {
       prompt: json['prompt'] as String?,
       chunks: chunks,
       result: result,
+      phaseSummaries: rawPhaseSummaries
+          .whereType<Map>()
+          .map(
+            (item) =>
+                AsyncPhaseSummary.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList(),
+      currentSummary: json['current_summary'] as String?,
       presentation: json['presentation'] is Map
           ? Map<String, dynamic>.from(json['presentation'] as Map)
           : null,
@@ -662,6 +679,35 @@ class AsyncTask {
   static DateTime? _parseDateTime(Object? value) {
     if (value == null) return null;
     return DateTime.tryParse(value.toString());
+  }
+}
+
+class AsyncPhaseSummary {
+  final String phaseId;
+  final String title;
+  final String summary;
+  final String status;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  const AsyncPhaseSummary({
+    required this.phaseId,
+    required this.title,
+    required this.summary,
+    required this.status,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  factory AsyncPhaseSummary.fromJson(Map<String, dynamic> json) {
+    return AsyncPhaseSummary(
+      phaseId: json['phase_id'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      summary: json['summary'] as String? ?? '',
+      status: json['status'] as String? ?? 'pending',
+      createdAt: AsyncTask._parseDateTime(json['created_at']),
+      updatedAt: AsyncTask._parseDateTime(json['updated_at']),
+    );
   }
 }
 
