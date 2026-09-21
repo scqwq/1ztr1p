@@ -64,7 +64,7 @@ type EinoChatService struct {
 	streamRunner func(context.Context, []*schema.Message, chan ChatChunk, chan error)
 }
 
-func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, agentCfg config.AgentConfig, modelScopeCfg config.ModelScopeConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
+func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, agentCfg config.AgentConfig, dynamicSkillCfg config.DynamicSkillLoaderConfig, modelScopeCfg config.ModelScopeConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
 	chatModel, err := newFailoverChatModel(ctx, openAICfg, logger)
 	if err != nil {
 		return nil, fmt.Errorf("create failover chat model: %w", err)
@@ -75,9 +75,9 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 	if err != nil {
 		return nil, fmt.Errorf("create tools catalog: %w", err)
 	}
-	skillHandler, err := agentskill.NewEinoMiddleware(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("create eino skill middleware: %w", err)
+	dynamicRouter, dynamicErr := agentskill.NewDynamicSkillRouter(ctx, dynamicSkillCfg, logger)
+	if dynamicErr != nil && logger != nil {
+		logger.Warn("dynamic_skill_loader_unavailable_falling_back_to_llm", slog.Any("error", dynamicErr))
 	}
 
 	// 创建Agent
@@ -91,7 +91,6 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 				Tools: toolsCatalog,
 			},
 		},
-		Handlers: []adk.ChatModelAgentMiddleware{skillHandler},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create chat model agent: %w", err)
@@ -104,12 +103,22 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 	}
 
 	//新增一个conversation
+	cleanupAll := func() {
+		if cleanup != nil {
+			cleanup()
+		}
+		if dynamicRouter != nil {
+			if err := dynamicRouter.Close(); err != nil && logger != nil {
+				logger.Warn("close_dynamic_skill_loader_failed", slog.Any("error", err))
+			}
+		}
+	}
 	return &EinoChatService{
 		agent:        chatAgent,
-		cleanup:      cleanup,
+		cleanup:      cleanupAll,
 		logger:       logger,
 		conversation: conversationMemory,
-		router:       agentskill.NewRouter(chatModel, logger),
+		router:       agentskill.NewRouter(chatModel, logger, dynamicRouter),
 		executor:     agentskill.NewExecutor(),
 	}, nil
 }
@@ -465,7 +474,12 @@ func (s *EinoChatService) prepareSkillPromptMessages(ctx context.Context, messag
 		}
 		route = resolved
 	}
-	return s.executor.BuildPromptMessages(profiledMessages, route), route, nil
+	importContext := agentskill.WithSelectedSkillReferences(ctx, route)
+	promptMessages, err := s.executor.BuildPromptMessages(importContext, profiledMessages, route)
+	if err != nil {
+		return nil, agentskill.RouteResult{}, err
+	}
+	return promptMessages, route, nil
 }
 
 func (s *EinoChatService) persistReply(session *memory.Session, messages []*schema.Message, generated []*schema.Message, reply string) error {

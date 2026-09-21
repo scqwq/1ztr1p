@@ -1,5 +1,6 @@
+import 'package:f_1ztrip/models/trip_route.dart';
+import 'package:f_1ztrip/widgets/trip_route_map_view.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:json_schema_builder/json_schema_builder.dart';
 import 'package:genui/genui.dart';
 import 'package:latlong2/latlong.dart';
@@ -597,7 +598,7 @@ class TravelRouteMap extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
                 child: SizedBox(
                   height: 220,
-                  child: _RouteFlutterMap(
+                  child: _RouteVectorMap(
                     points: coordinatePoints,
                     activeIndex: activeIndex,
                   ),
@@ -613,100 +614,40 @@ class TravelRouteMap extends StatelessWidget {
   }
 }
 
-class _RouteFlutterMap extends StatelessWidget {
+class _RouteVectorMap extends StatefulWidget {
   final List<RouteMapPoint> points;
   final int? activeIndex;
 
-  const _RouteFlutterMap({required this.points, required this.activeIndex});
+  const _RouteVectorMap({required this.points, required this.activeIndex});
 
   @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final visibleCount = activeIndex == null
-        ? points.length
-        : (activeIndex! + 1).clamp(1, points.length);
-    final visiblePoints = points.take(visibleCount).toList();
-    final center = _routeCenter(visiblePoints);
-    return FlutterMap(
-      options: MapOptions(initialCenter: center, initialZoom: 12.4),
-      children: [
-        TileLayer(
-          urlTemplate:
-              'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-          retinaMode: MediaQuery.devicePixelRatioOf(context) > 1,
-          maxZoom: 20,
-          maxNativeZoom: 20,
-          userAgentPackageName: 'com.aimmetal.f_1ztrip',
-          tileDisplay: const TileDisplay.instantaneous(),
-        ),
-        if (visiblePoints.length >= 2)
-          PolylineLayer(
-            polylines: [
-              Polyline(
-                points: visiblePoints.map((point) => point.coordinate).toList(),
-                color: colorScheme.primary,
-                strokeWidth: 4,
-              ),
-            ],
-          ),
-        MarkerLayer(
-          markers: [
-            for (var i = 0; i < visiblePoints.length; i++)
-              Marker(
-                point: visiblePoints[i].coordinate,
-                width: 44,
-                height: 44,
-                child: _RouteMarker(
-                  label: '${visiblePoints[i].sequence ?? i + 1}',
-                  active: i == visiblePoints.length - 1,
-                ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
+  State<_RouteVectorMap> createState() => _RouteVectorMapState();
 }
 
-class _RouteMarker extends StatelessWidget {
-  final String label;
-  final bool active;
+class _RouteVectorMapState extends State<_RouteVectorMap> {
+  late final TripRouteMapController _controller;
 
-  const _RouteMarker({required this.label, required this.active});
+  @override
+  void initState() {
+    super.initState();
+    _controller = TripRouteMapController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.86, end: active ? 1.0 : 0.92),
-      duration: const Duration(milliseconds: 360),
-      curve: Curves.easeOutBack,
-      builder: (context, scale, child) {
-        return Transform.scale(scale: scale, child: child);
-      },
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: active ? colorScheme.primary : colorScheme.surface,
-          shape: BoxShape.circle,
-          border: Border.all(color: colorScheme.primary, width: 2),
-          boxShadow: [
-            BoxShadow(
-              color: colorScheme.primary.withValues(alpha: 0.18),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: active ? colorScheme.onPrimary : colorScheme.primary,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ),
-      ),
+    final visibleCount = widget.activeIndex == null
+        ? widget.points.length
+        : (widget.activeIndex! + 1).clamp(1, widget.points.length);
+    final visiblePoints = widget.points.take(visibleCount).toList();
+    return TripRouteMapLayer(
+      route: _routePayloadForPoints(visiblePoints),
+      controller: _controller,
     );
   }
 }
@@ -810,17 +751,6 @@ class _RouteTimelineRow extends StatelessWidget {
   }
 }
 
-LatLng _routeCenter(List<RouteMapPoint> points) {
-  if (points.isEmpty) {
-    return const LatLng(30.2460, 120.1406);
-  }
-  final lat =
-      points.map((point) => point.lat!).reduce((a, b) => a + b) / points.length;
-  final lng =
-      points.map((point) => point.lng!).reduce((a, b) => a + b) / points.length;
-  return LatLng(lat, lng);
-}
-
 double? _doubleValue(Object? value) {
   if (value is num) return value.toDouble();
   if (value is String) return double.tryParse(value);
@@ -832,6 +762,37 @@ int? _intValue(Object? value) {
   if (value is num) return value.toInt();
   if (value is String) return int.tryParse(value);
   return null;
+}
+
+TripRoutePayload _routePayloadForPoints(List<RouteMapPoint> points) {
+  return TripRoutePayload(
+    destination: '',
+    title: '路线地图',
+    summary: '',
+    days: [
+      TripRouteDay(
+        date: '',
+        label: 'Route',
+        theme: '',
+        stops: [
+          for (var i = 0; i < points.length; i++)
+            TripRouteStop(
+              id: points[i].id.isEmpty ? 'route_point_$i' : points[i].id,
+              index: points[i].sequence ?? i + 1,
+              name: points[i].name,
+              category: '',
+              startTime: '',
+              endTime: '',
+              duration: points[i].subtitle,
+              description: '',
+              lat: points[i].lat!,
+              lng: points[i].lng!,
+            ),
+        ],
+        segments: const [],
+      ),
+    ],
+  );
 }
 
 class TripSearchFormView extends StatefulWidget {

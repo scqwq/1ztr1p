@@ -28,6 +28,8 @@ compose.yaml            # Server deployment compose file
 
 Do not hand-edit generated Swagger artifacts in `server/docs/swagger/`. Update Swagger annotations in server code and regenerate them with the server Swagger script.
 
+Whenever a backend HTTP API is added, removed, or changed, update the Swagger source annotations and any required `server/internal/api/apidoc` DTOs in the same change, then run `cd server; .\scripts\swagger.ps1` so `server/docs/swagger/` stays in sync.
+
 ## Current Product and Engineering State
 
 The backend currently supports:
@@ -133,7 +135,7 @@ Error responses must use the same envelope and set `data` to `null`:
 ```json
 {
   "errcode": 10000,
-  "errmsg": "unknown error",
+  "everrmsg": "unknown error",
   "data": null
 }
 ```

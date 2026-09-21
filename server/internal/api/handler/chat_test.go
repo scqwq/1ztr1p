@@ -97,6 +97,55 @@ func TestStreamCompletionWritesOpenAICompatibleChunks(t *testing.T) {
 	}
 }
 
+func TestStreamCompletionExposesAndResumesProtectedStream(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	streamCalls := 0
+	service := fakeChatService{
+		streamFunc: func(context.Context, []*schema.Message) agent.ChatStream {
+			streamCalls++
+			chunks := make(chan agent.ChatChunk, 1)
+			errs := make(chan error)
+			chunks <- agent.ChatChunk{Type: agent.ChunkTypeText, Content: "cached hello"}
+			close(chunks)
+			close(errs)
+			return agent.ChatStream{Chunks: chunks, Errors: errs}
+		},
+	}
+	h := NewChatHandler(service)
+	h.id = func() string { return "chatcmpl-test" }
+	h.now = func() time.Time { return time.Unix(10, 0) }
+
+	first := serveChatRequest(h, `{"model":"test-model","stream":true,"messages":[{"role":"user","content":"hello"}]}`)
+
+	if first.Code != http.StatusOK {
+		t.Fatalf("first status = %d, want %d", first.Code, http.StatusOK)
+	}
+	streamID := first.Header().Get("X-Stream-Id")
+	if streamID == "" {
+		t.Fatalf("first response missing X-Stream-Id")
+	}
+	if !strings.Contains(first.Body.String(), `"content":"cached hello"`) {
+		t.Fatalf("first response missing stream content:\n%s", first.Body.String())
+	}
+
+	resumeBody := `{"stream":true,"stream_resume_id":"` + streamID + `","stream_offset":0}`
+	resumed := serveChatRequest(h, resumeBody)
+
+	if resumed.Code != http.StatusOK {
+		t.Fatalf("resume status = %d, want %d; body = %s", resumed.Code, http.StatusOK, resumed.Body.String())
+	}
+	if got := resumed.Header().Get("X-Stream-Id"); got != streamID {
+		t.Fatalf("resume X-Stream-Id = %q, want %q", got, streamID)
+	}
+	if !strings.Contains(resumed.Body.String(), `"content":"cached hello"`) {
+		t.Fatalf("resume response missing cached content:\n%s", resumed.Body.String())
+	}
+	if streamCalls != 1 {
+		t.Fatalf("stream calls = %d, want 1", streamCalls)
+	}
+}
+
 func TestStreamCompletionWritesGenUIChunksAsToolCalls(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

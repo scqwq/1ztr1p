@@ -1,15 +1,14 @@
 import 'package:f_1ztrip/mock/trip_mock_data.dart';
+import 'package:f_1ztrip/models/map_search.dart';
 import 'package:f_1ztrip/models/ticket_plan_request.dart';
 import 'package:f_1ztrip/providers/auth_provider.dart';
-import 'package:f_1ztrip/screens/async_plan_result_screen.dart';
 import 'package:f_1ztrip/screens/async_plan_screen.dart';
 import 'package:f_1ztrip/screens/chat_screen.dart';
 import 'package:f_1ztrip/screens/destination_search_screen.dart';
 import 'package:f_1ztrip/screens/login_screen.dart';
 import 'package:f_1ztrip/screens/message_center_screen.dart';
 import 'package:f_1ztrip/screens/notification_settings_screen.dart';
-import 'package:f_1ztrip/screens/place_detail_screen.dart';
-import 'package:f_1ztrip/screens/profile_settings_screen.dart';
+import 'package:f_1ztrip/screens/ticket_async_plan_screen.dart';
 import 'package:f_1ztrip/screens/topic_map_detail_screen.dart';
 import 'package:f_1ztrip/screens/trip_shell_screen.dart';
 import 'package:f_1ztrip/screens/user_profile_screen.dart';
@@ -65,7 +64,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.destinationSearch,
-        builder: (context, state) => const DestinationSearchScreen(),
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is DestinationSearchRouteExtra) {
+            return DestinationSearchScreen(
+              selectionMode: extra.selectionMode,
+              title: extra.title,
+              hintText: extra.hintText,
+              initialQuery: extra.initialQuery,
+              selectedCity: extra.selectedCity,
+            );
+          }
+          return const DestinationSearchScreen();
+        },
       ),
       GoRoute(
         path: AppRoutes.asyncPlan,
@@ -74,6 +85,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           if (extra is AsyncPlanRouteExtra) {
             return AsyncPlanScreen(
               initialPrompt: extra.initialPrompt,
+              initialDestination: extra.initialDestination,
               autoSubmit: extra.autoSubmit,
               initialAsyncId: extra.initialAsyncId,
               initialTitle: extra.initialTitle,
@@ -87,17 +99,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
-        path: AppRoutes.asyncPlanResult,
+        path: AppRoutes.ticketAsyncPlan,
         builder: (context, state) {
           final extra = state.extra;
-          if (extra is AsyncPlanResultRouteExtra) {
-            return AsyncPlanResultScreen(
-              asyncId: extra.asyncId,
-              title: extra.title,
+          if (extra is TicketAsyncPlanRouteExtra) {
+            return TicketAsyncPlanScreen(
+              request: extra.request,
+              initialTitle: extra.initialTitle,
+              initialAsyncId: extra.initialAsyncId,
             );
           }
-          final asyncId = state.uri.queryParameters['id'] ?? '';
-          return AsyncPlanResultScreen(asyncId: asyncId);
+          return const _RouteLoadingScreen();
         },
       ),
       GoRoute(
@@ -122,31 +134,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const UserProfileScreen(),
       ),
       GoRoute(
-        path: AppRoutes.settings,
-        builder: (context, state) => const ProfileSettingsScreen(),
-      ),
-      GoRoute(
         path: AppRoutes.messages,
         builder: (context, state) => const MessageCenterScreen(),
       ),
       GoRoute(
         path: AppRoutes.notifications,
         builder: (context, state) => const NotificationSettingsScreen(),
-      ),
-      GoRoute(
-        path: AppRoutes.placeDetail,
-        builder: (context, state) {
-          final extra = state.extra;
-          if (extra is PlaceDetailRouteExtra) {
-            return PlaceDetailScreen(
-              name: extra.name,
-              subtitle: extra.subtitle,
-              description: extra.description,
-              assetPath: extra.assetPath,
-            );
-          }
-          return const PlaceDetailScreen(name: '目的地', subtitle: '地点详情');
-        },
       ),
       GoRoute(
         path: '${AppRoutes.topic}/:topicId',
@@ -171,18 +164,17 @@ class AppRoutes {
   static const trip = '/trip';
   static const destinationSearch = '/destination-search';
   static const asyncPlan = '/async-plan';
-  static const asyncPlanResult = '/async-plan-result';
+  static const ticketAsyncPlan = '/ticket-async-plan';
   static const chat = '/chat';
   static const profile = '/profile';
-  static const settings = '/settings';
   static const messages = '/messages';
   static const notifications = '/notifications';
-  static const placeDetail = '/place-detail';
   static const topic = '/topic';
 }
 
 class AsyncPlanRouteExtra {
   final String? initialPrompt;
+  final String? initialDestination;
   final bool autoSubmit;
   final String? initialAsyncId;
   final String? initialTitle;
@@ -190,6 +182,7 @@ class AsyncPlanRouteExtra {
 
   const AsyncPlanRouteExtra({
     this.initialPrompt,
+    this.initialDestination,
     this.autoSubmit = false,
     this.initialAsyncId,
     this.initialTitle,
@@ -197,11 +190,16 @@ class AsyncPlanRouteExtra {
   });
 }
 
-class AsyncPlanResultRouteExtra {
-  final String asyncId;
-  final String? title;
+class TicketAsyncPlanRouteExtra {
+  final TicketPlanRequest request;
+  final String? initialTitle;
+  final String? initialAsyncId;
 
-  const AsyncPlanResultRouteExtra({required this.asyncId, this.title});
+  const TicketAsyncPlanRouteExtra({
+    required this.request,
+    this.initialTitle,
+    this.initialAsyncId,
+  });
 }
 
 class ChatRouteExtra {
@@ -212,17 +210,19 @@ class ChatRouteExtra {
   const ChatRouteExtra({this.conversationId, this.title, this.initialPrompt});
 }
 
-class PlaceDetailRouteExtra {
-  final String name;
-  final String subtitle;
-  final String description;
-  final String assetPath;
+class DestinationSearchRouteExtra {
+  final bool selectionMode;
+  final String? title;
+  final String? hintText;
+  final String? initialQuery;
+  final CitySearchResult? selectedCity;
 
-  const PlaceDetailRouteExtra({
-    required this.name,
-    required this.subtitle,
-    this.description = '',
-    this.assetPath = 'assets/images/west_lake_hangzhou.jpg',
+  const DestinationSearchRouteExtra({
+    this.selectionMode = false,
+    this.title,
+    this.hintText,
+    this.initialQuery,
+    this.selectedCity,
   });
 }
 

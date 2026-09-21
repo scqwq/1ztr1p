@@ -20,6 +20,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/aimmetal-tech/1ztrip/server/internal/logging"
+	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 )
 
 func Main() {
@@ -74,7 +75,7 @@ func Main() {
 		}
 	}()
 
-	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, cfg.Agent, cfg.ModelScope, db, redisClient, logger)
+	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, cfg.Agent, cfg.DynamicSkillLoader, cfg.ModelScope, db, redisClient, logger)
 	if err != nil {
 		logger.Error("create chat agent failed", slog.Any("error", err))
 		os.Exit(1)
@@ -98,7 +99,12 @@ func Main() {
 
 	authService := auth.NewService(db, cfg.Auth)
 	rateLimiter := database.NewRedisFixedWindowRateLimiter(redisClient)
-	router := api.NewRouter(chatAgent, authService, logger, db, rateLimiter, genuiService)
+	mapService := mapsearch.NewService(
+		mapsearch.NewAMapClientProvider(cfg.Amap),
+		mapsearch.NewCache(redisClient),
+		logger,
+	)
+	router := api.NewRouterWithAgentConfig(chatAgent, authService, logger, db, rateLimiter, mapService, cfg.Agent, genuiService)
 	server := &http.Server{
 		Addr:    cfg.ServerAddr,
 		Handler: router,

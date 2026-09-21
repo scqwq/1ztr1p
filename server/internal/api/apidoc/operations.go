@@ -68,14 +68,81 @@ func Refresh() {}
 // @Router /auth/logout [post]
 func Logout() {}
 
+// SearchMapCities documents city search for map exploration.
+// @Summary Search map cities
+// @Description Searches cities through the AMAP Web API via AMAP-client and returns WGS84 coordinates in the custom response envelope.
+// @Tags map
+// @Produce json
+// @Security BearerAuth
+// @Param q query string true "City keyword"
+// @Success 200 {object} apidoc.MapCitySearchResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Failure 502 {object} apidoc.ErrorResponse
+// @Router /app/map/cities/search [get]
+func SearchMapCities() {}
+
+// SearchMapPois documents text POI search for map exploration.
+// @Summary Search map POIs
+// @Description Searches POIs by keyword through the AMAP Web API via AMAP-client and returns WGS84 coordinates in the custom response envelope.
+// @Tags map
+// @Produce json
+// @Security BearerAuth
+// @Param q query string true "POI keyword"
+// @Param city_id query string false "City identifier from city search"
+// @Param city_name query string false "City name used by providers that require a city"
+// @Success 200 {object} apidoc.MapPoiSearchResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Failure 502 {object} apidoc.ErrorResponse
+// @Router /app/map/pois/search [get]
+func SearchMapPois() {}
+
+// SearchNearbyMapPois documents nearby POI search for map exploration.
+// @Summary Search nearby map POIs
+// @Description Searches nearby POIs around a WGS84 coordinate through the AMAP Web API via AMAP-client and returns WGS84 coordinates. Third-party provider failures return errcode 60000 with HTTP 502.
+// @Tags map
+// @Produce json
+// @Security BearerAuth
+// @Param lat query number true "WGS84 latitude"
+// @Param lng query number true "WGS84 longitude"
+// @Param radius query int false "Search radius in meters" default(1500) maximum(50000)
+// @Param category query string false "POI category or keyword"
+// @Success 200 {object} apidoc.MapPoiSearchResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Failure 502 {object} apidoc.ErrorResponse
+// @Router /app/map/pois/nearby [get]
+func SearchNearbyMapPois() {}
+
+// GetMapPoiDetail documents POI detail lookup for map exploration.
+// @Summary Get map POI detail
+// @Description Returns cached detail for one provider-prefixed poi_id, for example amap:B019B13TYL. Details are populated from prior AMAP-client search or nearby results.
+// @Tags map
+// @Produce json
+// @Security BearerAuth
+// @Param poi_id path string true "Provider-prefixed POI identifier"
+// @Success 200 {object} apidoc.MapPoiDetailResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Failure 502 {object} apidoc.ErrorResponse
+// @Router /app/map/pois/{poi_id} [get]
+func GetMapPoiDetail() {}
+
 // ChatCompletion documents the OpenAI-compatible chat endpoint.
 // @Summary Create chat completion
-// @Description Creates an OpenAI-compatible chat completion. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and data.
+// @Description Creates an OpenAI-compatible chat completion. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks and X-Stream-Id; clients may reconnect with stream_resume_id and stream_offset to replay cached chunks while the protected stream is retained. Stream errors are SSE JSON payloads containing errcode, errmsg, and data.
 // @Tags chat
 // @Accept json,multipart/form-data
 // @Produce json,text/event-stream
 // @Security BearerAuth
 // @Param request body model.ChatRequest true "Chat completion request"
+// @Header 200 {string} X-Stream-Id "Protected stream id for resumable streaming responses"
+// @Header 200 {string} X-Conversation-Id "Conversation id for streaming responses"
 // @Success 200 {object} model.ChatCompletionResponse
 // @Failure 400 {object} apidoc.ErrorResponse
 // @Failure 401 {object} apidoc.ErrorResponse
@@ -89,12 +156,14 @@ func ChatCompletion() {}
 
 // AgentChatCompletion documents the authenticated agent chat endpoint.
 // @Summary Create agent chat completion
-// @Description Creates an OpenAI-compatible chat completion under the agent route. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and data.
+// @Description Creates an OpenAI-compatible chat completion under the agent route. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks and X-Stream-Id; clients may reconnect with stream_resume_id and stream_offset to replay cached chunks while the protected stream is retained. Stream errors are SSE JSON payloads containing errcode, errmsg, and data.
 // @Tags agent
 // @Accept json,multipart/form-data
 // @Produce json,text/event-stream
 // @Security BearerAuth
 // @Param request body model.ChatRequest true "Chat completion request"
+// @Header 200 {string} X-Stream-Id "Protected stream id for resumable streaming responses"
+// @Header 200 {string} X-Conversation-Id "Conversation id for streaming responses"
 // @Success 200 {object} model.ChatCompletionResponse
 // @Failure 400 {object} apidoc.ErrorResponse
 // @Failure 401 {object} apidoc.ErrorResponse
@@ -139,6 +208,36 @@ func AgentJSONChatCompletion() {}
 // @Failure 429 {object} apidoc.ErrorResponse
 // @Router /agent/v1/chat/completions/async [post]
 func AgentAsyncChatCompletion() {}
+
+// AgentTripAsyncPlanning documents dedicated trip async planning.
+// @Summary Create async trip planning task
+// @Description Starts a travel planning task from structured trip fields. The server renders the Agent prompt with Go text/template and returns an async task snapshot.
+// @Tags async
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body model.TripAsyncRequest true "Trip planning request"
+// @Success 202 {object} apidoc.AsyncSnapshotResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Router /agent/trips/async [post]
+func AgentTripAsyncPlanning() {}
+
+// AgentTicketAsyncPlanning documents dedicated ticket async planning.
+// @Summary Create async ticket planning task
+// @Description Starts a train-ticket planning task from structured ticket fields. The server renders the Agent prompt with Go text/template and returns an async task snapshot.
+// @Tags async
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body model.TicketAsyncRequest true "Ticket planning request"
+// @Success 202 {object} apidoc.AsyncSnapshotResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Router /agent/tickets/async [post]
+func AgentTicketAsyncPlanning() {}
 
 // AgentGenuiChatCompletion documents GenUI streaming chat.
 // @Summary Create GenUI streaming chat completion

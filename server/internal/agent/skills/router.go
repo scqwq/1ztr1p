@@ -38,13 +38,15 @@ type Router struct {
 	model    model.BaseChatModel
 	registry Registry
 	logger   *slog.Logger
+	dynamic  DynamicRouteResolver
 }
 
-func NewRouter(chatModel model.BaseChatModel, logger *slog.Logger) *Router {
+func NewRouter(chatModel model.BaseChatModel, logger *slog.Logger, dynamic DynamicRouteResolver) *Router {
 	return &Router{
 		model:    chatModel,
 		registry: NewRegistry(),
 		logger:   logger,
+		dynamic:  dynamic,
 	}
 }
 
@@ -52,6 +54,15 @@ func (r *Router) Route(ctx context.Context, messages []*schema.Message) (RouteRe
 	text := latestUserText(messages)
 	if text == "" {
 		return r.defaultRoute("empty_input"), nil
+	}
+	if r.dynamic != nil {
+		result, err := r.dynamic.Route(ctx, text)
+		if err == nil {
+			return result, nil
+		}
+		if r.logger != nil {
+			r.logger.WarnContext(ctx, "dynamic_skill_router_failed_falling_back_to_llm", slog.Any("error", err))
+		}
 	}
 	if r.model == nil {
 		return r.defaultRoute("no_router_model"), nil

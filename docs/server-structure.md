@@ -54,7 +54,7 @@ server/
 
 ## Agent 与工具
 
-- `internal/agent/chat.go` 提供主 ChatService，兼容 OpenAI-style request/response 与 streaming。
+- `internal/agent/chat.go` 提供主 ChatService，兼容 OpenAI-style request/response 与 streaming，并在启用时优先通过 dynamic-skill-loader 路由和导入 Skill。
 - `internal/agent/prompt.go` 根据用户内容选择 prompt profile，包括默认旅行助手、轻量回答、便宜车票规划。
 - `internal/agent/memory` 管理会话上下文、历史消息、工具调用记录和缓存回放。
 - `internal/agent/tools` 包含本地工具、车票规划工具、12306 MCP、ModelScope MCP、工具缓存、panic safety 和工具错误 observation 包装。

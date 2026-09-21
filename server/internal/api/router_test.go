@@ -21,6 +21,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const routerTestUserAgent = "1zTrip Router Test"
+
 type routerFakeChatService struct{}
 
 func (routerFakeChatService) Chat(context.Context, []*schema.Message) (agent.ChatResult, error) {
@@ -48,13 +50,14 @@ func TestChatCompletionRoutesShareAuthenticatedHandler(t *testing.T) {
 	authService := newRouterTestAuthService(t)
 	token := registerRouterTestUser(t, authService)
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
-	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 	for _, path := range []string{"/v1/chat/completions", "/agent/v1/chat/completions"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("User-Agent", routerTestUserAgent)
 			rec := httptest.NewRecorder()
 
 			router.ServeHTTP(rec, req)
@@ -71,6 +74,7 @@ func TestChatCompletionRoutesShareAuthenticatedHandler(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/agent/v1/chat/completions/json", strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", routerTestUserAgent)
 	rec := httptest.NewRecorder()
 
 	router.ServeHTTP(rec, req)
@@ -87,7 +91,7 @@ func TestErrCodeRouteReturnsCatalog(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	authService := newRouterTestAuthService(t)
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
-	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/errcode", nil)
 	rec := httptest.NewRecorder()
@@ -131,7 +135,7 @@ func TestSwaggerUIAvailabilityFollowsMode(t *testing.T) {
 
 	t.Run("debug mode exposes swagger", func(t *testing.T) {
 		gin.SetMode(gin.DebugMode)
-		router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+		router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/swagger/index.html", nil))
@@ -143,7 +147,7 @@ func TestSwaggerUIAvailabilityFollowsMode(t *testing.T) {
 
 	t.Run("release mode hides swagger by default", func(t *testing.T) {
 		gin.SetMode(gin.ReleaseMode)
-		router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+		router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/swagger/index.html", nil))
@@ -156,7 +160,7 @@ func TestSwaggerUIAvailabilityFollowsMode(t *testing.T) {
 	t.Run("release mode exposes swagger when enabled", func(t *testing.T) {
 		t.Setenv("ENABLE_SWAGGER", "true")
 		gin.SetMode(gin.ReleaseMode)
-		router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+		router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/swagger/index.html", nil))
@@ -172,7 +176,7 @@ func TestPublicRoutesAreDocumentedInSwagger(t *testing.T) {
 	t.Setenv("ENABLE_SWAGGER", "true")
 	authService := newRouterTestAuthService(t)
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
-	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 	spec := readSwaggerSpec(t)
 	for _, route := range router.Routes() {
@@ -225,12 +229,13 @@ func TestChatCompletionRoutesRequireAuth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	authService := newRouterTestAuthService(t)
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
-	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 	for _, path := range []string{"/v1/chat/completions", "/agent/v1/chat/completions", "/agent/v1/chat/completions/json"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("User-Agent", routerTestUserAgent)
 			rec := httptest.NewRecorder()
 
 			router.ServeHTTP(rec, req)
@@ -255,11 +260,12 @@ func TestChatCompletionRoutesRejectInvalidToken(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	authService := newRouterTestAuthService(t)
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
-	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer invalid-token")
+	req.Header.Set("User-Agent", routerTestUserAgent)
 	rec := httptest.NewRecorder()
 
 	router.ServeHTTP(rec, req)
@@ -282,12 +288,13 @@ func TestRouterRecoversHandlerPanic(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	authService := newRouterTestAuthService(t)
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
-	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil)
+	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 	router.GET("/panic", func(*gin.Context) {
 		panic("handler exploded")
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/panic", nil)
+	req.Header.Set("User-Agent", routerTestUserAgent)
 	rec := httptest.NewRecorder()
 
 	router.ServeHTTP(rec, req)

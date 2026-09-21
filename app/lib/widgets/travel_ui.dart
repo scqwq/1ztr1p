@@ -144,14 +144,18 @@ class ZTripBrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.24),
-      child: Image.asset(
-        'assets/icon/1ztrip.png',
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        semanticLabel: '简旅品牌图标',
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: colorScheme.primaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Icon(
+        Icons.route_rounded,
+        color: colorScheme.onPrimaryContainer,
+        size: size * 0.56,
       ),
     );
   }

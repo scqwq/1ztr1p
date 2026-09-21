@@ -1,12 +1,12 @@
 import 'dart:convert';
 
 import 'package:f_1ztrip/errors/app_error.dart';
+import 'package:f_1ztrip/logging/app_logger.dart';
 import 'package:f_1ztrip/models/local_message.dart';
 import 'package:f_1ztrip/services/api_error.dart';
 import 'package:f_1ztrip/services/api_service.dart';
 import 'package:f_1ztrip/services/local_message_store.dart';
 import 'package:f_1ztrip/services/local_notification_service.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 final localMessageStoreProvider = Provider<LocalMessageStore>((ref) {
@@ -132,7 +132,7 @@ class MessageCenterNotifier extends AsyncNotifier<MessageCenterState> {
       }
       return message;
     } catch (error, stackTrace) {
-      debugPrint('Record local message failed: $error\n$stackTrace');
+      AppLogger.forModule('MessageCenter').severe('Record local message failed', error, stackTrace);
       return null;
     }
   }

@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -39,7 +40,7 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 	b.WriteString(plan.LeadPrimary.Description)
 	b.WriteString("\n")
 	if len(plan.Skills) > 0 {
-		b.WriteString("Recommended Eino skill loading order:\n")
+		b.WriteString("Imported skill loading order:\n")
 		for index, planned := range plan.Skills {
 			b.WriteString(fmt.Sprintf("%d. ", index+1))
 			b.WriteString(planned.EinoName)
@@ -77,7 +78,7 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 	}
 
 	b.WriteString("\nSkill execution policy:\n")
-	b.WriteString("- Use the Eino `skill` tool to load each recommended skill before drafting the final answer.\n")
+	b.WriteString("- The selected skill content is already imported below; follow it before drafting the final answer.\n")
 	b.WriteString("- Within a loaded skill, prioritize the selected reference playbooks for this request.\n")
 	b.WriteString("- Do not dump raw skill content back to the user; absorb it and answer naturally.\n")
 	b.WriteString("- If a loaded skill conflicts with the current request, explain the conflict and resolve it conservatively.\n")
@@ -115,16 +116,45 @@ func (e *Executor) BuildPrompt(route RouteResult) string {
 	return strings.TrimSpace(b.String())
 }
 
-func (e *Executor) BuildPromptMessages(messages []*schema.Message, route RouteResult) []*schema.Message {
+func (e *Executor) BuildPromptMessages(ctx context.Context, messages []*schema.Message, route RouteResult) ([]*schema.Message, error) {
+	importedSkills, err := e.importSelectedSkills(ctx, route)
+	if err != nil {
+		return nil, err
+	}
+	content := e.BuildPrompt(route)
+	if importedSkills != "" {
+		content += "\n\nImported skill instructions:\n\n" + importedSkills
+	}
 	systemMessage := &schema.Message{
 		Role:    schema.System,
-		Content: e.BuildPrompt(route),
+		Content: content,
 	}
 
 	out := make([]*schema.Message, 0, len(messages)+1)
 	out = append(out, systemMessage)
 	out = append(out, messages...)
-	return out
+	return out, nil
+}
+
+func (e *Executor) importSelectedSkills(ctx context.Context, route RouteResult) (string, error) {
+	backend, err := NewEinoBackend()
+	if err != nil {
+		return "", fmt.Errorf("create embedded skill backend: %w", err)
+	}
+	plan := e.buildExecutionPlan(e.normalizeSkills(route.Skills))
+	blocks := make([]string, 0, len(plan.Skills))
+	for _, planned := range plan.Skills {
+		loaded, err := backend.Get(ctx, planned.EinoName)
+		if err != nil {
+			return "", fmt.Errorf("import skill %s: %w", planned.EinoName, err)
+		}
+		content, err := buildEmbeddedSkillResult(ctx, loaded, "")
+		if err != nil {
+			return "", fmt.Errorf("build imported skill %s: %w", planned.EinoName, err)
+		}
+		blocks = append(blocks, content)
+	}
+	return strings.TrimSpace(strings.Join(blocks, "\n\n")), nil
 }
 
 func (e *Executor) normalizeSkills(names []string) []string {

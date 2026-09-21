@@ -14,8 +14,10 @@ import (
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
 	"github.com/aimmetal-tech/1ztrip/server/internal/asyncjob"
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
+	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
@@ -23,14 +25,18 @@ import (
 	"gorm.io/gorm"
 )
 
-func NewRouter(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB, rateLimiter database.RateLimiter, genuiServices ...*agent.GenuiChatService) *gin.Engine {
+func NewRouter(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB, rateLimiter database.RateLimiter, mapService *mapsearch.Service, genuiServices ...*agent.GenuiChatService) *gin.Engine {
+	return NewRouterWithAgentConfig(chatService, authService, logger, db, rateLimiter, mapService, config.AgentConfig{}, genuiServices...)
+}
+
+func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB, rateLimiter database.RateLimiter, mapService *mapsearch.Service, agentCfg config.AgentConfig, genuiServices ...*agent.GenuiChatService) *gin.Engine {
 	if os.Getenv(gin.EnvGinMode) == "Release" {
 		gin.SetMode(gin.ReleaseMode)
 	} else {
 		gin.SetMode(gin.DebugMode)
 	}
 	router := gin.New()
-	router.Use(middleware.CORS(), middleware.Recovery(logger), middleware.RequestLogger(logger))
+	router.Use(middleware.CORS(), middleware.Recovery(logger), middleware.RequestLogger(logger), middleware.ClientIdentityMiddleware())
 	if swaggerEnabled() {
 		router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	}
@@ -54,14 +60,16 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	// 注册chatHandler
 	chatHandler := handler.NewChatHandler(chatService)
 	asyncStore := asyncjob.NewGormStore(db)
-	asyncManager := asyncjob.NewManager(chatService, logger, asyncjob.WithStore(asyncStore))
+	asyncManager := asyncjob.NewManager(chatService, logger, asyncjob.WithStore(asyncStore), asyncjob.WithAgentConfig(agentCfg))
 	if asyncStore != nil {
 		if err := asyncManager.MarkInterrupted(context.Background()); err != nil && logger != nil {
 			logger.Error("async_task_recovery_failed", slog.Any("error", err))
 		}
 	}
 	asyncHandler := handler.NewAsyncHandler(chatHandler, asyncManager)
-	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 10, time.Minute, logger)
+	ticketAsyncHandler := handler.NewTicketAsyncHandler(asyncManager)
+	tripAsyncHandler := handler.NewTripAsyncHandler(asyncManager)
+	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 20, time.Minute, logger)
 
 	// 保留OpenAI Compatible接口
 	router.POST("/v1/chat/completions", middleware.AuthMiddleware(authService), userRateLimiter, chatHandler.CreateCompletion)
@@ -73,6 +81,8 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	agentGroup.POST("/v1/chat/completions", chatHandler.CreateCompletion)
 	agentGroup.POST("/v1/chat/completions/json", chatHandler.CreateJSONCompletion)
 	agentGroup.POST("/v1/chat/completions/async", asyncHandler.CreateChatCompletion)
+	agentGroup.POST("/trips/async", tripAsyncHandler.Create)
+	agentGroup.POST("/tickets/async", ticketAsyncHandler.Create)
 
 	if len(genuiServices) > 0 && genuiServices[0] != nil {
 		// Register the GenUI endpoint for raw LLM streaming with A2UI tool calls.
@@ -96,6 +106,16 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 	router.GET("/async/tasks", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.List)
 	router.GET("/async/:async_id", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.Get)
 	router.DELETE("/async/:async_id", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.Delete)
+
+	if mapService != nil {
+		mapHandler := handler.NewMapHandler(mapService)
+		appGroup := router.Group("/app")
+		appGroup.Use(middleware.AuthMiddleware(authService), userRateLimiter)
+		appGroup.GET("/map/cities/search", mapHandler.SearchCities())
+		appGroup.GET("/map/pois/search", mapHandler.SearchPois())
+		appGroup.GET("/map/pois/nearby", mapHandler.SearchNearby())
+		appGroup.GET("/map/pois/:poi_id", mapHandler.GetPoiDetail())
+	}
 
 	return router
 }

@@ -281,6 +281,120 @@
                 }
             }
         },
+        "/agent/tickets/async": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Starts a train-ticket planning task from structured ticket fields. The server renders the Agent prompt with Go text/template and returns an async task snapshot.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "async"
+                ],
+                "summary": "Create async ticket planning task",
+                "parameters": [
+                    {
+                        "description": "Ticket planning request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/model.TicketAsyncRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.AsyncSnapshotResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/trips/async": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Starts a travel planning task from structured trip fields. The server renders the Agent prompt with Go text/template and returns an async task snapshot.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "async"
+                ],
+                "summary": "Create async trip planning task",
+                "parameters": [
+                    {
+                        "description": "Trip planning request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/model.TripAsyncRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.AsyncSnapshotResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/agent/v1/chat/completions": {
             "post": {
                 "security": [
@@ -288,7 +402,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates an OpenAI-compatible chat completion under the agent route. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and data.",
+                "description": "Creates an OpenAI-compatible chat completion under the agent route. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks and X-Stream-Id; clients may reconnect with stream_resume_id and stream_offset to replay cached chunks while the protected stream is retained. Stream errors are SSE JSON payloads containing errcode, errmsg, and data.",
                 "consumes": [
                     "application/json",
                     "multipart/form-data"
@@ -496,6 +610,354 @@
                     },
                     "504": {
                         "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/v1/chat/completions/json": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates an OpenAI-compatible chat completion under the agent route, but wraps the assistant message content as a JSON string containing role and message fields. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks whose content stream forms that JSON string.",
+                "consumes": [
+                    "application/json",
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json",
+                    "text/event-stream"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "Create agent chat completion with JSON content payload",
+                "parameters": [
+                    {
+                        "description": "Chat completion request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/model.ChatRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.ChatCompletionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/app/map/cities/search": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Searches cities through the AMAP Web API via AMAP-client and returns WGS84 coordinates in the custom response envelope.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Search map cities",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "City keyword",
+                        "name": "q",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.MapCitySearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/app/map/pois/nearby": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Searches nearby POIs around a WGS84 coordinate through the AMAP Web API via AMAP-client and returns WGS84 coordinates. Third-party provider failures return errcode 60000 with HTTP 502.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Search nearby map POIs",
+                "parameters": [
+                    {
+                        "type": "number",
+                        "description": "WGS84 latitude",
+                        "name": "lat",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "description": "WGS84 longitude",
+                        "name": "lng",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "maximum": 50000,
+                        "type": "integer",
+                        "default": 1500,
+                        "description": "Search radius in meters",
+                        "name": "radius",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "POI category or keyword",
+                        "name": "category",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.MapPoiSearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/app/map/pois/search": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Searches POIs by keyword through the AMAP Web API via AMAP-client and returns WGS84 coordinates in the custom response envelope.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Search map POIs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "POI keyword",
+                        "name": "q",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "City identifier from city search",
+                        "name": "city_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "City name used by providers that require a city",
+                        "name": "city_name",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.MapPoiSearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/app/map/pois/{poi_id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns cached detail for one provider-prefixed poi_id, for example amap:B019B13TYL. Details are populated from prior AMAP-client search or nearby results.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Get map POI detail",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Provider-prefixed POI identifier",
+                        "name": "poi_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.MapPoiDetailResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
                         "schema": {
                             "$ref": "#/definitions/apidoc.ErrorResponse"
                         }
@@ -876,7 +1338,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates an OpenAI-compatible chat completion. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and data.",
+                "description": "Creates an OpenAI-compatible chat completion. When request.stream is true, the response is sent as text/event-stream with OpenAI-compatible chunks and X-Stream-Id; clients may reconnect with stream_resume_id and stream_offset to replay cached chunks while the protected stream is retained. Stream errors are SSE JSON payloads containing errcode, errmsg, and data.",
                 "consumes": [
                     "application/json",
                     "multipart/form-data"
@@ -1004,14 +1466,32 @@
                 "created_at": {
                     "type": "string"
                 },
+                "current_summary": {
+                    "type": "string",
+                    "example": "已完成大连滨海路线摘要"
+                },
                 "error": {
                     "$ref": "#/definitions/asyncjob.TaskError"
                 },
                 "graph": {
                     "$ref": "#/definitions/asyncjob.AsyncGraph"
                 },
+                "phase_summaries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.PhaseSummary"
+                    }
+                },
+                "plan_type": {
+                    "type": "string",
+                    "example": "async_plan"
+                },
                 "presentation": {
                     "$ref": "#/definitions/asyncjob.AsyncPlanPresentation"
+                },
+                "prompt": {
+                    "type": "string",
+                    "example": "帮我规划杭州两日游"
                 },
                 "result": {
                     "type": "string",
@@ -1027,6 +1507,28 @@
                         }
                     ],
                     "example": "running"
+                },
+                "ticket_choices": {
+                    "$ref": "#/definitions/asyncjob.TicketChoices"
+                },
+                "ticket_choices_error": {
+                    "$ref": "#/definitions/asyncjob.StructuredResultError"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "杭州两日游"
+                },
+                "trip_choices": {
+                    "$ref": "#/definitions/asyncjob.TripChoices"
+                },
+                "trip_choices_error": {
+                    "$ref": "#/definitions/asyncjob.StructuredResultError"
+                },
+                "trip_route": {
+                    "$ref": "#/definitions/asyncjob.TripRoute"
+                },
+                "trip_route_error": {
+                    "$ref": "#/definitions/asyncjob.StructuredResultError"
                 },
                 "updated_at": {
                     "type": "string"
@@ -1298,6 +1800,230 @@
                 }
             }
         },
+        "apidoc.MapCity": {
+            "type": "object",
+            "properties": {
+                "city_id": {
+                    "type": "string",
+                    "example": "210200"
+                },
+                "display_name": {
+                    "type": "string",
+                    "example": "辽宁省 · 大连市"
+                },
+                "district": {
+                    "type": "string",
+                    "example": "中山区"
+                },
+                "lat": {
+                    "type": "number",
+                    "example": 38.913962
+                },
+                "lng": {
+                    "type": "number",
+                    "example": 121.614786
+                },
+                "name": {
+                    "type": "string",
+                    "example": "大连市"
+                },
+                "province": {
+                    "type": "string",
+                    "example": "辽宁省"
+                }
+            }
+        },
+        "apidoc.MapCitySearchData": {
+            "type": "object",
+            "properties": {
+                "cities": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/apidoc.MapCity"
+                    }
+                },
+                "partial": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "source_status": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/apidoc.MapSourceStatus"
+                    }
+                }
+            }
+        },
+        "apidoc.MapCitySearchResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.MapCitySearchData"
+                },
+                "errcode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/constants.ErrCode"
+                        }
+                    ],
+                    "example": 0
+                },
+                "errmsg": {
+                    "type": "string",
+                    "example": "success"
+                }
+            }
+        },
+        "apidoc.MapPoi": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string",
+                    "example": "中山路572号"
+                },
+                "category": {
+                    "type": "string",
+                    "example": "风景名胜"
+                },
+                "city_name": {
+                    "type": "string",
+                    "example": "大连市"
+                },
+                "distance_meters": {
+                    "type": "integer",
+                    "example": 850
+                },
+                "district": {
+                    "type": "string",
+                    "example": "沙河口区"
+                },
+                "lat": {
+                    "type": "number",
+                    "example": 38.880426
+                },
+                "lng": {
+                    "type": "number",
+                    "example": 121.588739
+                },
+                "name": {
+                    "type": "string",
+                    "example": "星海广场"
+                },
+                "photos": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/apidoc.MapPoiPhoto"
+                    }
+                },
+                "poi_id": {
+                    "type": "string",
+                    "example": "amap:B019B13TYL"
+                },
+                "province": {
+                    "type": "string",
+                    "example": "辽宁省"
+                },
+                "score": {
+                    "type": "integer",
+                    "example": 108
+                },
+                "source": {
+                    "type": "string",
+                    "example": "amap"
+                }
+            }
+        },
+        "apidoc.MapPoiDetailResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.MapPoi"
+                },
+                "errcode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/constants.ErrCode"
+                        }
+                    ],
+                    "example": 0
+                },
+                "errmsg": {
+                    "type": "string",
+                    "example": "success"
+                }
+            }
+        },
+        "apidoc.MapPoiPhoto": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "example": "星海广场"
+                },
+                "url": {
+                    "type": "string",
+                    "example": "https://store.is.autonavi.com/showpic/example.jpg"
+                }
+            }
+        },
+        "apidoc.MapPoiSearchData": {
+            "type": "object",
+            "properties": {
+                "partial": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "pois": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/apidoc.MapPoi"
+                    }
+                },
+                "source_status": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/apidoc.MapSourceStatus"
+                    }
+                }
+            }
+        },
+        "apidoc.MapPoiSearchResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.MapPoiSearchData"
+                },
+                "errcode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/constants.ErrCode"
+                        }
+                    ],
+                    "example": 0
+                },
+                "errmsg": {
+                    "type": "string",
+                    "example": "success"
+                }
+            }
+        },
+        "apidoc.MapSourceStatus": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "message": {
+                    "type": "string",
+                    "example": "transport error: authorization required"
+                },
+                "success": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
         "apidoc.Message": {
             "type": "object",
             "properties": {
@@ -1518,6 +2244,29 @@
                 "GraphNodeFailed"
             ]
         },
+        "asyncjob.PhaseSummary": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "phase_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/asyncjob.GraphNodeStatus"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "asyncjob.PresentationNotice": {
             "type": "object",
             "properties": {
@@ -1659,6 +2408,20 @@
                 "StatusFailed"
             ]
         },
+        "asyncjob.StructuredResultError": {
+            "type": "object",
+            "properties": {
+                "attempt": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
         "asyncjob.TaskError": {
             "type": "object",
             "properties": {
@@ -1666,6 +2429,230 @@
                     "$ref": "#/definitions/constants.ErrCode"
                 },
                 "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TicketChoice": {
+            "type": "object",
+            "properties": {
+                "arrival": {
+                    "type": "string"
+                },
+                "dest": {
+                    "type": "string"
+                },
+                "duration": {
+                    "type": "string"
+                },
+                "price": {
+                    "type": "string"
+                },
+                "risk": {
+                    "type": "string"
+                },
+                "seat": {
+                    "type": "string"
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TicketSegment"
+                    }
+                },
+                "source": {
+                    "type": "string"
+                },
+                "time": {
+                    "type": "string"
+                },
+                "train_number": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TicketChoices": {
+            "type": "object",
+            "properties": {
+                "choices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TicketChoice"
+                    }
+                }
+            }
+        },
+        "asyncjob.TicketSegment": {
+            "type": "object",
+            "properties": {
+                "duration": {
+                    "type": "string"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "price": {
+                    "type": "string"
+                },
+                "seat": {
+                    "type": "string"
+                },
+                "time": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "train_number": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TripChoice": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "duration": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "place": {
+                    "type": "string"
+                },
+                "time": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TripChoices": {
+            "type": "object",
+            "properties": {
+                "choices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TripChoice"
+                    }
+                }
+            }
+        },
+        "asyncjob.TripRoute": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TripRouteDay"
+                    }
+                },
+                "destination": {
+                    "type": "string"
+                },
+                "source_status": {
+                    "$ref": "#/definitions/asyncjob.TripRouteSourceStatus"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TripRouteDay": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TripRouteSegment"
+                    }
+                },
+                "stops": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.TripRouteStop"
+                    }
+                },
+                "theme": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TripRouteSegment": {
+            "type": "object",
+            "properties": {
+                "distance_meters": {
+                    "type": "integer"
+                },
+                "duration": {
+                    "type": "string"
+                },
+                "from_id": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "to_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.TripRouteSourceStatus": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "live_data_available": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "asyncjob.TripRouteStop": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "duration": {
+                    "type": "string"
+                },
+                "end_time": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "lat": {
+                    "type": "number"
+                },
+                "lng": {
+                    "type": "number"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "poi_id": {
+                    "type": "string"
+                },
+                "start_time": {
                     "type": "string"
                 }
             }
@@ -2012,6 +2999,12 @@
                 },
                 "stream": {
                     "type": "boolean"
+                },
+                "stream_offset": {
+                    "type": "integer"
+                },
+                "stream_resume_id": {
+                    "type": "string"
                 }
             }
         },
@@ -2052,6 +3045,51 @@
                 }
             }
         },
+        "model.TicketAsyncRequest": {
+            "type": "object",
+            "properties": {
+                "accept_transfer": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "arrival": {
+                    "type": "string",
+                    "example": "大连北"
+                },
+                "conversation_id": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
+                },
+                "dest": {
+                    "type": "string",
+                    "example": "北京南"
+                },
+                "latest_arrival": {
+                    "type": "string",
+                    "example": "20:00"
+                },
+                "max_budget_cny": {
+                    "type": "string",
+                    "example": "800"
+                },
+                "notes": {
+                    "type": "string",
+                    "example": "尽量少换乘"
+                },
+                "preference": {
+                    "type": "string",
+                    "example": "价格优先"
+                },
+                "seat_types": {
+                    "type": "string",
+                    "example": "二等座"
+                },
+                "travel_date": {
+                    "type": "string",
+                    "example": "2026-07-10"
+                }
+            }
+        },
         "model.ToolCallChunk": {
             "type": "object",
             "properties": {
@@ -2066,6 +3104,41 @@
                 },
                 "type": {
                     "type": "string"
+                }
+            }
+        },
+        "model.TripAsyncRequest": {
+            "type": "object",
+            "properties": {
+                "conversation_id": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
+                },
+                "dest": {
+                    "type": "string",
+                    "example": "大连市"
+                },
+                "end_date": {
+                    "type": "string",
+                    "example": "2026-07-13"
+                },
+                "notes": {
+                    "type": "string",
+                    "example": "想要轻松一点的路线"
+                },
+                "preferences": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "经典必玩",
+                        "吃吃喝喝"
+                    ]
+                },
+                "start_date": {
+                    "type": "string",
+                    "example": "2026-07-10"
                 }
             }
         }

@@ -35,12 +35,25 @@ definitions:
         type: string
       created_at:
         type: string
+      current_summary:
+        example: 已完成大连滨海路线摘要
+        type: string
       error:
         $ref: '#/definitions/asyncjob.TaskError'
       graph:
         $ref: '#/definitions/asyncjob.AsyncGraph'
+      phase_summaries:
+        items:
+          $ref: '#/definitions/asyncjob.PhaseSummary'
+        type: array
+      plan_type:
+        example: async_plan
+        type: string
       presentation:
         $ref: '#/definitions/asyncjob.AsyncPlanPresentation'
+      prompt:
+        example: 帮我规划杭州两日游
+        type: string
       result:
         example: Trip plan content
         type: string
@@ -50,6 +63,21 @@ definitions:
         allOf:
         - $ref: '#/definitions/asyncjob.Status'
         example: running
+      ticket_choices:
+        $ref: '#/definitions/asyncjob.TicketChoices'
+      ticket_choices_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
+      title:
+        example: 杭州两日游
+        type: string
+      trip_choices:
+        $ref: '#/definitions/asyncjob.TripChoices'
+      trip_choices_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
+      trip_route:
+        $ref: '#/definitions/asyncjob.TripRoute'
+      trip_route_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
       updated_at:
         type: string
     type: object
@@ -218,6 +246,158 @@ definitions:
         example: success
         type: string
     type: object
+  apidoc.MapCity:
+    properties:
+      city_id:
+        example: "210200"
+        type: string
+      display_name:
+        example: 辽宁省 · 大连市
+        type: string
+      district:
+        example: 中山区
+        type: string
+      lat:
+        example: 38.913962
+        type: number
+      lng:
+        example: 121.614786
+        type: number
+      name:
+        example: 大连市
+        type: string
+      province:
+        example: 辽宁省
+        type: string
+    type: object
+  apidoc.MapCitySearchData:
+    properties:
+      cities:
+        items:
+          $ref: '#/definitions/apidoc.MapCity'
+        type: array
+      partial:
+        example: false
+        type: boolean
+      source_status:
+        additionalProperties:
+          $ref: '#/definitions/apidoc.MapSourceStatus'
+        type: object
+    type: object
+  apidoc.MapCitySearchResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.MapCitySearchData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.MapPoi:
+    properties:
+      address:
+        example: 中山路572号
+        type: string
+      category:
+        example: 风景名胜
+        type: string
+      city_name:
+        example: 大连市
+        type: string
+      distance_meters:
+        example: 850
+        type: integer
+      district:
+        example: 沙河口区
+        type: string
+      lat:
+        example: 38.880426
+        type: number
+      lng:
+        example: 121.588739
+        type: number
+      name:
+        example: 星海广场
+        type: string
+      photos:
+        items:
+          $ref: '#/definitions/apidoc.MapPoiPhoto'
+        type: array
+      poi_id:
+        example: amap:B019B13TYL
+        type: string
+      province:
+        example: 辽宁省
+        type: string
+      score:
+        example: 108
+        type: integer
+      source:
+        example: amap
+        type: string
+    type: object
+  apidoc.MapPoiDetailResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.MapPoi'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.MapPoiPhoto:
+    properties:
+      title:
+        example: 星海广场
+        type: string
+      url:
+        example: https://store.is.autonavi.com/showpic/example.jpg
+        type: string
+    type: object
+  apidoc.MapPoiSearchData:
+    properties:
+      partial:
+        example: false
+        type: boolean
+      pois:
+        items:
+          $ref: '#/definitions/apidoc.MapPoi'
+        type: array
+      source_status:
+        additionalProperties:
+          $ref: '#/definitions/apidoc.MapSourceStatus'
+        type: object
+    type: object
+  apidoc.MapPoiSearchResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.MapPoiSearchData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        example: success
+        type: string
+    type: object
+  apidoc.MapSourceStatus:
+    properties:
+      enabled:
+        example: true
+        type: boolean
+      message:
+        example: 'transport error: authorization required'
+        type: string
+      success:
+        example: true
+        type: boolean
+    type: object
   apidoc.Message:
     properties:
       content:
@@ -367,6 +547,21 @@ definitions:
     - GraphNodeRunning
     - GraphNodeSucceeded
     - GraphNodeFailed
+  asyncjob.PhaseSummary:
+    properties:
+      created_at:
+        type: string
+      phase_id:
+        type: string
+      status:
+        $ref: '#/definitions/asyncjob.GraphNodeStatus'
+      summary:
+        type: string
+      title:
+        type: string
+      updated_at:
+        type: string
+    type: object
   asyncjob.PresentationNotice:
     properties:
       body:
@@ -461,11 +656,166 @@ definitions:
     - StatusRunning
     - StatusSucceeded
     - StatusFailed
+  asyncjob.StructuredResultError:
+    properties:
+      attempt:
+        type: integer
+      message:
+        type: string
+      type:
+        type: string
+    type: object
   asyncjob.TaskError:
     properties:
       errcode:
         $ref: '#/definitions/constants.ErrCode'
       errmsg:
+        type: string
+    type: object
+  asyncjob.TicketChoice:
+    properties:
+      arrival:
+        type: string
+      dest:
+        type: string
+      duration:
+        type: string
+      price:
+        type: string
+      risk:
+        type: string
+      seat:
+        type: string
+      segments:
+        items:
+          $ref: '#/definitions/asyncjob.TicketSegment'
+        type: array
+      source:
+        type: string
+      time:
+        type: string
+      train_number:
+        type: string
+    type: object
+  asyncjob.TicketChoices:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/asyncjob.TicketChoice'
+        type: array
+    type: object
+  asyncjob.TicketSegment:
+    properties:
+      duration:
+        type: string
+      from:
+        type: string
+      price:
+        type: string
+      seat:
+        type: string
+      time:
+        type: string
+      to:
+        type: string
+      train_number:
+        type: string
+    type: object
+  asyncjob.TripChoice:
+    properties:
+      category:
+        type: string
+      duration:
+        type: string
+      index:
+        type: integer
+      place:
+        type: string
+      time:
+        type: string
+    type: object
+  asyncjob.TripChoices:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/asyncjob.TripChoice'
+        type: array
+    type: object
+  asyncjob.TripRoute:
+    properties:
+      days:
+        items:
+          $ref: '#/definitions/asyncjob.TripRouteDay'
+        type: array
+      destination:
+        type: string
+      source_status:
+        $ref: '#/definitions/asyncjob.TripRouteSourceStatus'
+      summary:
+        type: string
+      title:
+        type: string
+    type: object
+  asyncjob.TripRouteDay:
+    properties:
+      date:
+        type: string
+      label:
+        type: string
+      segments:
+        items:
+          $ref: '#/definitions/asyncjob.TripRouteSegment'
+        type: array
+      stops:
+        items:
+          $ref: '#/definitions/asyncjob.TripRouteStop'
+        type: array
+      theme:
+        type: string
+    type: object
+  asyncjob.TripRouteSegment:
+    properties:
+      distance_meters:
+        type: integer
+      duration:
+        type: string
+      from_id:
+        type: string
+      mode:
+        type: string
+      to_id:
+        type: string
+    type: object
+  asyncjob.TripRouteSourceStatus:
+    properties:
+      description:
+        type: string
+      live_data_available:
+        type: boolean
+    type: object
+  asyncjob.TripRouteStop:
+    properties:
+      category:
+        type: string
+      description:
+        type: string
+      duration:
+        type: string
+      end_time:
+        type: string
+      id:
+        type: string
+      index:
+        type: integer
+      lat:
+        type: number
+      lng:
+        type: number
+      name:
+        type: string
+      poi_id:
+        type: string
+      start_time:
         type: string
     type: object
   constants.ErrCode:
@@ -719,6 +1069,10 @@ definitions:
         type: string
       stream:
         type: boolean
+      stream_offset:
+        type: integer
+      stream_resume_id:
+        type: string
     type: object
   model.FunctionCallChunk:
     properties:
@@ -744,6 +1098,39 @@ definitions:
       use_tools:
         type: boolean
     type: object
+  model.TicketAsyncRequest:
+    properties:
+      accept_transfer:
+        example: true
+        type: boolean
+      arrival:
+        example: 大连北
+        type: string
+      conversation_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      dest:
+        example: 北京南
+        type: string
+      latest_arrival:
+        example: "20:00"
+        type: string
+      max_budget_cny:
+        example: "800"
+        type: string
+      notes:
+        example: 尽量少换乘
+        type: string
+      preference:
+        example: 价格优先
+        type: string
+      seat_types:
+        example: 二等座
+        type: string
+      travel_date:
+        example: "2026-07-10"
+        type: string
+    type: object
   model.ToolCallChunk:
     properties:
       function:
@@ -753,6 +1140,31 @@ definitions:
       index:
         type: integer
       type:
+        type: string
+    type: object
+  model.TripAsyncRequest:
+    properties:
+      conversation_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      dest:
+        example: 大连市
+        type: string
+      end_date:
+        example: "2026-07-13"
+        type: string
+      notes:
+        example: 想要轻松一点的路线
+        type: string
+      preferences:
+        example:
+        - 经典必玩
+        - 吃吃喝喝
+        items:
+          type: string
+        type: array
+      start_date:
+        example: "2026-07-10"
         type: string
     type: object
 info:
@@ -937,6 +1349,82 @@ paths:
       summary: Rename conversation
       tags:
       - conversations
+  /agent/tickets/async:
+    post:
+      consumes:
+      - application/json
+      description: Starts a train-ticket planning task from structured ticket fields.
+        The server renders the Agent prompt with Go text/template and returns an async
+        task snapshot.
+      parameters:
+      - description: Ticket planning request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.TicketAsyncRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/apidoc.AsyncSnapshotResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create async ticket planning task
+      tags:
+      - async
+  /agent/trips/async:
+    post:
+      consumes:
+      - application/json
+      description: Starts a travel planning task from structured trip fields. The
+        server renders the Agent prompt with Go text/template and returns an async
+        task snapshot.
+      parameters:
+      - description: Trip planning request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.TripAsyncRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/apidoc.AsyncSnapshotResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create async trip planning task
+      tags:
+      - async
   /agent/v1/chat/completions:
     post:
       consumes:
@@ -944,8 +1432,9 @@ paths:
       - multipart/form-data
       description: Creates an OpenAI-compatible chat completion under the agent route.
         When request.stream is true, the response is sent as text/event-stream with
-        OpenAI-compatible chunks; stream errors are SSE JSON payloads containing errcode,
-        errmsg, and data.
+        OpenAI-compatible chunks and X-Stream-Id; clients may reconnect with stream_resume_id
+        and stream_offset to replay cached chunks while the protected stream is retained.
+        Stream errors are SSE JSON payloads containing errcode, errmsg, and data.
       parameters:
       - description: Chat completion request
         in: body
@@ -1084,6 +1573,240 @@ paths:
       summary: Create GenUI streaming chat completion
       tags:
       - agent
+  /agent/v1/chat/completions/json:
+    post:
+      consumes:
+      - application/json
+      - multipart/form-data
+      description: Creates an OpenAI-compatible chat completion under the agent route,
+        but wraps the assistant message content as a JSON string containing role and
+        message fields. When request.stream is true, the response is sent as text/event-stream
+        with OpenAI-compatible chunks whose content stream forms that JSON string.
+      parameters:
+      - description: Chat completion request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.ChatRequest'
+      produces:
+      - application/json
+      - text/event-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.ChatCompletionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "504":
+          description: Gateway Timeout
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create agent chat completion with JSON content payload
+      tags:
+      - agent
+  /app/map/cities/search:
+    get:
+      description: Searches cities through the AMAP Web API via AMAP-client and returns
+        WGS84 coordinates in the custom response envelope.
+      parameters:
+      - description: City keyword
+        in: query
+        name: q
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.MapCitySearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Search map cities
+      tags:
+      - map
+  /app/map/pois/{poi_id}:
+    get:
+      description: Returns cached detail for one provider-prefixed poi_id, for example
+        amap:B019B13TYL. Details are populated from prior AMAP-client search or nearby
+        results.
+      parameters:
+      - description: Provider-prefixed POI identifier
+        in: path
+        name: poi_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.MapPoiDetailResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get map POI detail
+      tags:
+      - map
+  /app/map/pois/nearby:
+    get:
+      description: Searches nearby POIs around a WGS84 coordinate through the AMAP
+        Web API via AMAP-client and returns WGS84 coordinates. Third-party provider
+        failures return errcode 60000 with HTTP 502.
+      parameters:
+      - description: WGS84 latitude
+        in: query
+        name: lat
+        required: true
+        type: number
+      - description: WGS84 longitude
+        in: query
+        name: lng
+        required: true
+        type: number
+      - default: 1500
+        description: Search radius in meters
+        in: query
+        maximum: 50000
+        name: radius
+        type: integer
+      - description: POI category or keyword
+        in: query
+        name: category
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.MapPoiSearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Search nearby map POIs
+      tags:
+      - map
+  /app/map/pois/search:
+    get:
+      description: Searches POIs by keyword through the AMAP Web API via AMAP-client
+        and returns WGS84 coordinates in the custom response envelope.
+      parameters:
+      - description: POI keyword
+        in: query
+        name: q
+        required: true
+        type: string
+      - description: City identifier from city search
+        in: query
+        name: city_id
+        type: string
+      - description: City name used by providers that require a city
+        in: query
+        name: city_name
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.MapPoiSearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Search map POIs
+      tags:
+      - map
   /async:
     get:
       description: Returns an asynchronous chat task snapshot by id query parameter.
@@ -1325,8 +2048,9 @@ paths:
       - multipart/form-data
       description: Creates an OpenAI-compatible chat completion. When request.stream
         is true, the response is sent as text/event-stream with OpenAI-compatible
-        chunks; stream errors are SSE JSON payloads containing errcode, errmsg, and
-        data.
+        chunks and X-Stream-Id; clients may reconnect with stream_resume_id and stream_offset
+        to replay cached chunks while the protected stream is retained. Stream errors
+        are SSE JSON payloads containing errcode, errmsg, and data.
       parameters:
       - description: Chat completion request
         in: body

@@ -9,13 +9,15 @@ import (
 )
 
 type Config struct {
-	ServerAddr string
-	OpenAI     OpenAIConfig
-	Logging    LoggingConfig
-	Database   DatabaseConfig
-	Auth       AuthConfig
-	Agent      AgentConfig
-	ModelScope ModelScopeConfig
+	ServerAddr         string
+	OpenAI             OpenAIConfig
+	Logging            LoggingConfig
+	Database           DatabaseConfig
+	Auth               AuthConfig
+	Agent              AgentConfig
+	DynamicSkillLoader DynamicSkillLoaderConfig
+	ModelScope         ModelScopeConfig
+	Amap               AmapConfig
 }
 
 type OpenAIRouteConfig struct {
@@ -54,8 +56,22 @@ type AuthConfig struct {
 }
 
 type AgentConfig struct {
-	ToolTimeoutSeconds int
-	ToolMaxAttempts    int
+	ToolTimeoutSeconds              int
+	ToolMaxAttempts                 int
+	AsyncPhaseSummaryTimeoutSeconds int
+	AsyncProgressPersistIntervalMS  int
+}
+
+// DynamicSkillLoaderConfig controls the optional MCP-backed Jev skill router.
+// The loader is intentionally optional: routing falls back to the configured
+// chat model whenever it is disabled, unavailable, or exceeds its timeout.
+type DynamicSkillLoaderConfig struct {
+	Enabled             bool
+	Command             string
+	Arguments           string
+	SkillsDir           string
+	TimeoutMilliseconds int
+	TopK                int
 }
 
 type ModelScopeConfig struct {
@@ -66,6 +82,10 @@ type ModelScopeConfig struct {
 	VariFlightMCPURL      string
 	AmapMCPURL            string
 	MCPTimeoutSeconds     int
+}
+
+type AmapConfig struct {
+	APIKey string
 }
 
 func Load() (Config, error) {
@@ -124,8 +144,18 @@ func Load() (Config, error) {
 			JWTExpiresHours: envIntOrDefault("JWT_EXPIRES_IN_HOURS", 24),
 		},
 		Agent: AgentConfig{
-			ToolTimeoutSeconds: envIntOrDefault("AGENT_TOOL_TIMEOUT_SECONDS", 5),
-			ToolMaxAttempts:    envIntOrDefault("AGENT_TOOL_MAX_ATTEMPTS", 3),
+			ToolTimeoutSeconds:              envIntOrDefault("AGENT_TOOL_TIMEOUT_SECONDS", 5),
+			ToolMaxAttempts:                 envIntOrDefault("AGENT_TOOL_MAX_ATTEMPTS", 3),
+			AsyncPhaseSummaryTimeoutSeconds: envIntOrDefault("ASYNC_PHASE_SUMMARY_TIMEOUT_SECONDS", 8),
+			AsyncProgressPersistIntervalMS:  envIntOrDefault("ASYNC_PROGRESS_PERSIST_INTERVAL_MS", 750),
+		},
+		DynamicSkillLoader: DynamicSkillLoaderConfig{
+			Enabled:             envBoolOrDefault("DYNAMIC_SKILL_LOADER_ENABLED", false),
+			Command:             envOrDefault("DYNAMIC_SKILL_LOADER_COMMAND", "uvx"),
+			Arguments:           envOrDefault("DYNAMIC_SKILL_LOADER_ARGS", "dynamic-skill-loader"),
+			SkillsDir:           envOrDefault("DYNAMIC_SKILL_LOADER_SKILLS_DIR", "./internal/agent/skills/eino/skills"),
+			TimeoutMilliseconds: envIntOrDefault("DYNAMIC_SKILL_LOADER_TIMEOUT_MS", 1200),
+			TopK:                envIntOrDefault("DYNAMIC_SKILL_LOADER_TOP_K", 1),
 		},
 		ModelScope: ModelScopeConfig{
 			Token:                 os.Getenv("MODELSCOPE_TOKEN"),
@@ -135,6 +165,9 @@ func Load() (Config, error) {
 			VariFlightMCPURL:      envOrDefault("VARIFLIGHT_URL", ""),
 			AmapMCPURL:            envOrDefault("AMAP_URL", ""),
 			MCPTimeoutSeconds:     envIntOrDefault("MODELSCOPE_MCP_TIMEOUT_SECONDS", 30),
+		},
+		Amap: AmapConfig{
+			APIKey: os.Getenv("AMAP_API_KEY"),
 		},
 	}
 

@@ -20,6 +20,8 @@ import (
 
 const (
 	defaultPlanType         = "async_plan"
+	ticketPlanType          = "ticket_async_plan"
+	tripPlanType            = "trip_async_plan"
 	interruptedAfterRestart = "服务重启后任务已中断"
 )
 
@@ -35,6 +37,7 @@ type Store interface {
 	UpdateRunning(ctx context.Context, asyncID string, startedAt time.Time) error
 	UpdateConversationID(ctx context.Context, asyncID string, conversationID *string, updatedAt time.Time) error
 	UpdateProgress(ctx context.Context, asyncID string, chunks []agent.ChatChunk, result string, updatedAt time.Time) error
+	UpdatePhaseSummaries(ctx context.Context, asyncID string, summaries []PhaseSummary, currentSummary string, updatedAt time.Time) error
 	UpdateSucceeded(ctx context.Context, asyncID string, result string, completedAt time.Time) error
 	UpdateFailed(ctx context.Context, asyncID string, taskError TaskError, completedAt time.Time) error
 	Get(ctx context.Context, asyncID string, userID uint) (Snapshot, bool, error)
@@ -84,6 +87,8 @@ func (s *GormStore) Create(ctx context.Context, snapshot Snapshot, title string,
 		Status:         string(snapshot.Status),
 		Chunks:         datatypes.JSON([]byte(`[]`)),
 		Result:         snapshot.Result,
+		PhaseSummaries: datatypes.JSON([]byte(`[]`)),
+		CurrentSummary: snapshot.CurrentSummary,
 		CreatedAt:      snapshot.CreatedAt,
 		StartedAt:      snapshot.StartedAt,
 		UpdatedAt:      snapshot.UpdatedAt,
@@ -129,6 +134,21 @@ func (s *GormStore) UpdateProgress(ctx context.Context, asyncID string, chunks [
 		"chunks":     datatypes.JSON(encoded),
 		"result":     result,
 		"updated_at": updatedAt,
+	})
+}
+
+func (s *GormStore) UpdatePhaseSummaries(ctx context.Context, asyncID string, summaries []PhaseSummary, currentSummary string, updatedAt time.Time) error {
+	if summaries == nil {
+		summaries = []PhaseSummary{}
+	}
+	encoded, err := json.Marshal(summaries)
+	if err != nil {
+		return fmt.Errorf("marshal phase summaries: %w", err)
+	}
+	return s.updateByAsyncID(ctx, asyncID, map[string]any{
+		"phase_summaries": datatypes.JSON(encoded),
+		"current_summary": currentSummary,
+		"updated_at":      updatedAt,
 	})
 }
 
@@ -242,6 +262,15 @@ func snapshotFromModel(row model.AsyncPlanTask) (Snapshot, error) {
 			return Snapshot{}, fmt.Errorf("unmarshal chunks: %w", err)
 		}
 	}
+	var phaseSummaries []PhaseSummary
+	if len(row.PhaseSummaries) > 0 && string(row.PhaseSummaries) != "null" {
+		if err := json.Unmarshal(row.PhaseSummaries, &phaseSummaries); err != nil {
+			return Snapshot{}, fmt.Errorf("unmarshal phase summaries: %w", err)
+		}
+	}
+	if phaseSummaries == nil {
+		phaseSummaries = []PhaseSummary{}
+	}
 	var taskError *TaskError
 	if len(row.Error) > 0 && string(row.Error) != "null" {
 		var decoded TaskError
@@ -255,8 +284,13 @@ func snapshotFromModel(row model.AsyncPlanTask) (Snapshot, error) {
 		value := row.ConversationID.String()
 		convID = &value
 	}
+	planType := strings.TrimSpace(row.PlanType)
+	if planType == "" {
+		planType = defaultPlanType
+	}
 	return cloneSnapshot(Snapshot{
 		AsyncID:        row.AsyncID.String(),
+		PlanType:       planType,
 		Status:         Status(row.Status),
 		UserID:         row.UserID,
 		ConversationID: convID,
@@ -264,6 +298,8 @@ func snapshotFromModel(row model.AsyncPlanTask) (Snapshot, error) {
 		Prompt:         row.Prompt,
 		Chunks:         chunks,
 		Result:         row.Result,
+		PhaseSummaries: phaseSummaries,
+		CurrentSummary: row.CurrentSummary,
 		Error:          taskError,
 		CreatedAt:      row.CreatedAt,
 		StartedAt:      row.StartedAt,

@@ -1,25 +1,38 @@
 import 'package:dio/dio.dart';
+import 'package:f_1ztrip/models/map_search.dart';
+import 'package:f_1ztrip/models/ticket_choices.dart';
+import 'package:f_1ztrip/models/ticket_plan_request.dart';
+import 'package:f_1ztrip/models/trip_choices.dart';
+import 'package:f_1ztrip/models/trip_plan_request.dart';
+import 'package:f_1ztrip/models/trip_route.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:f_1ztrip/services/api_error.dart';
+import 'package:f_1ztrip/services/async_task_cache_service.dart';
 import 'package:f_1ztrip/services/chat_sse_decoder.dart';
 
 class ApiService {
   static const _tokenKey = 'auth_token';
+  static const clientUserAgent = '1zTrip Flutter Android';
   static const _baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:18080',
+    defaultValue: 'http://localhost:18080',
   );
 
   late final Dio _dio;
+  late final AsyncTaskCacheService _asyncTaskCache;
   String? _token;
 
   Dio get dio => _dio;
 
-  ApiService() {
-    _dio = Dio(BaseOptions(baseUrl: _baseUrl));
+  ApiService({AsyncTaskCacheService? asyncTaskCache}) {
+    _asyncTaskCache = asyncTaskCache ?? AsyncTaskCacheService();
+    _dio = Dio(
+      BaseOptions(baseUrl: _baseUrl, headers: {'User-Agent': clientUserAgent}),
+    );
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
+          options.headers['User-Agent'] ??= clientUserAgent;
           if (_token != null) {
             options.headers['Authorization'] = 'Bearer $_token';
           }
@@ -141,25 +154,128 @@ class ApiService {
         ],
       },
     );
-    return AsyncTask.fromJson(_envelopeDataMap(resp));
+    final data = _envelopeDataMap(resp);
+    await _cacheAsyncTask(data);
+    return AsyncTask.fromJson(data);
   }
 
-  Future<AsyncTask> getAsyncTask(String asyncId) async {
+  Future<AsyncTask> createTripAsyncPlan(TripPlanRequest request) async {
+    final resp = await _dio.post('/agent/trips/async', data: request.toJson());
+    final data = _envelopeDataMap(resp);
+    await _cacheAsyncTask(data);
+    return AsyncTask.fromJson(data);
+  }
+
+  Future<AsyncTask> createTicketAsyncPlan(TicketPlanRequest request) async {
+    final resp = await _dio.post(
+      '/agent/tickets/async',
+      data: request.toJson(),
+    );
+    final data = _envelopeDataMap(resp);
+    await _cacheAsyncTask(data);
+    return AsyncTask.fromJson(data);
+  }
+
+  Future<AsyncTask> getAsyncTask(
+    String asyncId, {
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh) {
+      final cached = await _asyncTaskCache.readTaskData(asyncId);
+      if (cached != null && _isTerminalAsyncStatus(cached['status'])) {
+        return AsyncTask.fromJson(cached);
+      }
+    }
     final resp = await _dio.get('/async/$asyncId');
-    return AsyncTask.fromJson(_envelopeDataMap(resp));
+    final data = _envelopeDataMap(resp);
+    await _asyncTaskCache.writeTaskData(data);
+    await _asyncTaskCache.upsertTaskInCachedLists(data);
+    return AsyncTask.fromJson(data);
   }
 
-  Future<AsyncTaskList> listAsyncTasks({int page = 1, int pageSize = 20}) async {
+  Future<AsyncTaskList> listAsyncTasks({
+    int page = 1,
+    int pageSize = 20,
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh) {
+      final cached = await _asyncTaskCache.readListData(
+        page: page,
+        pageSize: pageSize,
+      );
+      if (cached != null) {
+        return AsyncTaskList.fromJson(cached);
+      }
+    }
     final resp = await _dio.get(
       '/async/tasks',
       queryParameters: {'page': page, 'page_size': pageSize},
     );
-    return AsyncTaskList.fromJson(_envelopeDataMap(resp));
+    final data = _envelopeDataMap(resp);
+    await _asyncTaskCache.writeListData(
+      page: page,
+      pageSize: pageSize,
+      data: data,
+    );
+    return AsyncTaskList.fromJson(data);
   }
 
   Future<void> deleteAsyncTask(String asyncId) async {
     final resp = await _dio.delete('/async/$asyncId');
     _envelopeData(resp);
+    await _asyncTaskCache.deleteTask(asyncId);
+  }
+
+  Future<void> _cacheAsyncTask(Map<String, dynamic> data) async {
+    await _asyncTaskCache.writeTaskData(data);
+    await _asyncTaskCache.upsertTaskInCachedLists(data);
+  }
+
+  Future<CitySearchResponse> searchCities(String query) async {
+    final resp = await _dio.get(
+      '/app/map/cities/search',
+      queryParameters: {'q': query},
+    );
+    return CitySearchResponse.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<PoiSearchResponse> searchPois(
+    String query, {
+    String? cityId,
+    String? cityName,
+  }) async {
+    final resp = await _dio.get(
+      '/app/map/pois/search',
+      queryParameters: {
+        'q': query,
+        if (cityId != null && cityId.isNotEmpty) 'city_id': cityId,
+        if (cityName != null && cityName.isNotEmpty) 'city_name': cityName,
+      },
+    );
+    return PoiSearchResponse.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<PoiSearchResponse> searchNearbyPois({
+    required double lat,
+    required double lng,
+    int radius = 1500,
+    String? category,
+  }) async {
+    final resp = await _dio.get(
+      '/app/map/pois/nearby',
+      queryParameters: {
+        'lat': lat,
+        'lng': lng,
+        'radius': radius,
+        if (category != null && category.isNotEmpty) 'category': category,
+      },
+    );
+    return PoiSearchResponse.fromJson(_envelopeDataMap(resp));
+  }
+
+  Future<PoiSearchResult> getPoiDetail(String poiId) async {
+    final resp = await _dio.get('/app/map/pois/$poiId');
+    return PoiSearchResult.fromJson(_envelopeDataMap(resp));
   }
 
   Stream<String> streamChat(
@@ -170,11 +286,11 @@ class ApiService {
     final messages = <Map<String, dynamic>>[
       {'role': 'user', 'content': message},
     ];
-    final body = {
+    final body = <String, dynamic>{
       'model': 'step-3.6',
       'stream': true,
       'messages': messages,
-      'conversation_id': ?conversationId,
+      if (conversationId != null) ...{'conversation_id': conversationId},
     };
 
     final response = await _dio.post<ResponseBody>(
@@ -187,8 +303,8 @@ class ApiService {
     );
 
     final headerConvId = response.headers.value('X-Conversation-Id');
-    if (headerConvId != null && onConversationId != null) {
-      onConversationId(headerConvId);
+    if (headerConvId != null) {
+      onConversationId?.call(headerConvId);
     }
 
     final stream = response.data?.stream;
@@ -295,6 +411,10 @@ class ApiService {
       data: null,
     );
   }
+}
+
+bool _isTerminalAsyncStatus(Object? status) {
+  return status == 'succeeded' || status == 'failed';
 }
 
 class PaginationMeta {
@@ -420,13 +540,22 @@ class AsyncTaskList {
 
 class AsyncTask {
   final String asyncId;
+  final String planType;
   final String status;
   final String? conversationId;
   final String? title;
   final String? prompt;
   final List<AsyncTaskChunk> chunks;
   final String result;
+  final List<AsyncPhaseSummary> phaseSummaries;
+  final String? currentSummary;
   final Map<String, dynamic>? presentation;
+  final TicketChoicesPayload? ticketChoices;
+  final StructuredResultError? ticketChoicesError;
+  final TripChoicesPayload? tripChoices;
+  final StructuredResultError? tripChoicesError;
+  final TripRoutePayload? tripRoute;
+  final StructuredResultError? tripRouteError;
   final AsyncTaskGraph graph;
   final AsyncTaskError? error;
   final DateTime? createdAt;
@@ -439,7 +568,16 @@ class AsyncTask {
     required this.status,
     required this.chunks,
     required this.result,
+    this.phaseSummaries = const [],
+    this.currentSummary,
+    this.planType = 'async_plan',
     this.presentation,
+    this.ticketChoices,
+    this.ticketChoicesError,
+    this.tripChoices,
+    this.tripChoicesError,
+    this.tripRoute,
+    this.tripRouteError,
     this.graph = const AsyncTaskGraph(
       version: 'fallback',
       phaseNodes: [],
@@ -469,16 +607,56 @@ class AsyncTask {
     final status = json['status'] as String? ?? 'pending';
     final result = json['result'] as String? ?? '';
     final updatedAt = _parseDateTime(json['updated_at']);
+    final rawPhaseSummaries = json['phase_summaries'] as List? ?? const [];
     return AsyncTask(
       asyncId: json['async_id'] as String? ?? '',
+      planType: json['plan_type'] as String? ?? 'async_plan',
       status: status,
       conversationId: json['conversation_id'] as String?,
       title: json['title'] as String?,
       prompt: json['prompt'] as String?,
       chunks: chunks,
       result: result,
+      phaseSummaries: rawPhaseSummaries
+          .whereType<Map>()
+          .map(
+            (item) =>
+                AsyncPhaseSummary.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList(),
+      currentSummary: json['current_summary'] as String?,
       presentation: json['presentation'] is Map
           ? Map<String, dynamic>.from(json['presentation'] as Map)
+          : null,
+      ticketChoices: json['ticket_choices'] is Map
+          ? TicketChoicesPayload.fromJson(
+              Map<String, dynamic>.from(json['ticket_choices'] as Map),
+            )
+          : null,
+      ticketChoicesError: json['ticket_choices_error'] is Map
+          ? StructuredResultError.fromJson(
+              Map<String, dynamic>.from(json['ticket_choices_error'] as Map),
+            )
+          : null,
+      tripChoices: json['trip_choices'] is Map
+          ? TripChoicesPayload.fromJson(
+              Map<String, dynamic>.from(json['trip_choices'] as Map),
+            )
+          : null,
+      tripChoicesError: json['trip_choices_error'] is Map
+          ? StructuredResultError.fromJson(
+              Map<String, dynamic>.from(json['trip_choices_error'] as Map),
+            )
+          : null,
+      tripRoute: json['trip_route'] is Map
+          ? TripRoutePayload.fromJson(
+              Map<String, dynamic>.from(json['trip_route'] as Map),
+            )
+          : null,
+      tripRouteError: json['trip_route_error'] is Map
+          ? StructuredResultError.fromJson(
+              Map<String, dynamic>.from(json['trip_route_error'] as Map),
+            )
           : null,
       graph: json['graph'] is Map
           ? AsyncTaskGraph.fromJson(Map<String, dynamic>.from(json['graph']))
@@ -501,6 +679,35 @@ class AsyncTask {
   static DateTime? _parseDateTime(Object? value) {
     if (value == null) return null;
     return DateTime.tryParse(value.toString());
+  }
+}
+
+class AsyncPhaseSummary {
+  final String phaseId;
+  final String title;
+  final String summary;
+  final String status;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  const AsyncPhaseSummary({
+    required this.phaseId,
+    required this.title,
+    required this.summary,
+    required this.status,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  factory AsyncPhaseSummary.fromJson(Map<String, dynamic> json) {
+    return AsyncPhaseSummary(
+      phaseId: json['phase_id'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      summary: json['summary'] as String? ?? '',
+      status: json['status'] as String? ?? 'pending',
+      createdAt: AsyncTask._parseDateTime(json['created_at']),
+      updatedAt: AsyncTask._parseDateTime(json['updated_at']),
+    );
   }
 }
 
@@ -701,6 +908,26 @@ class AsyncTaskError {
     return AsyncTaskError(
       errcode: json['errcode'] as int? ?? 10000,
       errmsg: json['errmsg'] as String? ?? 'unknown error',
+    );
+  }
+}
+
+class StructuredResultError {
+  final String type;
+  final String message;
+  final int attempt;
+
+  const StructuredResultError({
+    required this.type,
+    required this.message,
+    required this.attempt,
+  });
+
+  factory StructuredResultError.fromJson(Map<String, dynamic> json) {
+    return StructuredResultError(
+      type: json['type'] as String? ?? '',
+      message: json['message'] as String? ?? '',
+      attempt: json['attempt'] as int? ?? 0,
     );
   }
 }

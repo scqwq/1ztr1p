@@ -15,6 +15,7 @@ JWT_SECRET=secret-test
 MODELSCOPE_TOKEN=modelscope-test
 ROLLINGGO_KEY=rollinggo-test
 MODELSCOPE_MCP_TIMEOUT_SECONDS=not-a-number
+AMAP_API_KEY=amap-web-test
 AGENT_TOOL_TIMEOUT_SECONDS=7
 AGENT_TOOL_MAX_ATTEMPTS=4
 `))
@@ -45,6 +46,15 @@ AGENT_TOOL_MAX_ATTEMPTS=4
 	if cfg.ModelScope.MCPTimeoutSeconds != 30 {
 		t.Fatalf("MCPTimeoutSeconds = %d, want 30", cfg.ModelScope.MCPTimeoutSeconds)
 	}
+	if cfg.Amap.APIKey != "amap-web-test" {
+		t.Fatalf("Amap.APIKey = %q, want amap-web-test", cfg.Amap.APIKey)
+	}
+	if cfg.DynamicSkillLoader.Enabled {
+		t.Fatal("DynamicSkillLoader.Enabled = true, want false by default")
+	}
+	if cfg.DynamicSkillLoader.TimeoutMilliseconds != 1200 {
+		t.Fatalf("DynamicSkillLoader.TimeoutMilliseconds = %d, want 1200", cfg.DynamicSkillLoader.TimeoutMilliseconds)
+	}
 	if cfg.Agent.ToolTimeoutSeconds != 7 {
 		t.Fatalf("ToolTimeoutSeconds = %d, want 7", cfg.Agent.ToolTimeoutSeconds)
 	}
@@ -70,6 +80,7 @@ ROLLINGGO_KEY=rollinggo-test
 ROLLINGGO_HOTEL_MCP_URL=https://example.com/rollinggo/hotel
 ROLLINGGO_FLIGHT_MCP_URL=https://example.com/rollinggo/flight
 AMAP_URL=https://example.com/amap/mcp
+AMAP_API_KEY=amap-web-key
 VARIFLIGHT_URL=https://example.com/variflight/mcp
 MODELSCOPE_MCP_TIMEOUT_SECONDS=45
 AGENT_TOOL_TIMEOUT_SECONDS=9
@@ -81,6 +92,12 @@ OPENAI_FALLBACK_3_API_KEY=fallback3-key
 OPENAI_FALLBACK_3_BASE_URL=https://fallback3.example.com/v1
 OPENAI_FALLBACK_3_MODEL=fallback3-model
 OPENAI_ROUTE_TIMEOUT_SECONDS=42
+DYNAMIC_SKILL_LOADER_ENABLED=true
+DYNAMIC_SKILL_LOADER_COMMAND=custom-loader
+DYNAMIC_SKILL_LOADER_ARGS=custom-loader --offline
+DYNAMIC_SKILL_LOADER_SKILLS_DIR=C:/skills
+DYNAMIC_SKILL_LOADER_TIMEOUT_MS=850
+DYNAMIC_SKILL_LOADER_TOP_K=2
 `))
 	withWorkingDir(t, tmp)
 
@@ -99,6 +116,9 @@ OPENAI_ROUTE_TIMEOUT_SECONDS=42
 	}
 	if cfg.ModelScope.AmapMCPURL != "https://example.com/amap/mcp" {
 		t.Fatalf("AmapMCPURL = %q", cfg.ModelScope.AmapMCPURL)
+	}
+	if cfg.Amap.APIKey != "amap-web-key" {
+		t.Fatalf("Amap.APIKey = %q", cfg.Amap.APIKey)
 	}
 	if cfg.ModelScope.MCPTimeoutSeconds != 45 {
 		t.Fatalf("MCPTimeoutSeconds = %d, want 45", cfg.ModelScope.MCPTimeoutSeconds)
@@ -120,6 +140,12 @@ OPENAI_ROUTE_TIMEOUT_SECONDS=42
 	}
 	if cfg.OpenAI.RouteTimeoutSeconds != 42 {
 		t.Fatalf("RouteTimeoutSeconds = %d, want 42", cfg.OpenAI.RouteTimeoutSeconds)
+	}
+	if !cfg.DynamicSkillLoader.Enabled || cfg.DynamicSkillLoader.Command != "custom-loader" || cfg.DynamicSkillLoader.TopK != 2 {
+		t.Fatalf("DynamicSkillLoader = %#v, want configured values", cfg.DynamicSkillLoader)
+	}
+	if cfg.DynamicSkillLoader.TimeoutMilliseconds != 850 || cfg.DynamicSkillLoader.SkillsDir != "C:/skills" {
+		t.Fatalf("DynamicSkillLoader = %#v, want configured timeout and skills dir", cfg.DynamicSkillLoader)
 	}
 }
 
@@ -164,10 +190,17 @@ func clearConfigEnv(t *testing.T) {
 		"ROLLINGGO_HOTEL_MCP_URL",
 		"ROLLINGGO_FLIGHT_MCP_URL",
 		"AMAP_URL",
+		"AMAP_API_KEY",
 		"VARIFLIGHT_URL",
 		"MODELSCOPE_MCP_TIMEOUT_SECONDS",
 		"AGENT_TOOL_TIMEOUT_SECONDS",
 		"AGENT_TOOL_MAX_ATTEMPTS",
+		"DYNAMIC_SKILL_LOADER_ENABLED",
+		"DYNAMIC_SKILL_LOADER_COMMAND",
+		"DYNAMIC_SKILL_LOADER_ARGS",
+		"DYNAMIC_SKILL_LOADER_SKILLS_DIR",
+		"DYNAMIC_SKILL_LOADER_TIMEOUT_MS",
+		"DYNAMIC_SKILL_LOADER_TOP_K",
 	}
 	original := make(map[string]string, len(keys))
 	present := make(map[string]bool, len(keys))

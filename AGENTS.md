@@ -28,6 +28,8 @@ compose.yaml            # Server deployment compose file
 
 Do not hand-edit generated Swagger artifacts in `server/docs/swagger/`. Update Swagger annotations in server code and regenerate them with the server Swagger script.
 
+Whenever a backend HTTP API is added, removed, or changed, update the Swagger source annotations and any required `server/internal/api/apidoc` DTOs in the same change, then run `cd server; .\scripts\swagger.ps1` so `server/docs/swagger/` stays in sync.
+
 ## Current Product and Engineering State
 
 The backend currently supports:
@@ -108,6 +110,70 @@ cd server
 - Keep handler-facing JSON APIs inside the custom response envelope unless the endpoint is explicitly OpenAI-compatible chat success output.
 - Preserve graceful degradation for optional Redis and optional MCP integrations.
 - Do not make Agent tools invent live travel inventory. When live data is missing, stale, or inconsistent, expose uncertainty in the answer.
+
+## Dynamic Skill Routing
+
+The chat service can optionally use the external `dynamic-skill-loader` MCP
+server and TypeSafe Jev to select an Eino skill before the response model runs.
+It is an optimization and must never make a user chat request unavailable.
+
+The runtime path is:
+
+```text
+user request
+  -> dynamic-skill-loader MCP `retrieve_skills` (TypeSafe Jev ranks local SKILL.md metadata)
+  -> validate returned Eino skill names against the 1zTrip registry
+  -> load the selected embedded Eino SKILL.md content into the system prompt
+  -> agent tools and final chat-model response
+```
+
+The loader process is created and initialized once when `EinoChatService` is
+constructed, then reused by requests and closed with the chat service. It is
+the preferred router when enabled. If it is disabled, cannot start, has no
+`TYPESAFE_API_KEY`, times out, returns malformed content, or returns an unknown
+skill, log the condition and use the existing LLM skill/reference router. If
+that router also fails, retain the normal-chat default route. Do not add a
+local keyword/substring router before either route; negation and context make
+that approach unsafe for travel requests.
+
+Configuration is in the repository `.env` (see `.env.example`):
+
+```dotenv
+DYNAMIC_SKILL_LOADER_ENABLED=false
+TYPESAFE_API_KEY=""
+DYNAMIC_SKILL_LOADER_COMMAND="uvx"
+DYNAMIC_SKILL_LOADER_ARGS="dynamic-skill-loader"
+DYNAMIC_SKILL_LOADER_SKILLS_DIR="./internal/agent/skills/eino/skills"
+DYNAMIC_SKILL_LOADER_TIMEOUT_MS=1200
+DYNAMIC_SKILL_LOADER_TOP_K=1
+```
+
+`TYPESAFE_API_KEY` is server-only: it is inherited by the loader subprocess
+and must not appear in Flutter configuration, client responses, or logs. The
+default relative skill directory assumes the backend is started from `server/`;
+set an absolute path when using another working directory. `uvx` must be
+available on the server host. Keep `TOP_K=1` for the intended low-latency
+single-skill path; larger values intentionally import and compose multiple
+skills.
+
+The integration lives in these locations:
+
+- `server/internal/config/config.go`: environment parsing and defaults.
+- `server/internal/agent/skills/dynamic_loader.go`: MCP lifecycle, request
+  timeout, response validation, and Eino-name-to-business-skill mapping.
+- `server/internal/agent/skills/router.go`: dynamic-first and LLM-fallback
+  selection order.
+- `server/internal/agent/skills/executor.go`: embeds the selected skill content
+  in the system prompt before the agent runs.
+- `server/internal/agent/chat.go`: service construction, cleanup, and prompt
+  preparation for both regular and streaming chat.
+
+When changing the Eino skill catalog, keep each `SKILL.md` front-matter `name`
+aligned with the corresponding registry `EinoSkill` value. The dynamic loader
+returns untrusted external data, so preserve registry validation and do not
+load arbitrary returned paths. Add focused tests for loader payload parsing,
+known-skill mapping, prompt import, and fallback behavior when modifying this
+flow. Useful checks are `cd server; go test ./internal/agent/skills ./internal/config`.
 
 ## Frontend Rules
 

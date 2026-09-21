@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:f_1ztrip/logging/app_logger.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 class LocalNotificationService {
+  static final _log = AppLogger.forModule('Notification');
   static const channelId = 'ztrip_task_results';
   static const channelName = '规划任务结果';
   static const channelDescription = '异步规划任务完成或失败时的本地通知';
@@ -47,7 +49,7 @@ class LocalNotificationService {
       );
       _initialized = true;
     } catch (error, stackTrace) {
-      debugPrint('Local notification init failed: $error\n$stackTrace');
+      _log.severe('Local notification init failed', error, stackTrace);
     }
   }
 
@@ -74,9 +76,7 @@ class LocalNotificationService {
         return enabled?.isEnabled ?? false;
       }
     } catch (error, stackTrace) {
-      debugPrint(
-        'Local notification permission check failed: $error\n$stackTrace',
-      );
+_log.warning('Local notification permission check failed', error, stackTrace);
     }
     return true;
   }
@@ -104,9 +104,7 @@ class LocalNotificationService {
             false;
       }
     } catch (error, stackTrace) {
-      debugPrint(
-        'Local notification permission request failed: $error\n$stackTrace',
-      );
+_log.warning('Local notification permission request failed', error, stackTrace);
     }
     return true;
   }
@@ -141,7 +139,7 @@ class LocalNotificationService {
         payload: payload,
       );
     } catch (error, stackTrace) {
-      debugPrint('Local notification show failed: $error\n$stackTrace');
+      _log.severe('Local notification show failed', error, stackTrace);
     }
   }
 
