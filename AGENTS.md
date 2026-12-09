@@ -2,11 +2,11 @@
 
 ## Overview
 
-1zTrip, Chinese name 简旅, is an AI-assisted travel planning project. The repository is a monorepo with a Flutter Android client, a Go Gin backend, and Eino-based agent capabilities.
+1zTrip (简旅) is an AI-assisted travel planner with Flutter Android and Web clients, a Go Gin backend, and Eino-based agent capabilities.
 
 ## Current Technology Stack
 
-- Frontend & Client: Flutter Android in `app/`
+- Clients: Flutter Android in `app/`, standalone HTML/CSS/JavaScript in `web/`.
 - Backend & Server: Go 1.25.5, Gin, GORM, PostgreSQL, Redis in `server/`
 - Agent Framework: CloudWeGo Eino and Eino MCP tooling
 - API Documentation: Swagger generated under `server/docs/swagger/`
@@ -16,6 +16,7 @@
 
 ```text
 app/                    # Flutter Android client
+web/                    # Browser client
 server/                 # Go Gin backend and Eino agent service
 server/cmd/server/      # Server entrypoint
 server/internal/        # Server application code
@@ -29,6 +30,17 @@ compose.yaml            # Server deployment compose file
 Do not hand-edit generated Swagger artifacts in `server/docs/swagger/`. Update Swagger annotations in server code and regenerate them with the server Swagger script.
 
 Whenever a backend HTTP API is added, removed, or changed, update the Swagger source annotations and any required `server/internal/api/apidoc` DTOs in the same change, then run `cd server; .\scripts\swagger.ps1` so `server/docs/swagger/` stays in sync.
+
+## Documentation
+
+Read the relevant document when a task calls for it:
+
+- [Current progress](docs/current-progress.md) — check which features use the backend and which still use local or mock data.
+- [Server structure](docs/server-structure.md) — locate Go packages, request handlers, and async planning components.
+- [Chat API](docs/chat-api.md) — integrate authentication, chat, streaming, conversations, and async tasks.
+- [API error codes](docs/error-codes.md) — look up an error message, its HTTP status, or the expected response envelope.
+- [Ticket planning](docs/agent-ticket-planning.md) — understand route constraints, ticket tools, and live inventory handling.
+- [Dynamic skill routing](docs/dynamic-skill-routing.md) — configure the loader or diagnose skill selection and fallback.
 
 ## Current Product and Engineering State
 
@@ -102,6 +114,7 @@ cd server
 
 ## Backend Rules
 
+- Keep project exploration, reviews, and design discussions read-only. Edit project files only when the user explicitly requests changes, and stay within the requested scope.
 - Use Go Gin for HTTP APIs in `server/`.
 - Use GORM for database CRUD in `server/`.
 - Do not use raw SQL in handlers.
@@ -113,148 +126,20 @@ cd server
 
 ## Dynamic Skill Routing
 
-The chat service can optionally use the external `dynamic-skill-loader` MCP
-server and TypeSafe Jev to select an Eino skill before the response model runs.
-It is an optimization and must never make a user chat request unavailable.
-
-The runtime path is:
-
-```text
-user request
-  -> dynamic-skill-loader MCP `retrieve_skills` (TypeSafe Jev ranks local SKILL.md metadata)
-  -> validate returned Eino skill names against the 1zTrip registry
-  -> load the selected embedded Eino SKILL.md content into the system prompt
-  -> agent tools and final chat-model response
-```
-
-The loader process is created and initialized once when `EinoChatService` is
-constructed, then reused by requests and closed with the chat service. It is
-the preferred router when enabled. If it is disabled, cannot start, has no
-`TYPESAFE_API_KEY`, times out, returns malformed content, or returns an unknown
-skill, log the condition and use the existing LLM skill/reference router. If
-that router also fails, retain the normal-chat default route. Do not add a
-local keyword/substring router before either route; negation and context make
-that approach unsafe for travel requests.
-
-Configuration is in the repository `.env` (see `.env.example`):
-
-```dotenv
-DYNAMIC_SKILL_LOADER_ENABLED=false
-TYPESAFE_API_KEY=""
-DYNAMIC_SKILL_LOADER_COMMAND="uvx"
-DYNAMIC_SKILL_LOADER_ARGS="dynamic-skill-loader"
-DYNAMIC_SKILL_LOADER_SKILLS_DIR="./internal/agent/skills/eino/skills"
-DYNAMIC_SKILL_LOADER_TIMEOUT_MS=1200
-DYNAMIC_SKILL_LOADER_TOP_K=1
-```
-
-`TYPESAFE_API_KEY` is server-only: it is inherited by the loader subprocess
-and must not appear in Flutter configuration, client responses, or logs. The
-default relative skill directory assumes the backend is started from `server/`;
-set an absolute path when using another working directory. `uvx` must be
-available on the server host. Keep `TOP_K=1` for the intended low-latency
-single-skill path; larger values intentionally import and compose multiple
-skills.
-
-The integration lives in these locations:
-
-- `server/internal/config/config.go`: environment parsing and defaults.
-- `server/internal/agent/skills/dynamic_loader.go`: MCP lifecycle, request
-  timeout, response validation, and Eino-name-to-business-skill mapping.
-- `server/internal/agent/skills/router.go`: dynamic-first and LLM-fallback
-  selection order.
-- `server/internal/agent/skills/executor.go`: embeds the selected skill content
-  in the system prompt before the agent runs.
-- `server/internal/agent/chat.go`: service construction, cleanup, and prompt
-  preparation for both regular and streaming chat.
-
-When changing the Eino skill catalog, keep each `SKILL.md` front-matter `name`
-aligned with the corresponding registry `EinoSkill` value. The dynamic loader
-returns untrusted external data, so preserve registry validation and do not
-load arbitrary returned paths. Add focused tests for loader payload parsing,
-known-skill mapping, prompt import, and fallback behavior when modifying this
-flow. Useful checks are `cd server; go test ./internal/agent/skills ./internal/config`.
+- When enabled, try the reusable MCP loader first, then fall back to the LLM router and finally to normal chat. Keep keyword matching out of this path.
+- Accept only registered Eino skill names and load their embedded content. Keep the TypeSafe API key on the server and out of logs.
+- When changing routing, test skill mapping, prompt loading, and fallback behavior.
 
 ## Frontend Rules
 
-- Keep Flutter UI consistent with the current 简旅 brand, MiSans font, and existing route structure.
+- The mobile client lives in `app/` and the Web client in `web/`. Preserve the 简旅 travel theme across both.
+- Apply `de-slop` when building or revising Web pages. Check desktop and mobile layouts, remove decorative labels and repeated fine print, and keep essential instructions and status text readable.
+- Keep Flutter UI consistent with the MiSans font and existing route structure.
 - Prefer existing providers, services, route helpers, toast/error helpers, and widgets before adding new patterns.
 - Keep user-facing errors short and understandable; log detailed diagnostics through the existing app error path.
 - Treat current mock travel content and local async-task drawer state as temporary product state unless a backend API exists.
 
-## API Response Envelope
 
-Default JSON APIs must respond with this envelope:
-
-```json
-{
-  "errcode": 0,
-  "errmsg": "success",
-  "data": {}
-}
-```
-
-Error responses must use the same envelope and set `data` to `null`:
-
-```json
-{
-  "errcode": 10000,
-  "errmsg": "unknown error",
-  "data": null
-}
-```
-
-OpenAI-compatible chat success responses are the exception. Successful responses from `/v1/chat/completions`, `/agent/v1/chat/completions`, and successful SSE streams must keep the OpenAI-compatible shape. Chat errors still use the custom `errcode` envelope. Stream errors are sent as SSE JSON payloads containing `errcode`, `errmsg`, and `data`.
-
-## API Custom ErrCode
-
-Current version: `1.0.0`, updated at `2026-05-21T10:30:00+08:00`.
-
-| ErrCode | ErrMsg | Description | HTTP Status |
-| --- | --- | --- | --- |
-| 0 | success | 请求成功 | 200 |
-| 10000 | unknown error | 未知错误 | 500 |
-| 10001 | request failed | 请求失败 | 400 |
-| 10002 | resource not found | 资源不存在 | 404 |
-| 10003 | method not allowed | 请求方法不允许 | 405 |
-| 10004 | content type not supported | Content-Type 不支持 | 415 |
-| 10005 | too many requests | 请求过于频繁 | 429 |
-| 10006 | operation timeout | 操作超时 | 504 |
-| 20000 | unauthorized | 未登录或未认证 | 401 |
-| 20001 | invalid token | Token 无效 | 401 |
-| 20002 | token expired | Token 已过期 | 401 |
-| 20003 | permission denied | 没有访问权限 | 403 |
-| 20004 | invalid username or password | 用户名或密码错误 | 401 |
-| 20005 | account disabled | 账号已被禁用 | 403 |
-| 20006 | user not found | 用户不存在 | 404 |
-| 30000 | invalid request parameter | 请求参数错误 | 400 |
-| 30001 | missing required parameter | 缺少必要参数 | 400 |
-| 30002 | invalid parameter format | 参数格式错误 | 400 |
-| 30003 | invalid json body | JSON 请求体格式错误 | 400 |
-| 30004 | invalid uuid | UUID 格式错误 | 400 |
-| 30005 | invalid pagination parameter | 分页参数错误 | 400 |
-| 30006 | invalid time range | 时间范围错误 | 400 |
-| 40000 | business error | 通用业务错误 | 400 |
-| 40001 | conversation not found | 对话不存在 | 404 |
-| 40002 | conversation access denied | 无权访问该对话 | 403 |
-| 40003 | message not found | 消息不存在 | 404 |
-| 40004 | message content is empty | 消息内容为空 | 400 |
-| 40005 | conversation already deleted | 对话已被删除 | 410 |
-| 40006 | conversation title too long | 对话标题过长 | 400 |
-| 40007 | unsupported message type | 不支持的消息类型 | 400 |
-| 40008 | tool call not found | 工具调用记录不存在 | 404 |
-| 40009 | agent response failed | Agent 响应失败 | 500 |
-| 40010 | agent is busy | Agent 当前正忙 | 409 |
-| 50000 | internal server error | 服务端内部错误 | 500 |
-| 50001 | database error | 数据库错误 | 500 |
-| 50002 | database query failed | 数据库查询失败 | 500 |
-| 50003 | database insert failed | 数据库插入失败 | 500 |
-| 50004 | database update failed | 数据库更新失败 | 500 |
-| 60000 | third party service error | 第三方服务错误 | 502 |
-| 60001 | llm service error | 大模型服务错误 | 502 |
-| 60002 | llm service timeout | 大模型服务超时 | 504 |
-
-The live catalog is also exposed by `GET /errcode`.
 
 ## Git Rules
 
