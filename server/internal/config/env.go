@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,12 +21,14 @@ func LoadEnv() error {
 		// 1. 先检查当前目录有没有 .env
 		if _, err := os.Stat(envPath); err == nil {
 			return godotenv.Load(envPath)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
 
 		// 2. 如果当前目录没有 .env，再检查是否到达项目根目录
 		licensePath := filepath.Join(dir, "LICENSE")
 		if _, err := os.Stat(licensePath); err == nil {
-			return fmt.Errorf(".env not found before reaching LICENSE directory: %s", dir)
+			return fmt.Errorf(".env not found before reaching LICENSE directory %s: %w", dir, os.ErrNotExist)
 		}
 
 		// 3. 继续往上一级目录找
@@ -37,5 +40,5 @@ func LoadEnv() error {
 		dir = parent
 	}
 
-	return fmt.Errorf(".env file not found")
+	return fmt.Errorf(".env file not found: %w", os.ErrNotExist)
 }

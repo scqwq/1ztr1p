@@ -15,6 +15,7 @@ import (
 	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/aimmetal-tech/1ztrip/server/internal/testutil"
 	"github.com/cloudwego/eino/schema"
@@ -43,6 +44,69 @@ func (routerFakeChatService) Close() error {
 
 func (routerFakeChatService) Prepare(_ context.Context, messages []*schema.Message) ([]*schema.Message, *agentmemory.Session, error) {
 	return messages, nil, nil
+}
+
+func TestWebAssetsShareServerWithAPI(t *testing.T) {
+	t.Setenv(middleware.ClientUserAgentTokenEnv, middleware.DefaultClientUserAgentToken)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router := NewRouter(routerFakeChatService{}, nil, logger, nil, nil, nil)
+
+	for _, test := range []struct {
+		path string
+		code int
+		body string
+	}{
+		{"/web/", http.StatusOK, "<title>简旅"},
+		{"/web/app.js", http.StatusOK, "window.location.origin"},
+		{"/web/style.css", http.StatusOK, ":root"},
+		{"/web/images/west_lake_hangzhou.jpg", http.StatusOK, ""},
+		{"/web/.env", http.StatusNotFound, ""},
+		{"/health", http.StatusOK, `"status":"ok"`},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, test.path, nil))
+			if rec.Code != test.code {
+				t.Fatalf("status = %d, want %d", rec.Code, test.code)
+			}
+			if !strings.Contains(rec.Body.String(), test.body) {
+				t.Fatalf("response does not contain %q", test.body)
+			}
+		})
+	}
+}
+
+func TestWebClientCanReachAuthAndChat(t *testing.T) {
+	t.Setenv(middleware.ClientUserAgentTokenEnv, middleware.DefaultClientUserAgentToken)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router := NewRouter(routerFakeChatService{}, nil, logger, nil, nil, nil)
+
+	for _, test := range []struct {
+		method string
+		path   string
+		code   int
+	}{
+		{http.MethodPost, "/auth/login", http.StatusBadRequest},
+		{http.MethodPost, "/auth/register", http.StatusBadRequest},
+		{http.MethodPost, "/agent/v1/chat/completions", http.StatusUnauthorized},
+		{http.MethodGet, "/agent/conversations", http.StatusForbidden},
+		{http.MethodOptions, "/auth/login", http.StatusNoContent},
+	} {
+		t.Run(test.method+" "+test.path, func(t *testing.T) {
+			req := httptest.NewRequest(test.method, test.path, strings.NewReader("{"))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(middleware.WebClientHeader, "1zTrip Web")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != test.code {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, test.code, rec.Body.String())
+			}
+			if test.method == http.MethodOptions && !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), middleware.WebClientHeader) {
+				t.Fatal("CORS response does not allow the Web client header")
+			}
+		})
+	}
 }
 
 func TestChatCompletionRoutesShareAuthenticatedHandler(t *testing.T) {

@@ -1442,6 +1442,10 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/model.ChatRequest'
+      - description: Web client identifier
+        in: header
+        name: X-1zTrip-Client
+        type: string
       produces:
       - application/json
       - text/event-stream
@@ -1929,6 +1933,10 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/model.AuthRequest'
+      - description: Web client identifier
+        in: header
+        name: X-1zTrip-Client
+        type: string
       produces:
       - application/json
       responses:
@@ -1997,6 +2005,10 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/model.AuthRequest'
+      - description: Web client identifier
+        in: header
+        name: X-1zTrip-Client
+        type: string
       produces:
       - application/json
       responses:

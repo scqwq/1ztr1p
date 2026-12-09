@@ -12,6 +12,7 @@ import (
 const (
 	DefaultClientUserAgentToken = "1zTrip"
 	ClientUserAgentTokenEnv     = "CLIENT_USER_AGENT_TOKEN"
+	WebClientHeader             = "X-1zTrip-Client"
 )
 
 func ClientIdentityMiddleware() gin.HandlerFunc {
@@ -25,6 +26,13 @@ func ClientIdentityMiddleware() gin.HandlerFunc {
 		}
 
 		userAgent := strings.ToLower(c.Request.UserAgent())
+		if isWebClientEndpoint(c.Request.Method, c.Request.URL.Path) {
+			webClient := strings.ToLower(c.GetHeader(WebClientHeader))
+			if strings.Contains(webClient, lowerRequiredToken) {
+				c.Next()
+				return
+			}
+		}
 		if !strings.Contains(userAgent, lowerRequiredToken) {
 			apiresponse.Abort(c, constants.CodePermissionDenied)
 			return
@@ -49,7 +57,19 @@ func shouldSkipClientIdentity(method, path string) bool {
 	switch {
 	case path == "/health", path == "/errcode":
 		return true
-	case strings.HasPrefix(path, "/swagger/"):
+	case strings.HasPrefix(path, "/swagger/"), path == "/web", strings.HasPrefix(path, "/web/"):
+		return true
+	default:
+		return false
+	}
+}
+
+func isWebClientEndpoint(method, path string) bool {
+	if method != "POST" {
+		return false
+	}
+	switch path {
+	case "/auth/login", "/auth/register", "/agent/v1/chat/completions":
 		return true
 	default:
 		return false

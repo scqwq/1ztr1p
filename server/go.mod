@@ -2,8 +2,11 @@ module github.com/aimmetal-tech/1ztrip/server
 
 go 1.25.5
 
+replace github.com/aimmetal-tech/1ztrip/web => ../web
+
 require (
 	github.com/aimmetal-tech/qweather-api/go v0.0.3
+	github.com/aimmetal-tech/1ztrip/web v0.0.0
 	github.com/cloudwego/eino v0.8.13
 	github.com/cloudwego/eino-ext/components/model/openai v0.1.13
 	github.com/cloudwego/eino-ext/components/tool/mcp v0.0.8

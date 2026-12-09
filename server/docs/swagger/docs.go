@@ -427,6 +427,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/model.ChatRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Web client identifier",
+                        "name": "X-1zTrip-Client",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -1162,6 +1168,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/model.AuthRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Web client identifier",
+                        "name": "X-1zTrip-Client",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -1270,6 +1282,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/model.AuthRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Web client identifier",
+                        "name": "X-1zTrip-Client",
+                        "in": "header"
                     }
                 ],
                 "responses": {

@@ -1,6 +1,10 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
+if (window.location.pathname.startsWith("/web/") && window.location.protocol !== "file:") {
+  byId("base").value = window.location.origin;
+}
+
 const routes = [
   {
     name: "西湖慢游", region: "浙江 · 杭州", image: "west_lake_hangzhou.jpg",
@@ -88,7 +92,7 @@ function serverAddress() {
 }
 
 async function post(base, path, body, token) {
-  const headers = { "Content-Type": "application/json" };
+  const headers = { "Content-Type": "application/json", "X-1zTrip-Client": "1zTrip Web" };
   if (token) headers.Authorization = "Bearer " + token;
   let response;
   try {

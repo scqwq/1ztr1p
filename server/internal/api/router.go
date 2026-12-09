@@ -19,6 +19,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
+	"github.com/aimmetal-tech/1ztrip/web"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -37,6 +38,7 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	}
 	router := gin.New()
 	router.Use(middleware.CORS(), middleware.Recovery(logger), middleware.RequestLogger(logger), middleware.ClientIdentityMiddleware())
+	router.StaticFS("/web", web.FileSystem())
 	if swaggerEnabled() {
 		router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	}

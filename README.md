@@ -73,11 +73,13 @@ flutter run
 
 #### 在浏览器里体验
 
-在仓库根目录运行 `python scripts/serve_web.py`（Python 3.8+），打开终端打印的地址。Web 预览只监听本机，默认地址为 `http://127.0.0.1:8781/`。也可以直接打开 [web/index.html](web/index.html) 浏览离线示例。
+只预览网页时，在 `server/` 下运行 `go run ./cmd/web`，打开终端打印的地址。预览只监听本机，读取根目录 `.env` 中的 `WEB_PORT`，默认地址为 `http://127.0.0.1:8781/`。也可以直接打开 [web/index.html](web/index.html) 浏览离线示例。
 
-在根目录的 `.env` 中分别设置 `WEB_PORT=8781` 和 `SERVER_PORT=18080`。两个服务同时运行时请选择不同的可用端口。改动哪个端口，就重启对应服务；当前终端设置的同名环境变量优先于文件配置。
+在 `server/` 下运行 `go run .` 时，Web 和 API 共用 `SERVER_PORT`。使用示例配置时，打开 `http://localhost:18080/web/`，页面会自动填入当前后端地址。
 
-使用 AI 对话时，先启动 Go 后端，在页面右上角选择「连接后端」，填写服务实际监听的地址和简旅账号，也可以注册新账号。登录后支持连续提问；刷新页面后需重新登录。Android 完整客户端位于 [app/lib](app/lib)。
+使用独立预览连接 API 时，另开一个终端启动后端，在页面右上角选择「连接后端」，填写服务实际监听的地址和简旅账号。登录后支持连续提问，刷新页面后需重新登录。Web 客户端标记为 `1zTrip Web`，自定义 `CLIENT_USER_AGENT_TOKEN` 时请选择与该标记匹配的值。Android 完整客户端位于 [app/lib](app/lib)。
+
+Web 静态资源和 API 路由测试可在 `server/` 下运行 `go test ./internal/api -run '^TestWeb' -v`。
 
 ### 🤝 贡献指南
 

@@ -27,6 +27,7 @@ func ErrCodeCatalog() {}
 // @Accept json
 // @Produce json
 // @Param request body model.AuthRequest true "Registration credentials"
+// @Param X-1zTrip-Client header string false "Web client identifier"
 // @Success 201 {object} apidoc.AuthResponse
 // @Failure 400 {object} apidoc.ErrorResponse
 // @Failure 500 {object} apidoc.ErrorResponse
@@ -40,6 +41,7 @@ func Register() {}
 // @Accept json
 // @Produce json
 // @Param request body model.AuthRequest true "Login credentials"
+// @Param X-1zTrip-Client header string false "Web client identifier"
 // @Success 200 {object} apidoc.AuthResponse
 // @Failure 400 {object} apidoc.ErrorResponse
 // @Failure 401 {object} apidoc.ErrorResponse
@@ -162,6 +164,7 @@ func ChatCompletion() {}
 // @Produce json,text/event-stream
 // @Security BearerAuth
 // @Param request body model.ChatRequest true "Chat completion request"
+// @Param X-1zTrip-Client header string false "Web client identifier"
 // @Header 200 {string} X-Stream-Id "Protected stream id for resumable streaming responses"
 // @Header 200 {string} X-Conversation-Id "Conversation id for streaming responses"
 // @Success 200 {object} model.ChatCompletionResponse
