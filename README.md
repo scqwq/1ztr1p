@@ -53,11 +53,11 @@ cd server
 # 安装依赖
 go mod tidy
 
-# 启动服务（默认端口 8080）
+# 启动服务，端口由 .env 中的 SERVER_PORT 指定
 go run .
 ```
 
-服务启动后，API 地址为：`http://localhost:8080`
+使用示例配置时，API 地址为 `http://localhost:18080`。
 
 #### 第三步：启动 Flutter 客户端
 
@@ -73,7 +73,9 @@ flutter run
 
 #### 在浏览器里体验
 
-用 Chrome 或 Edge 打开 [web/index.html](web/index.html) 即可浏览示例行程。也可在仓库根目录运行 `python -m http.server 8765 --bind 127.0.0.1 --directory web`，再访问 `http://127.0.0.1:8765/`。
+在仓库根目录运行 `python scripts/serve_web.py`（Python 3.8+），打开终端打印的地址。Web 预览只监听本机，默认地址为 `http://127.0.0.1:8781/`。也可以直接打开 [web/index.html](web/index.html) 浏览离线示例。
+
+在根目录的 `.env` 中分别设置 `WEB_PORT=8781` 和 `SERVER_PORT=18080`。两个服务同时运行时请选择不同的可用端口。改动哪个端口，就重启对应服务；当前终端设置的同名环境变量优先于文件配置。
 
 使用 AI 对话时，先启动 Go 后端，在页面右上角选择「连接后端」，填写服务实际监听的地址和简旅账号，也可以注册新账号。登录后支持连续提问；刷新页面后需重新登录。Android 完整客户端位于 [app/lib](app/lib)。
 
