@@ -284,6 +284,218 @@ const docTemplate = `{
                 }
             }
         },
+        "/agent/journeys": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "List saved journeys",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.SavedJourneyListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "Save a journey",
+                "parameters": [
+                    {
+                        "description": "Journey draft",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/journey.Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.SavedJourneyResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/journeys/search": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Uses a simulated provider and labels the response as simulated.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "Compare direct, transfer, or multi-city journeys",
+                "parameters": [
+                    {
+                        "description": "Route and travel dates",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/journey.Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.JourneySearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/journeys/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "Update a saved journey",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Saved journey UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Journey draft",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/journey.Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.SavedJourneyResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/agent/tickets/async": {
             "post": {
                 "security": [
@@ -786,6 +998,25 @@ const docTemplate = `{
                         "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/app/journey-cities": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "List journey cities",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.JourneyCitiesResponse"
                         }
                     }
                 }
@@ -1937,6 +2168,37 @@ const docTemplate = `{
                 }
             }
         },
+        "apidoc.JourneyCitiesResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.City"
+                    }
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "apidoc.JourneySearchResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/journey.Result"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
         "apidoc.LogoutData": {
             "type": "object",
             "properties": {
@@ -2285,6 +2547,48 @@ const docTemplate = `{
                 "errmsg": {
                     "type": "string",
                     "example": "success"
+                }
+            }
+        },
+        "apidoc.SavedJourneyListData": {
+            "type": "object",
+            "properties": {
+                "journeys": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Saved"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/apidoc.PaginationMeta"
+                }
+            }
+        },
+        "apidoc.SavedJourneyListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.SavedJourneyListData"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "apidoc.SavedJourneyResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/journey.Saved"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
                 }
             }
         },
@@ -3058,6 +3362,245 @@ const docTemplate = `{
                     "type": "integer"
                 }
             }
+        },
+        "journey.City": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "lat": {
+                    "type": "number"
+                },
+                "lng": {
+                    "type": "number"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "journey.Connection": {
+            "type": "object",
+            "properties": {
+                "buffer_minutes": {
+                    "type": "integer"
+                },
+                "estimated": {
+                    "type": "boolean"
+                },
+                "fare_fen": {
+                    "type": "integer"
+                },
+                "travel_minutes": {
+                    "type": "integer"
+                },
+                "wait_minutes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "journey.Leg": {
+            "type": "object",
+            "properties": {
+                "arrives": {
+                    "type": "string"
+                },
+                "departs": {
+                    "type": "string"
+                },
+                "fare_fen": {
+                    "type": "integer"
+                },
+                "from": {
+                    "$ref": "#/definitions/journey.Terminal"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "mode": {
+                    "$ref": "#/definitions/journey.Transport"
+                },
+                "to": {
+                    "$ref": "#/definitions/journey.Terminal"
+                }
+            }
+        },
+        "journey.Mode": {
+            "type": "string",
+            "enum": [
+                "direct",
+                "transfer",
+                "tour"
+            ],
+            "x-enum-varnames": [
+                "ModeDirect",
+                "ModeTransfer",
+                "ModeTour"
+            ]
+        },
+        "journey.Option": {
+            "type": "object",
+            "properties": {
+                "connections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Connection"
+                    }
+                },
+                "elapsed_minutes": {
+                    "type": "integer"
+                },
+                "fare_fen": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "legs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Leg"
+                    }
+                }
+            }
+        },
+        "journey.Request": {
+            "type": "object",
+            "properties": {
+                "boundaries": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "dates": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "destination": {
+                    "type": "string",
+                    "example": "guangzhou"
+                },
+                "mode": {
+                    "enum": [
+                        "direct",
+                        "transfer",
+                        "tour"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/journey.Mode"
+                        }
+                    ]
+                },
+                "order": {
+                    "type": "string",
+                    "enum": [
+                        "price",
+                        "time"
+                    ]
+                },
+                "origin": {
+                    "type": "string",
+                    "example": "beijing"
+                },
+                "stopovers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "via": {
+                    "type": "string",
+                    "example": "wuhan"
+                }
+            }
+        },
+        "journey.Result": {
+            "type": "object",
+            "properties": {
+                "checked_cities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "direct": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Option"
+                    }
+                },
+                "missing_segments": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "simulated": {
+                    "type": "boolean"
+                },
+                "tour": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Option"
+                    }
+                },
+                "transfers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Option"
+                    }
+                }
+            }
+        },
+        "journey.Saved": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "request": {
+                    "$ref": "#/definitions/journey.Request"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "journey.Terminal": {
+            "type": "object",
+            "properties": {
+                "city": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "point": {
+                    "$ref": "#/definitions/model.GeoPoint"
+                }
+            }
+        },
+        "journey.Transport": {
+            "type": "string",
+            "enum": [
+                "rail",
+                "flight"
+            ],
+            "x-enum-varnames": [
+                "Rail",
+                "Flight"
+            ]
         },
         "model.AuthRequest": {
             "type": "object",

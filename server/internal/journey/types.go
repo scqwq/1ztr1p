@@ -1,0 +1,176 @@
+package journey
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
+)
+
+type Mode string
+
+const (
+	ModeDirect   Mode = "direct"
+	ModeTransfer Mode = "transfer"
+	ModeTour     Mode = "tour"
+)
+
+type Request struct {
+	Mode        Mode     `json:"mode" enums:"direct,transfer,tour"`
+	Origin      string   `json:"origin" example:"beijing"`
+	Destination string   `json:"destination" example:"guangzhou"`
+	Via         string   `json:"via,omitempty" example:"wuhan"`
+	Boundaries  []string `json:"boundaries,omitempty"`
+	Stopovers   []string `json:"stopovers,omitempty"`
+	Dates       []string `json:"dates"`
+	Order       string   `json:"order,omitempty" enums:"price,time"`
+}
+
+type Transport string
+
+const (
+	Rail   Transport = "rail"
+	Flight Transport = "flight"
+)
+
+type Terminal struct {
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	City  string          `json:"city"`
+	Point *model.GeoPoint `json:"point,omitempty"`
+}
+
+type Leg struct {
+	ID      string    `json:"id"`
+	Mode    Transport `json:"mode"`
+	From    Terminal  `json:"from"`
+	To      Terminal  `json:"to"`
+	Departs time.Time `json:"departs"`
+	Arrives time.Time `json:"arrives"`
+	FareFen int       `json:"fare_fen"`
+}
+
+type Connection struct {
+	TravelMinutes int  `json:"travel_minutes"`
+	BufferMinutes int  `json:"buffer_minutes"`
+	FareFen       int  `json:"fare_fen"`
+	WaitMinutes   int  `json:"wait_minutes"`
+	Estimated     bool `json:"estimated,omitempty"`
+}
+
+type QuoteQuery struct {
+	Origin      City
+	Destination City
+	Date        time.Time
+}
+
+// Provider returns normalized offers from one ticket source.
+type Provider interface {
+	Search(context.Context, QuoteQuery) ([]Leg, error)
+	Simulated() bool
+}
+
+type Connector interface {
+	Connect(context.Context, Leg, Leg) (Connection, error)
+}
+
+type Option struct {
+	Kind           string       `json:"kind"`
+	Legs           []Leg        `json:"legs"`
+	Connections    []Connection `json:"connections,omitempty"`
+	FareFen        int          `json:"fare_fen"`
+	ElapsedMinutes int          `json:"elapsed_minutes"`
+}
+
+type Result struct {
+	Simulated       bool     `json:"simulated"`
+	Direct          []Option `json:"direct"`
+	Transfers       []Option `json:"transfers"`
+	Tour            []Option `json:"tour"`
+	CheckedCities   []string `json:"checked_cities,omitempty"`
+	MissingSegments []string `json:"missing_segments,omitempty"`
+}
+
+var localTime = time.FixedZone("CST", 8*60*60)
+
+type route struct {
+	stops []City
+	via   City
+	area  []model.GeoPoint
+	days  []time.Time
+}
+
+func validate(req Request, draft bool) (route, error) {
+	if req.Mode != ModeDirect && req.Mode != ModeTransfer && req.Mode != ModeTour {
+		return route{}, errors.New("请选择查票方式")
+	}
+	if req.Order != "" && req.Order != "price" && req.Order != "time" {
+		return route{}, errors.New("请选择价格或时间排序")
+	}
+	if req.Mode == ModeTour {
+		if len(req.Stopovers) < 1 || len(req.Stopovers) > 3 {
+			return route{}, errors.New("请选择 1 到 3 个中途旅游城市")
+		}
+	} else if len(req.Stopovers) != 0 {
+		return route{}, errors.New("中途旅游城市适用于多城行程")
+	}
+	if req.Mode != ModeTransfer && (len(req.Boundaries) != 0 || req.Via != "") {
+		return route{}, errors.New("换乘城市和边界适用于换乘查询")
+	}
+
+	path := append([]string{req.Origin}, req.Stopovers...)
+	path = append(path, req.Destination)
+	seen := make(map[string]bool)
+	resolved := route{}
+	for _, id := range path {
+		city, ok := findCity(id)
+		if !ok || seen[id] {
+			return route{}, errors.New("请选择不同的有效起点、终点和中途旅游城市")
+		}
+		seen[id] = true
+		resolved.stops = append(resolved.stops, city)
+	}
+
+	if req.Via != "" {
+		city, ok := findCity(req.Via)
+		if !ok || seen[req.Via] {
+			return route{}, errors.New("必经城市须不同于起点和终点")
+		}
+		resolved.via = city
+	}
+	if len(req.Boundaries) != 0 {
+		if len(req.Boundaries) != 2 {
+			return route{}, errors.New("请选择两个边界城市")
+		}
+		first, firstOK := findCity(req.Boundaries[0])
+		second, secondOK := findCity(req.Boundaries[1])
+		if !firstOK || !secondOK {
+			return route{}, errors.New("请选择有效的边界城市")
+		}
+		resolved.area = []model.GeoPoint{resolved.stops[0].point(), first.point(), resolved.stops[1].point(), second.point()}
+		if !model.ValidTransferArea(resolved.area) {
+			return route{}, errors.New("两个边界城市须位于起终点连线的两侧")
+		}
+	}
+	if len(req.Dates) != len(path)-1 {
+		return route{}, errors.New("请为每段交通设置出发日期")
+	}
+	var previous time.Time
+	for i, value := range req.Dates {
+		if value == "" && draft {
+			continue
+		}
+		day, err := time.ParseInLocation(time.DateOnly, value, localTime)
+		if err != nil {
+			return route{}, fmt.Errorf("第 %d 段的出发日期无效", i+1)
+		}
+		if !previous.IsZero() && day.Before(previous) {
+			return route{}, errors.New("后续行程的出发日期不能早于前一段")
+		}
+		resolved.days = append(resolved.days, day)
+		previous = day
+	}
+	return resolved, nil
+}

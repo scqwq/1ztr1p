@@ -228,6 +228,26 @@ definitions:
         example: success
         type: string
     type: object
+  apidoc.JourneyCitiesResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/journey.City'
+        type: array
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
+  apidoc.JourneySearchResponse:
+    properties:
+      data:
+        $ref: '#/definitions/journey.Result'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
   apidoc.LogoutData:
     properties:
       message:
@@ -463,6 +483,33 @@ definitions:
         example: 0
       errmsg:
         example: success
+        type: string
+    type: object
+  apidoc.SavedJourneyListData:
+    properties:
+      journeys:
+        items:
+          $ref: '#/definitions/journey.Saved'
+        type: array
+      pagination:
+        $ref: '#/definitions/apidoc.PaginationMeta'
+    type: object
+  apidoc.SavedJourneyListResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.SavedJourneyListData'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
+  apidoc.SavedJourneyResponse:
+    properties:
+      data:
+        $ref: '#/definitions/journey.Saved'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
         type: string
     type: object
   apidoc.StopWebChatData:
@@ -995,6 +1042,165 @@ definitions:
       http_status:
         type: integer
     type: object
+  journey.City:
+    properties:
+      id:
+        type: string
+      lat:
+        type: number
+      lng:
+        type: number
+      name:
+        type: string
+    type: object
+  journey.Connection:
+    properties:
+      buffer_minutes:
+        type: integer
+      estimated:
+        type: boolean
+      fare_fen:
+        type: integer
+      travel_minutes:
+        type: integer
+      wait_minutes:
+        type: integer
+    type: object
+  journey.Leg:
+    properties:
+      arrives:
+        type: string
+      departs:
+        type: string
+      fare_fen:
+        type: integer
+      from:
+        $ref: '#/definitions/journey.Terminal'
+      id:
+        type: string
+      mode:
+        $ref: '#/definitions/journey.Transport'
+      to:
+        $ref: '#/definitions/journey.Terminal'
+    type: object
+  journey.Mode:
+    enum:
+    - direct
+    - transfer
+    - tour
+    type: string
+    x-enum-varnames:
+    - ModeDirect
+    - ModeTransfer
+    - ModeTour
+  journey.Option:
+    properties:
+      connections:
+        items:
+          $ref: '#/definitions/journey.Connection'
+        type: array
+      elapsed_minutes:
+        type: integer
+      fare_fen:
+        type: integer
+      kind:
+        type: string
+      legs:
+        items:
+          $ref: '#/definitions/journey.Leg'
+        type: array
+    type: object
+  journey.Request:
+    properties:
+      boundaries:
+        items:
+          type: string
+        type: array
+      dates:
+        items:
+          type: string
+        type: array
+      destination:
+        example: guangzhou
+        type: string
+      mode:
+        allOf:
+        - $ref: '#/definitions/journey.Mode'
+        enum:
+        - direct
+        - transfer
+        - tour
+      order:
+        enum:
+        - price
+        - time
+        type: string
+      origin:
+        example: beijing
+        type: string
+      stopovers:
+        items:
+          type: string
+        type: array
+      via:
+        example: wuhan
+        type: string
+    type: object
+  journey.Result:
+    properties:
+      checked_cities:
+        items:
+          type: string
+        type: array
+      direct:
+        items:
+          $ref: '#/definitions/journey.Option'
+        type: array
+      missing_segments:
+        items:
+          type: string
+        type: array
+      simulated:
+        type: boolean
+      tour:
+        items:
+          $ref: '#/definitions/journey.Option'
+        type: array
+      transfers:
+        items:
+          $ref: '#/definitions/journey.Option'
+        type: array
+    type: object
+  journey.Saved:
+    properties:
+      id:
+        type: string
+      request:
+        $ref: '#/definitions/journey.Request'
+      title:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  journey.Terminal:
+    properties:
+      city:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      point:
+        $ref: '#/definitions/model.GeoPoint'
+    type: object
+  journey.Transport:
+    enum:
+    - rail
+    - flight
+    type: string
+    x-enum-varnames:
+    - Rail
+    - Flight
   model.AuthRequest:
     properties:
       password:
@@ -1418,6 +1624,139 @@ paths:
       summary: Rename conversation
       tags:
       - conversations
+  /agent/journeys:
+    get:
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.SavedJourneyListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List saved journeys
+      tags:
+      - journeys
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Journey draft
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/journey.Request'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/apidoc.SavedJourneyResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Save a journey
+      tags:
+      - journeys
+  /agent/journeys/{id}:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Saved journey UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Journey draft
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/journey.Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.SavedJourneyResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a saved journey
+      tags:
+      - journeys
+  /agent/journeys/search:
+    post:
+      consumes:
+      - application/json
+      description: Uses a simulated provider and labels the response as simulated.
+      parameters:
+      - description: Route and travel dates
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/journey.Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.JourneySearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Compare direct, transfer, or multi-city journeys
+      tags:
+      - journeys
   /agent/tickets/async:
     post:
       consumes:
@@ -1756,6 +2095,18 @@ paths:
       summary: Stop a chat stream
       tags:
       - agent
+  /app/journey-cities:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.JourneyCitiesResponse'
+      summary: List journey cities
+      tags:
+      - journeys
   /app/map/cities/search:
     get:
       description: Searches cities through the AMAP Web API via AMAP-client and returns

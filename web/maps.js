@@ -17,6 +17,7 @@ let picked = [];
 let pickMarkers = [];
 let searchMarkers = [];
 let positionMarker;
+let journeyLayer = { cities: [], path: [], area: [], role: "" };
 
 function loadLibrary() {
   if (!library) {
@@ -94,22 +95,72 @@ function status(message) {
   byId("map-status").textContent = message;
 }
 
+export function setJourneyMap(next) {
+  journeyLayer = next;
+  updateJourneyLayer();
+}
+
+function updateJourneyLayer() {
+  const source = map?.getSource("journey");
+  if (!source) return;
+  const { cities, path, area, role } = journeyLayer;
+  const features = role ? cities.map(city => ({
+    ...feature("Point", pointArray(city)), properties: { city: city.id }
+  })) : [];
+  for (const city of path) features.push({ ...feature("Point", pointArray(city)), properties: { selected: true } });
+  if (path.length > 1) features.push(feature("LineString", path.map(pointArray)));
+  if (area.length === 4) features.push(feature("Polygon", [[...area, area[0]].map(pointArray)]));
+  source.setData({ type: "FeatureCollection", features });
+  if (!drawing) map.getCanvas().style.cursor = role ? "crosshair" : "";
+}
+
+export function focusJourneyMap(points) {
+  if (!map || !points.length || state.page !== "map") return;
+  if (points.length === 1) {
+    map.jumpTo({ center: pointArray(points[0]), zoom: 5 });
+    return;
+  }
+  const bounds = new window.maplibregl.LngLatBounds();
+  points.forEach(point => bounds.extend(pointArray(point)));
+  map.fitBounds(bounds, { padding: 42, maxZoom: 8, duration: 0 });
+}
+
 export async function openMap() {
   const maplibre = await loadLibrary();
   if (state.page !== "map") return;
   if (map) {
     map.resize();
+    focusJourneyMap([...journeyLayer.path, ...journeyLayer.area]);
     return;
   }
-  map = new maplibre.Map({ container: "map-canvas", style, center: [120.155, 30.274], zoom: 8 });
+  map = new maplibre.Map({ container: "map-canvas", style, center: [113.5, 32.4], zoom: 4 });
   map.addControl(new maplibre.NavigationControl());
   map.on("load", () => {
     map.addSource("area", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": "#2c795c", "fill-opacity": 0.20 } });
     map.addLayer({ id: "area-border", type: "line", source: "area", paint: { "line-color": "#17594d", "line-width": 3 } });
+    map.addSource("journey", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "journey-fill", type: "fill", source: "journey", paint: { "fill-color": "#17594d", "fill-opacity": .16 } });
+    map.addLayer({ id: "journey-line", type: "line", source: "journey", paint: { "line-color": "#17594d", "line-width": 2, "line-dasharray": [2, 1] } });
+    map.addLayer({ id: "journey-cities", type: "circle", source: "journey", filter: ["has", "city"],
+      paint: { "circle-radius": 5, "circle-color": "#306b61", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } });
+    map.addLayer({ id: "journey-stops", type: "circle", source: "journey", filter: ["has", "selected"],
+      paint: { "circle-radius": 8, "circle-color": "#174d44", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
     updateArea();
+    updateJourneyLayer();
+    focusJourneyMap([...journeyLayer.path, ...journeyLayer.area]);
   });
-  map.on("click", event => addPoint({ lng: event.lngLat.lng, lat: event.lngLat.lat }));
+  map.on("click", event => {
+    if (drawing) {
+      addPoint({ lng: event.lngLat.lng, lat: event.lngLat.lat });
+      return;
+    }
+    if (!journeyLayer.role || !map.getLayer("journey-cities")) return;
+    const { x, y } = event.point;
+    const [place] = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ["journey-cities"] });
+    if (place) document.dispatchEvent(new CustomEvent("trip:journey-city", { detail: place.properties.city }));
+    else status("请选择地图上的城市圆点。");
+  });
 }
 
 export function resetMap() {
@@ -171,6 +222,8 @@ byId("map-search").onsubmit = readable(async event => {
 byId("draw").onclick = readable(async () => {
   if (!map) await openMap();
   if (!map) return;
+  byId("journey-pick").value = "";
+  byId("journey-pick").dispatchEvent(new Event("change"));
   for (const marker of pickMarkers) marker.remove();
   pickMarkers = [];
   picked = [];

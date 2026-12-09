@@ -37,6 +37,16 @@ function showDraft() {
   switchForm();
 }
 
+export function openTripDraft({ destination, start = "", end = "" }) {
+  showDraft();
+  byId("plan-type").value = "trip";
+  byId("destination").value = destination;
+  byId("start-date").value = start;
+  byId("end-date").value = end;
+  switchForm();
+  location.hash = "plans";
+}
+
 function switchForm() {
   const ticket = byId("plan-type").value === "ticket";
   byId("origin-fields").hidden = !ticket;

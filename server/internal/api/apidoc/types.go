@@ -6,9 +6,39 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	"github.com/aimmetal-tech/1ztrip/server/internal/asyncjob"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
+	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"gorm.io/datatypes"
 )
+
+type JourneyCitiesResponse struct {
+	ErrCode constants.ErrCode `json:"errcode"`
+	ErrMsg  string            `json:"errmsg"`
+	Data    []journey.City    `json:"data"`
+}
+
+type JourneySearchResponse struct {
+	ErrCode constants.ErrCode `json:"errcode"`
+	ErrMsg  string            `json:"errmsg"`
+	Data    journey.Result    `json:"data"`
+}
+
+type SavedJourneyResponse struct {
+	ErrCode constants.ErrCode `json:"errcode"`
+	ErrMsg  string            `json:"errmsg"`
+	Data    journey.Saved     `json:"data"`
+}
+
+type SavedJourneyListData struct {
+	Journeys   []journey.Saved `json:"journeys"`
+	Pagination PaginationMeta  `json:"pagination"`
+}
+
+type SavedJourneyListResponse struct {
+	ErrCode constants.ErrCode    `json:"errcode"`
+	ErrMsg  string               `json:"errmsg"`
+	Data    SavedJourneyListData `json:"data"`
+}
 
 type ErrorResponse struct {
 	ErrCode constants.ErrCode `json:"errcode" example:"30003"`

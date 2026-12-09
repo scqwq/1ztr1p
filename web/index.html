@@ -21,10 +21,15 @@
     <section data-page="home">
       <div class="hero">
         <div><h1>下一站，去哪儿？</h1>
-          <div class="actions"><a class="primary" href="#chat">开始对话</a><a class="button" href="#plans">规划行程</a></div>
+          <div class="actions"><a class="primary" href="#chat">开始对话</a><a class="button" href="#map">规划行程</a></div>
         </div>
         <img src="images/west_lake_hangzhou.jpg" alt="杭州西湖">
       </div>
+      <section id="saved-journeys" class="saved-journeys" hidden aria-labelledby="saved-title">
+        <div class="row"><h2 id="saved-title">已保存行程</h2><a id="start-saved-journey" href="#map">规划新行程</a></div>
+        <div id="saved-list"></div>
+        <button id="more-journeys" type="button" hidden>加载更多</button>
+      </section>
       <h2>示例行程</h2>
       <div class="examples">
         <details><summary>西湖慢游 · 杭州两日</summary><p>第 1 天：断桥 → 白堤 → 孤山</p><p>第 2 天：龙井村 → 九溪</p></details>
@@ -82,12 +87,57 @@
       </div>
     </section>
     <section data-page="map" hidden>
-      <div class="row"><h1>地图</h1><div class="actions"><button id="locate">定位</button><button id="draw">画换乘范围</button><button id="clear-map">清除</button></div></div>
-      <form id="map-search" class="actions"><label for="map-query">地点</label><input id="map-query" required placeholder="城市、景点或车站"><button>搜索</button></form>
-      <p id="map-status" role="status"></p>
-      <div id="map-canvas" aria-label="旅行地图"></div>
-      <div class="actions"><button id="use-area" class="primary" hidden>用于车票规划</button><button id="nearby">搜索附近</button></div>
-      <ul id="map-results" class="plain-list"></ul>
+      <div class="row"><h1>地图规划</h1><button id="new-journey" type="button">新行程</button></div>
+      <div class="map-workspace">
+        <form id="journey-form">
+          <label for="journey-mode">查票方式</label>
+          <select id="journey-mode"><option value="direct">只查直达</option><option value="transfer" selected>比较直达与换乘</option><option value="tour">多城旅行</option></select>
+          <div class="fields">
+            <div><label for="journey-origin">起点</label><select id="journey-origin" required data-city-slot></select></div>
+            <div><label for="journey-destination">终点</label><select id="journey-destination" required data-city-slot></select></div>
+          </div>
+          <div id="journey-transfer">
+            <label for="journey-via">必经城市</label><select id="journey-via" data-city-slot></select>
+            <button id="add-journey-boundaries" type="button">添加边界城市</button>
+            <div id="journey-boundaries" hidden>
+              <div class="fields">
+                <div><label for="journey-side-one">边界城市一</label><select id="journey-side-one" data-city-slot></select></div>
+                <div><label for="journey-side-two">边界城市二</label><select id="journey-side-two" data-city-slot></select></div>
+              </div>
+              <button id="clear-journey-boundaries" type="button">清除边界</button>
+            </div>
+          </div>
+          <div id="journey-tour" hidden>
+            <div id="journey-stops"></div>
+            <button id="add-journey-stop" type="button">添加旅游城市</button>
+          </div>
+          <div class="journey-timing">
+            <div id="journey-dates"></div>
+            <div><label for="journey-order">排序</label>
+              <select id="journey-order"><option value="price">价格优先</option><option value="time">总耗时优先</option></select></div>
+          </div>
+          <div class="actions"><button id="search-journey" class="primary">查询方案</button><button type="button" id="save-journey">保存行程</button></div>
+          <p id="journey-status" role="status"></p>
+        </form>
+        <div class="journey-map-panel">
+          <div class="row">
+            <div class="actions"><label for="journey-pick">地图选点</label><select id="journey-pick"><option value="">浏览地图</option></select></div>
+            <button id="locate" type="button">定位</button>
+          </div>
+          <div id="map-canvas" aria-label="旅行地图"></div>
+          <p id="map-status" role="status"></p>
+          <details id="map-extra">
+            <summary>地点搜索与铁路选区</summary>
+            <form id="map-search" class="actions"><label for="map-query">地点</label><input id="map-query" required placeholder="城市、景点或车站"><button>搜索</button></form>
+            <div class="actions"><button id="nearby" type="button">搜索附近</button><button id="draw" type="button">画铁路选区</button><button id="clear-map" type="button">清除</button><button id="use-area" type="button" hidden>用于铁路车票</button></div>
+            <ul id="map-results" class="plain-list"></ul>
+          </details>
+        </div>
+      </div>
+      <section id="journey-results" aria-labelledby="journey-results-title" hidden>
+        <div class="row"><h2 id="journey-results-title">查询结果</h2><strong id="journey-source"></strong></div>
+        <div id="journey-options"></div>
+      </section>
     </section>
     <section data-page="profile" hidden>
       <div class="row"><h1>个人中心</h1><button id="logout">退出登录</button></div>

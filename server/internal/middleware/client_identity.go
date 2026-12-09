@@ -55,7 +55,7 @@ func shouldSkipClientIdentity(method, path string) bool {
 		return true
 	}
 	switch {
-	case path == "/health", path == "/errcode":
+	case path == "/health", path == "/errcode", path == "/app/journey-cities":
 		return true
 	case strings.HasPrefix(path, "/swagger/"), path == "/web", strings.HasPrefix(path, "/web/"):
 		return true
@@ -72,6 +72,13 @@ func isWebClientEndpoint(method, path string) bool {
 		return method == "POST"
 	case "/agent/conversations", "/async/tasks", "/agent/v1/chat/options":
 		return method == "GET"
+	case "/agent/journeys":
+		return method == "GET" || method == "POST"
+	case "/agent/journeys/search":
+		return method == "POST"
+	}
+	if strings.HasPrefix(path, "/agent/journeys/") {
+		return method == "PUT"
 	}
 	return strings.HasPrefix(path, "/agent/conversations/") ||
 		strings.HasPrefix(path, "/async/") || strings.HasPrefix(path, "/app/map/")

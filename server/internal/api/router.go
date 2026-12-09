@@ -17,6 +17,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
+	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
 	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/aimmetal-tech/1ztrip/web"
@@ -72,6 +73,8 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	asyncHandler := handler.NewAsyncHandler(chatHandler, asyncManager)
 	ticketAsyncHandler := handler.NewTicketAsyncHandler(asyncManager, mapService)
 	tripAsyncHandler := handler.NewTripAsyncHandler(asyncManager)
+	journeyHandler := handler.NewJourneyHandler(
+		journey.NewPlanner(journey.DemoProvider{}, journey.DemoConnector{}), journey.NewStore(db))
 	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 20, time.Minute, logger)
 
 	// 保留OpenAI Compatible接口
@@ -88,6 +91,11 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	agentGroup.POST("/v1/chat/completions/async", asyncHandler.CreateChatCompletion)
 	agentGroup.POST("/trips/async", tripAsyncHandler.Create)
 	agentGroup.POST("/tickets/async", ticketAsyncHandler.Create)
+	router.GET("/app/journey-cities", journeyHandler.Cities)
+	agentGroup.POST("/journeys/search", journeyHandler.Search)
+	agentGroup.GET("/journeys", journeyHandler.List)
+	agentGroup.POST("/journeys", journeyHandler.Save)
+	agentGroup.PUT("/journeys/:id", journeyHandler.Save)
 
 	if len(genuiServices) > 0 && genuiServices[0] != nil {
 		// Register the GenUI endpoint for raw LLM streaming with A2UI tool calls.
