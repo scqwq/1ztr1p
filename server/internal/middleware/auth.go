@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"net"
+	"net/url"
 	"strings"
 
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
@@ -12,18 +14,45 @@ import (
 const (
 	ContextUserIDKey   = "userID"
 	ContextUsernameKey = "username"
+	WebSessionCookie   = "1ztrip_session"
+	WebSessionHeader   = "X-1zTrip-Session"
+	WebMapKeyHeader    = "X-1zTrip-Map-Key"
 )
+
+func SameWebOrigin(c *gin.Context) bool {
+	origin, err := url.Parse(c.GetHeader("Origin"))
+	if err != nil || origin.Host == "" {
+		return false
+	}
+	return strings.EqualFold(origin.Host, c.Request.Host) &&
+		(origin.Scheme == "https" || origin.Scheme == "http" && IsLoopbackWebHost(c.Request.Host))
+}
+
+func IsLoopbackWebHost(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		host = address
+	}
+	return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
+}
 
 func AuthMiddleware(authService *auth.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// get header from Authorization header
 		header := c.GetHeader("Authorization")
-		if header == "" || !strings.HasPrefix(header, "Bearer ") {
+		token := ""
+		if strings.HasPrefix(header, "Bearer ") {
+			token = strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+		} else if header == "" {
+			token, _ = c.Cookie(WebSessionCookie)
+			if token != "" && c.Request.Method != "GET" && c.Request.Method != "HEAD" && !SameWebOrigin(c) {
+				apiresponse.Abort(c, constants.CodePermissionDenied)
+				return
+			}
+		}
+		if token == "" {
 			apiresponse.Abort(c, constants.CodeUnauthorized)
 			return
 		}
-
-		token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
 
 		// validate token and get claims
 		claims, err := authService.ValidateToken(token)

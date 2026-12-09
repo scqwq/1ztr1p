@@ -4,11 +4,51 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 )
+
+func (s *Service) ForAPIKey(key string) *Service {
+	if strings.TrimSpace(key) == "" {
+		return s
+	}
+	return NewService(NewAMapClientProvider(config.AmapConfig{APIKey: key}), nil, nil)
+}
+
+func (s *Service) StationPoint(ctx context.Context, name string) (model.GeoPoint, bool) {
+	stationName := func(value string) string { return strings.TrimSuffix(strings.TrimSpace(value), "站") }
+	if s == nil || stationName(name) == "" {
+		return model.GeoPoint{}, false
+	}
+	response, err := s.SearchPois(ctx, PoiSearchRequest{Query: name, Limit: 12})
+	if err != nil {
+		return model.GeoPoint{}, false
+	}
+	var found *model.GeoPoint
+	for _, poi := range response.Pois {
+		if stationName(poi.Name) != stationName(name) || !(strings.Contains(poi.Category, "火车站") || strings.Contains(poi.Category, "铁路")) {
+			continue
+		}
+		p := model.GeoPoint{Lat: poi.Lat, Lng: poi.Lng}
+		if !p.Valid() || (p.Lat == 0 && p.Lng == 0) {
+			continue
+		}
+		if found != nil && (math.Abs(found.Lat-p.Lat) > 0.005 || math.Abs(found.Lng-p.Lng) > 0.005) {
+			return model.GeoPoint{}, false
+		}
+		found = &p
+	}
+	if found == nil {
+		return model.GeoPoint{}, false
+	}
+	return *found, true
+}
 
 const (
 	cityCacheTTL   = 24 * time.Hour

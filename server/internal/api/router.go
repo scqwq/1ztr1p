@@ -58,6 +58,7 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	authGroup.POST("/login", authHandler.Login)
 	authGroup.POST("/refresh", authHandler.Refresh)
 	authGroup.POST("/logout", authHandler.Logout)
+	authGroup.GET("/session", middleware.AuthMiddleware(authService), authHandler.Session)
 
 	// 注册chatHandler
 	chatHandler := handler.NewChatHandler(chatService)
@@ -69,7 +70,7 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 		}
 	}
 	asyncHandler := handler.NewAsyncHandler(chatHandler, asyncManager)
-	ticketAsyncHandler := handler.NewTicketAsyncHandler(asyncManager)
+	ticketAsyncHandler := handler.NewTicketAsyncHandler(asyncManager, mapService)
 	tripAsyncHandler := handler.NewTripAsyncHandler(asyncManager)
 	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 20, time.Minute, logger)
 
@@ -81,6 +82,8 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	// 添加认证中间件
 	agentGroup.Use(middleware.AuthMiddleware(authService), userRateLimiter)
 	agentGroup.POST("/v1/chat/completions", chatHandler.CreateCompletion)
+	agentGroup.GET("/v1/chat/options", chatHandler.WebOptions)
+	agentGroup.POST("/v1/chat/stop", chatHandler.Stop)
 	agentGroup.POST("/v1/chat/completions/json", chatHandler.CreateJSONCompletion)
 	agentGroup.POST("/v1/chat/completions/async", asyncHandler.CreateChatCompletion)
 	agentGroup.POST("/trips/async", tripAsyncHandler.Create)

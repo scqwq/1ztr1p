@@ -65,13 +65,14 @@ func shouldSkipClientIdentity(method, path string) bool {
 }
 
 func isWebClientEndpoint(method, path string) bool {
-	if method != "POST" {
-		return false
-	}
 	switch path {
-	case "/auth/login", "/auth/register", "/agent/v1/chat/completions":
-		return true
-	default:
-		return false
+	case "/auth/session":
+		return method == "GET"
+	case "/auth/login", "/auth/register", "/auth/logout", "/agent/v1/chat/completions", "/agent/v1/chat/stop", "/agent/trips/async", "/agent/tickets/async":
+		return method == "POST"
+	case "/agent/conversations", "/async/tasks", "/agent/v1/chat/options":
+		return method == "GET"
 	}
+	return strings.HasPrefix(path, "/agent/conversations/") ||
+		strings.HasPrefix(path, "/async/") || strings.HasPrefix(path, "/app/map/")
 }

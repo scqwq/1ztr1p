@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	streamprotect "github.com/aimmetal-tech/1ztrip/server/internal/agent/stream_protect"
 	agenttools "github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
@@ -60,12 +62,54 @@ func (h *ChatHandler) CreateJSONCompletion(c *gin.Context) {
 	h.createCompletion(c, true)
 }
 
+func (h *ChatHandler) WebOptions(c *gin.Context) {
+	models, jev := h.webOptions()
+	writeSuccess(c, http.StatusOK, gin.H{"models": models, "jev": jev})
+}
+
+func (h *ChatHandler) webOptions() ([]string, bool) {
+	service, ok := h.chatService.(interface{ WebChatOptions() ([]string, bool) })
+	if !ok {
+		return nil, false
+	}
+	return service.WebChatOptions()
+}
+
+func (h *ChatHandler) Stop(c *gin.Context) {
+	var req struct {
+		StreamID string `json:"stream_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeCodeError(c, constants.CodeInvalidRequestParameter)
+		return
+	}
+	userID, err := parseAuthenticatedUserID(c)
+	if err != nil {
+		writeCodeError(c, constants.CodeUnauthorized)
+		return
+	}
+	if err := h.protected.Stop(req.StreamID, userID); err != nil {
+		writeStreamOpenError(c, err)
+		return
+	}
+	writeSuccess(c, http.StatusOK, gin.H{"stopped": true})
+}
+
 func (h *ChatHandler) createCompletion(c *gin.Context, jsonWrapped bool) {
 	req, messages, err := h.parseCompletionRequest(c)
 	if err != nil {
 		writeCompletionRequestError(c, err)
 		return
 	}
+	if req.WebModel != "" {
+		models, _ := h.webOptions()
+		if !slices.Contains(models, req.WebModel) {
+			writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, "模型未配置")
+			return
+		}
+	}
+	ctx := config.WithChatPreferences(c.Request.Context(), config.ChatPreferences{Model: req.WebModel, Jev: req.WebJev})
+	c.Request = c.Request.WithContext(ctx)
 
 	userID, err := parseAuthenticatedUserID(c)
 	if err != nil {
@@ -78,7 +122,7 @@ func (h *ChatHandler) createCompletion(c *gin.Context, jsonWrapped bool) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), h.timeout)
+	ctx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 
 	// 将用户ID和对话id存到ctx
@@ -231,8 +275,7 @@ func (h *ChatHandler) streamCompletion(c *gin.Context, req model.ChatRequest, me
 			}
 		case event, ok := <-events:
 			if !ok {
-				events = nil
-				continue
+				return
 			}
 			if event.Err != nil {
 				logCompletionDebugError("stream_completion_failed", event.Err, req.ConversationID, req.Stream)

@@ -311,6 +311,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/model.TicketAsyncRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional AMAP key for transfer-station verification",
+                        "name": "X-1zTrip-Map-Key",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -709,6 +715,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/agent/v1/chat/options": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "List configured models and Jev availability",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.WebChatOptionsResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/v1/chat/stop": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "agent"
+                ],
+                "summary": "Stop a chat stream",
+                "parameters": [
+                    {
+                        "description": "Stream identifier",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.StopWebChatRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.StopWebChatResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/app/map/cities/search": {
             "get": {
                 "security": [
@@ -731,6 +813,12 @@ const docTemplate = `{
                         "name": "q",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional user-provided AMAP key",
+                        "name": "X-1zTrip-Map-Key",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -810,6 +898,12 @@ const docTemplate = `{
                         "description": "POI category or keyword",
                         "name": "category",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional user-provided AMAP key",
+                        "name": "X-1zTrip-Map-Key",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -862,6 +956,12 @@ const docTemplate = `{
                 ],
                 "summary": "Search map POIs",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional user-provided AMAP key",
+                        "name": "X-1zTrip-Map-Key",
+                        "in": "header"
+                    },
                     {
                         "type": "string",
                         "description": "POI keyword",
@@ -1174,6 +1274,12 @@ const docTemplate = `{
                         "description": "Web client identifier",
                         "name": "X-1zTrip-Client",
                         "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Use cookie for a same-origin Web session",
+                        "name": "X-1zTrip-Session",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -1211,7 +1317,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Completes the client-side logout flow.",
+                "description": "Completes the logout flow and clears the cookie for a same-origin Web session.",
                 "produces": [
                     "application/json"
                 ],
@@ -1219,6 +1325,14 @@ const docTemplate = `{
                     "auth"
                 ],
                 "summary": "Logout user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Use cookie to clear the Web session",
+                        "name": "X-1zTrip-Session",
+                        "in": "header"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1288,6 +1402,12 @@ const docTemplate = `{
                         "description": "Web client identifier",
                         "name": "X-1zTrip-Client",
                         "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Use cookie for a same-origin Web session",
+                        "name": "X-1zTrip-Session",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -1305,6 +1425,31 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/session": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Restore a Web session",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.WebSessionResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/apidoc.ErrorResponse"
                         }
@@ -2140,6 +2285,96 @@ const docTemplate = `{
                 "errmsg": {
                     "type": "string",
                     "example": "success"
+                }
+            }
+        },
+        "apidoc.StopWebChatData": {
+            "type": "object",
+            "properties": {
+                "stopped": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "apidoc.StopWebChatRequest": {
+            "type": "object",
+            "required": [
+                "stream_id"
+            ],
+            "properties": {
+                "stream_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "apidoc.StopWebChatResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.StopWebChatData"
+                },
+                "errcode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/constants.ErrCode"
+                        }
+                    ],
+                    "example": 0
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "apidoc.WebChatOptionsData": {
+            "type": "object",
+            "properties": {
+                "jev": {
+                    "type": "boolean"
+                },
+                "models": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "apidoc.WebChatOptionsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.WebChatOptionsData"
+                },
+                "errcode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/constants.ErrCode"
+                        }
+                    ],
+                    "example": 0
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "apidoc.WebSessionResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/model.AuthUserInfo"
+                },
+                "errcode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/constants.ErrCode"
+                        }
+                    ],
+                    "example": 0
+                },
+                "errmsg": {
+                    "type": "string"
                 }
             }
         },
@@ -3026,6 +3261,12 @@ const docTemplate = `{
                 },
                 "stream_resume_id": {
                     "type": "string"
+                },
+                "web_jev": {
+                    "type": "boolean"
+                },
+                "web_model": {
+                    "type": "string"
                 }
             }
         },
@@ -3063,6 +3304,17 @@ const docTemplate = `{
                 },
                 "use_tools": {
                     "type": "boolean"
+                }
+            }
+        },
+        "model.GeoPoint": {
+            "type": "object",
+            "properties": {
+                "lat": {
+                    "type": "number"
+                },
+                "lng": {
+                    "type": "number"
                 }
             }
         },
@@ -3104,6 +3356,12 @@ const docTemplate = `{
                 "seat_types": {
                     "type": "string",
                     "example": "二等座"
+                },
+                "transfer_area": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.GeoPoint"
+                    }
                 },
                 "travel_date": {
                     "type": "string",

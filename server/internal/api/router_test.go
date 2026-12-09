@@ -57,7 +57,8 @@ func TestWebAssetsShareServerWithAPI(t *testing.T) {
 		body string
 	}{
 		{"/web/", http.StatusOK, "<title>简旅"},
-		{"/web/app.js", http.StatusOK, "window.location.origin"},
+		{"/web/app.js", http.StatusOK, "location.origin"},
+		{"/web/chat.js", http.StatusOK, "stream_resume_id"},
 		{"/web/style.css", http.StatusOK, ":root"},
 		{"/web/images/west_lake_hangzhou.jpg", http.StatusOK, ""},
 		{"/web/.env", http.StatusNotFound, ""},
@@ -89,7 +90,8 @@ func TestWebClientCanReachAuthAndChat(t *testing.T) {
 		{http.MethodPost, "/auth/login", http.StatusBadRequest},
 		{http.MethodPost, "/auth/register", http.StatusBadRequest},
 		{http.MethodPost, "/agent/v1/chat/completions", http.StatusUnauthorized},
-		{http.MethodGet, "/agent/conversations", http.StatusForbidden},
+		{http.MethodGet, "/agent/conversations", http.StatusUnauthorized},
+		{http.MethodGet, "/auth/session", http.StatusUnauthorized},
 		{http.MethodOptions, "/auth/login", http.StatusNoContent},
 	} {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {

@@ -102,6 +102,31 @@ func TestManagerResumeRejectsWrongUserAndOffset(t *testing.T) {
 	}
 }
 
+func TestManagerStopByOwnerCancelsProducer(t *testing.T) {
+	manager := NewManager()
+	sub, err := manager.Start(context.Background(), StartInput{UserID: 7}, func(ctx context.Context) agent.ChatStream {
+		chunks := make(chan agent.ChatChunk)
+		go func() {
+			<-ctx.Done()
+			close(chunks)
+		}()
+		return agent.ChatStream{Chunks: chunks}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Stop(sub.StreamID, 8); !errors.Is(err, ErrStreamAccessDenied) {
+		t.Fatalf("Stop() for another account = %v", err)
+	}
+	if err := manager.Stop(sub.StreamID, 7); err != nil {
+		t.Fatal(err)
+	}
+	event := expectEvent(t, sub.Events)
+	if event.Done || !errors.Is(event.Err, context.Canceled) {
+		t.Fatalf("terminal event = %+v, want cancellation", event)
+	}
+}
+
 func expectEvent(t *testing.T, events <-chan Event) Event {
 	t.Helper()
 

@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-//go:embed index.html style.css app.js images
+//go:embed index.html style.css *.js images
 var assets embed.FS
 
 func FileSystem() http.FileSystem {

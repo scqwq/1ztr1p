@@ -77,7 +77,11 @@ flutter run
 
 在 `server/` 下运行 `go run .` 时，Web 和 API 共用 `SERVER_PORT`。使用示例配置时，打开 `http://localhost:18080/web/`，页面会自动填入当前后端地址。
 
-使用独立预览连接 API 时，另开一个终端启动后端，在页面右上角选择「连接后端」，填写服务实际监听的地址和简旅账号。登录后支持连续提问，刷新页面后需重新登录。Web 客户端标记为 `1zTrip Web`，自定义 `CLIENT_USER_AGENT_TOKEN` 时请选择与该标记匹配的值。Android 完整客户端位于 [app/lib](app/lib)。
+从后端的 `/web/` 打开时，浏览器通过有效期内的 Cookie 保持登录。部署时使用同一 HTTPS 域名，并让反向代理保留请求的 Host。独立预览可以填写后端地址并用 Bearer Token 联调，刷新页面后需重新登录。自定义 `CLIENT_USER_AGENT_TOKEN` 时需与 Web 客户端标记 `1zTrip Web` 匹配。
+
+Web 支持流式对话、停止、发送「继续」恢复、历史会话、行程和铁路车票任务，以及站内消息。对话模型和 Jev 选项按当前账号和浏览器保存，可用选项由服务端配置决定。
+
+地图支持免 Key 底图、定位和四点选区。选区按起点、终点、两侧边界的顺序标记，仅筛选换乘站。在线地点查询和换乘站坐标核验可以使用本地 `.env` 的 `AMAP_API_KEY`，或在 Web 个人中心为当前浏览会话填写自己的 Key。服务端部署允许浏览器单独提供 Key 时，可以将服务器的高德 Key 留空。
 
 Web 静态资源和 API 路由测试可在 `server/` 下运行 `go test ./internal/api -run '^TestWeb' -v`。
 

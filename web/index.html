@@ -4,46 +4,116 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#164d48">
-  <title>简旅 · 行程手册</title>
+  <title>简旅 · 旅行规划</title>
   <link rel="stylesheet" href="style.css">
-  <script src="app.js" defer></script>
+  <script src="app.js" type="module"></script>
 </head>
 <body>
-  <header><div class="wrap bar">
-    <div class="brand"><span aria-hidden="true">✈</span> 简旅 <small>1zTrip</small></div>
-    <button id="account" type="button">连接后端</button>
+  <header class="top"><div class="bar wrap">
+    <a class="brand" href="#home">简旅</a>
+    <nav aria-label="主导航">
+      <a href="#home">首页</a><a href="#chat">对话</a><a href="#plans">我的计划</a><a href="#map">地图</a>
+    </nav>
+    <button id="account" type="button">登录</button>
   </div></header>
   <main class="wrap">
-    <section class="hero" aria-labelledby="hero-title">
-      <img id="cover" src="images/west_lake_hangzhou.jpg" alt="">
-      <div class="caption"><p id="region">浙江 · 杭州</p><h1 id="hero-title">西湖慢游</h1>
-        <p id="subtitle">沿湖散步，把周末留给山水与茶园。</p></div>
+    <p id="notice" role="status" hidden></p>
+    <section data-page="home">
+      <div class="hero">
+        <div><h1>下一站，去哪儿？</h1>
+          <div class="actions"><a class="primary" href="#chat">开始对话</a><a class="button" href="#plans">规划行程</a></div>
+        </div>
+        <img src="images/west_lake_hangzhou.jpg" alt="杭州西湖">
+      </div>
+      <h2>示例行程</h2>
+      <div class="examples">
+        <details><summary>西湖慢游 · 杭州两日</summary><p>第 1 天：断桥 → 白堤 → 孤山</p><p>第 2 天：龙井村 → 九溪</p></details>
+        <details><summary>京津铁路周末 · 两日</summary><p>第 1 天：北京南站 → 天津站 → 海河</p><p>第 2 天：五大道 → 民园广场</p></details>
+      </div>
     </section>
-    <div class="layout">
-      <aside><h2>示例行程</h2><div id="routes" class="route-list" aria-label="选择示例行程"></div></aside>
-      <section aria-labelledby="detail-title">
-        <div class="section-title"><h2 id="detail-title">行程安排</h2><span id="duration"></span></div>
-        <ol id="days"></ol>
-      </section>
-    </div>
-    <section id="assistant" aria-labelledby="chat-title">
-      <div class="section-title"><h2 id="chat-title">AI 旅行助手</h2><button id="reset" hidden>新对话</button></div>
-      <p id="intro">连接简旅账号后，可规划自己的目的地，也可以继续追问。</p>
-      <div id="messages" role="log" aria-label="旅行对话"></div>
-      <form id="chat"><label for="question">你的出行需求</label>
-        <textarea id="question" rows="2" required placeholder="例如：我想周末去杭州，两天怎么安排？"></textarea>
-        <div class="actions"><span id="chat-status" role="status"></span><button class="primary" id="send">连接并提问</button></div>
-      </form>
+    <section data-page="chat" class="chat-layout" hidden>
+      <aside class="history">
+        <div class="row"><h2>历史对话</h2><button id="new-chat">新对话</button></div>
+        <ul id="history" class="plain-list"></ul>
+        <button id="more-history" hidden>加载更多</button>
+      </aside>
+      <div class="chat-main">
+        <div class="row"><h1 id="chat-title">旅行助手</h1><div class="actions"><button id="rename-chat" hidden>重命名</button><button id="delete-chat" hidden>删除</button></div></div>
+        <div id="messages" role="log" aria-label="旅行对话"></div>
+        <button id="more-messages" hidden>加载更多消息</button>
+        <form id="chat-form">
+          <label for="question">出行需求</label>
+          <textarea id="question" rows="2" required placeholder="周末想去杭州，帮我安排两天。"></textarea>
+          <div class="row"><p id="stream-status" role="status"></p><div class="actions"><button type="button" id="stop" hidden>停止</button><button id="send" class="primary">发送</button></div></div>
+        </form>
+      </div>
+    </section>
+    <section data-page="plans" hidden>
+      <div class="row"><h1>我的计划</h1><button id="refresh-plans">刷新</button></div>
+      <div class="plan-layout">
+        <aside><h2>任务</h2><ul id="tasks" class="plain-list"></ul><button id="more-tasks" hidden>加载更多</button></aside>
+        <div>
+          <h2 id="task-title">创建计划</h2>
+          <article id="task-detail" hidden></article>
+          <button id="new-plan" hidden>新建计划</button>
+          <form id="plan-form">
+            <label for="plan-type">类型</label><select id="plan-type"><option value="trip">旅行行程</option><option value="ticket">铁路车票</option></select>
+            <div id="origin-fields" hidden><label for="origin">出发站</label><input id="origin" placeholder="北京南"></div>
+            <label for="destination">目的地</label><input id="destination" required placeholder="杭州">
+            <div class="fields">
+              <div><label for="start-date">出发日期</label><input type="date" id="start-date"></div>
+              <div id="end-field"><label for="end-date">结束日期</label><input type="date" id="end-date"></div>
+            </div>
+            <div id="trip-fields"><label for="preferences">旅行偏好</label><input id="preferences" placeholder="美食、轻松"></div>
+            <div id="ticket-fields" hidden>
+              <div class="fields">
+                <div><label for="budget">预算（元）</label><input type="number" id="budget" min="0" step="0.01"></div>
+                <div><label for="seat">座席</label><input id="seat" placeholder="二等座"></div>
+                <div><label for="latest-arrival">最晚到达</label><input id="latest-arrival" type="time"></div>
+                <div><label for="ticket-preference">排序偏好</label><select id="ticket-preference"><option>综合最优</option><option>价格优先</option><option>时间优先</option></select></div>
+              </div>
+              <label class="check"><input type="checkbox" id="transfer" checked>接受换乘</label>
+              <div class="actions"><a class="button" href="#map">在地图上选择换乘范围</a><button id="clear-plan-area" type="button" hidden>移除选区</button></div>
+            </div>
+            <label for="plan-notes">备注</label><textarea id="plan-notes" rows="2"></textarea>
+            <button class="primary">提交计划</button>
+          </form>
+        </div>
+      </div>
+    </section>
+    <section data-page="map" hidden>
+      <div class="row"><h1>地图</h1><div class="actions"><button id="locate">定位</button><button id="draw">画换乘范围</button><button id="clear-map">清除</button></div></div>
+      <form id="map-search" class="actions"><label for="map-query">地点</label><input id="map-query" required placeholder="城市、景点或车站"><button>搜索</button></form>
+      <p id="map-status" role="status"></p>
+      <div id="map-canvas" aria-label="旅行地图"></div>
+      <div class="actions"><button id="use-area" class="primary" hidden>用于车票规划</button><button id="nearby">搜索附近</button></div>
+      <ul id="map-results" class="plain-list"></ul>
+    </section>
+    <section data-page="profile" hidden>
+      <div class="row"><h1>个人中心</h1><button id="logout">退出登录</button></div>
+      <p id="profile-name"></p>
+      <div class="profile-layout">
+        <section><div class="row"><h2>消息 <span id="unread"></span></h2><button id="read-all">全部已读</button></div><ul id="notifications" class="plain-list"></ul></section>
+        <form id="settings">
+          <h2>设置</h2>
+          <label class="check"><input type="checkbox" id="jev" checked>启用 Jev</label>
+          <p id="jev-status" hidden>服务器暂未启用 Jev。</p>
+          <label for="model">对话模型</label><select id="model"><option value="">服务器默认</option></select>
+          <label for="map-key">高德搜索 Key</label><input type="password" id="map-key" autocomplete="off" placeholder="可选，仅用于本次浏览">
+          <label class="check"><input type="checkbox" id="notify" checked>接收站内任务通知</label>
+          <button class="primary">保存设置</button>
+        </form>
+      </div>
     </section>
   </main>
   <dialog id="connection" aria-labelledby="connection-title">
-    <div class="section-title"><h2 id="connection-title">连接简旅账号</h2><button type="button" id="close" aria-label="关闭">关闭</button></div>
+    <div class="row"><h2 id="connection-title">登录简旅</h2><button type="button" id="close">关闭</button></div>
     <form id="auth">
-      <label for="base">Go 后端地址</label><input id="base" type="url" value="http://localhost:18080" required>
+      <div id="base-field"><label for="base">Go 后端地址</label><input id="base" type="url" value="http://localhost:18080" required></div>
       <label for="username">用户名</label><input id="username" autocomplete="username" required>
       <label for="password">密码</label><input id="password" type="password" autocomplete="current-password" required>
       <p id="auth-status" role="status"></p>
-      <div class="actions"><button class="primary" value="login">登录</button><button value="register">注册并登录</button></div>
+      <div class="actions"><button class="primary" value="login">登录</button><button value="register">注册</button></div>
     </form>
   </dialog>
 </body>

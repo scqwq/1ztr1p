@@ -13,6 +13,7 @@ import (
 	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
 )
@@ -95,6 +96,8 @@ type submitOptions struct {
 	requestPayload           []byte
 	repairTicketChoices      bool
 	ticketChoicesMaxAttempts int
+	transferArea             []model.GeoPoint
+	stationLookup            func(context.Context, string) (model.GeoPoint, bool)
 	repairTripChoices        bool
 	tripChoicesMaxAttempts   int
 	repairTripRoute          bool
@@ -189,11 +192,17 @@ func (m *Manager) SubmitTicket(userID uint, conversationID *string, messages []*
 }
 
 func (m *Manager) SubmitTicketWithTitle(userID uint, conversationID *string, messages []*schema.Message, title string, requestPayload []byte) Snapshot {
+	return m.SubmitScopedTicket(userID, conversationID, messages, title, requestPayload, nil, nil)
+}
+
+func (m *Manager) SubmitScopedTicket(userID uint, conversationID *string, messages []*schema.Message, title string, requestPayload []byte, area []model.GeoPoint, lookup func(context.Context, string) (model.GeoPoint, bool)) Snapshot {
 	return m.submit(userID, conversationID, messages, submitOptions{
 		planType:                 ticketPlanType,
 		title:                    title,
 		requestPayload:           requestPayload,
 		repairTicketChoices:      true,
+		transferArea:             area,
+		stationLookup:            lookup,
 		ticketChoicesMaxAttempts: 2,
 	})
 }
@@ -320,6 +329,9 @@ func (m *Manager) run(asyncID string) {
 	if !ok {
 		return
 	}
+	if len(t.options.transferArea) != 0 {
+		ctx = config.WithChatPreferences(ctx, config.ChatPreferences{SkipHistoryWrite: true})
+	}
 
 	ctx = agentmemory.WithChatRequestMeta(ctx, agentmemory.ChatRequestMeta{
 		UserID:         t.UserID,
@@ -349,6 +361,13 @@ func (m *Manager) run(asyncID string) {
 		if err != nil {
 			m.failWithStructuredError(asyncID, constants.CodeAgentResponseFailed, ticketChoicesFailureMessage, err)
 			return
+		}
+		if len(t.options.transferArea) != 0 {
+			result, err = verifyTransferArea(ctx, result, t.options.transferArea, t.options.stationLookup)
+			if err != nil {
+				m.failWithCode(asyncID, constants.CodeAgentResponseFailed, err.Error())
+				return
+			}
 		}
 	}
 	if t.options.repairTripChoices {

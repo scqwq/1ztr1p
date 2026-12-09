@@ -38,6 +38,37 @@ type AuthResponse struct {
 	Data    model.AuthResponse `json:"data"`
 }
 
+type WebSessionResponse struct {
+	ErrCode constants.ErrCode  `json:"errcode" example:"0"`
+	ErrMsg  string             `json:"errmsg"`
+	Data    model.AuthUserInfo `json:"data"`
+}
+
+type WebChatOptionsData struct {
+	Models []string `json:"models"`
+	Jev    bool     `json:"jev"`
+}
+
+type WebChatOptionsResponse struct {
+	ErrCode constants.ErrCode  `json:"errcode" example:"0"`
+	ErrMsg  string             `json:"errmsg"`
+	Data    WebChatOptionsData `json:"data"`
+}
+
+type StopWebChatRequest struct {
+	StreamID string `json:"stream_id" binding:"required"`
+}
+
+type StopWebChatData struct {
+	Stopped bool `json:"stopped"`
+}
+
+type StopWebChatResponse struct {
+	ErrCode constants.ErrCode `json:"errcode" example:"0"`
+	ErrMsg  string            `json:"errmsg"`
+	Data    StopWebChatData   `json:"data"`
+}
+
 type LogoutData struct {
 	Message string `json:"message" example:"logged out"`
 }

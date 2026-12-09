@@ -1,7 +1,5 @@
 package mapsearch
 
-import "strings"
-
 const (
 	SourceAmap = "amap"
 )
@@ -83,5 +81,5 @@ func sourceStatusMessage(err error) string {
 	if err == nil {
 		return ""
 	}
-	return strings.TrimSpace(err.Error())
+	return "地图服务暂不可用"
 }

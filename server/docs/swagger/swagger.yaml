@@ -465,6 +465,60 @@ definitions:
         example: success
         type: string
     type: object
+  apidoc.StopWebChatData:
+    properties:
+      stopped:
+        type: boolean
+    type: object
+  apidoc.StopWebChatRequest:
+    properties:
+      stream_id:
+        type: string
+    required:
+    - stream_id
+    type: object
+  apidoc.StopWebChatResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.StopWebChatData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        type: string
+    type: object
+  apidoc.WebChatOptionsData:
+    properties:
+      jev:
+        type: boolean
+      models:
+        items:
+          type: string
+        type: array
+    type: object
+  apidoc.WebChatOptionsResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.WebChatOptionsData'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        type: string
+    type: object
+  apidoc.WebSessionResponse:
+    properties:
+      data:
+        $ref: '#/definitions/model.AuthUserInfo'
+      errcode:
+        allOf:
+        - $ref: '#/definitions/constants.ErrCode'
+        example: 0
+      errmsg:
+        type: string
+    type: object
   asyncjob.AsyncGraph:
     properties:
       edges:
@@ -1073,6 +1127,10 @@ definitions:
         type: integer
       stream_resume_id:
         type: string
+      web_jev:
+        type: boolean
+      web_model:
+        type: string
     type: object
   model.FunctionCallChunk:
     properties:
@@ -1097,6 +1155,13 @@ definitions:
         type: string
       use_tools:
         type: boolean
+    type: object
+  model.GeoPoint:
+    properties:
+      lat:
+        type: number
+      lng:
+        type: number
     type: object
   model.TicketAsyncRequest:
     properties:
@@ -1127,6 +1192,10 @@ definitions:
       seat_types:
         example: 二等座
         type: string
+      transfer_area:
+        items:
+          $ref: '#/definitions/model.GeoPoint'
+        type: array
       travel_date:
         example: "2026-07-10"
         type: string
@@ -1363,6 +1432,10 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/model.TicketAsyncRequest'
+      - description: Optional AMAP key for transfer-station verification
+        in: header
+        name: X-1zTrip-Map-Key
+        type: string
       produces:
       - application/json
       responses:
@@ -1634,6 +1707,55 @@ paths:
       summary: Create agent chat completion with JSON content payload
       tags:
       - agent
+  /agent/v1/chat/options:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.WebChatOptionsResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      summary: List configured models and Jev availability
+      tags:
+      - agent
+  /agent/v1/chat/stop:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Stream identifier
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/apidoc.StopWebChatRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.StopWebChatResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      summary: Stop a chat stream
+      tags:
+      - agent
   /app/map/cities/search:
     get:
       description: Searches cities through the AMAP Web API via AMAP-client and returns
@@ -1643,6 +1765,10 @@ paths:
         in: query
         name: q
         required: true
+        type: string
+      - description: Optional user-provided AMAP key
+        in: header
+        name: X-1zTrip-Map-Key
         type: string
       produces:
       - application/json
@@ -1737,6 +1863,10 @@ paths:
         in: query
         name: category
         type: string
+      - description: Optional user-provided AMAP key
+        in: header
+        name: X-1zTrip-Map-Key
+        type: string
       produces:
       - application/json
       responses:
@@ -1770,6 +1900,10 @@ paths:
       description: Searches POIs by keyword through the AMAP Web API via AMAP-client
         and returns WGS84 coordinates in the custom response envelope.
       parameters:
+      - description: Optional user-provided AMAP key
+        in: header
+        name: X-1zTrip-Map-Key
+        type: string
       - description: POI keyword
         in: query
         name: q
@@ -1937,6 +2071,10 @@ paths:
         in: header
         name: X-1zTrip-Client
         type: string
+      - description: Use cookie for a same-origin Web session
+        in: header
+        name: X-1zTrip-Session
+        type: string
       produces:
       - application/json
       responses:
@@ -1961,7 +2099,13 @@ paths:
       - auth
   /auth/logout:
     post:
-      description: Completes the client-side logout flow.
+      description: Completes the logout flow and clears the cookie for a same-origin
+        Web session.
+      parameters:
+      - description: Use cookie to clear the Web session
+        in: header
+        name: X-1zTrip-Session
+        type: string
       produces:
       - application/json
       responses:
@@ -2009,6 +2153,10 @@ paths:
         in: header
         name: X-1zTrip-Client
         type: string
+      - description: Use cookie for a same-origin Web session
+        in: header
+        name: X-1zTrip-Session
+        type: string
       produces:
       - application/json
       responses:
@@ -2025,6 +2173,22 @@ paths:
           schema:
             $ref: '#/definitions/apidoc.ErrorResponse'
       summary: Register user
+      tags:
+      - auth
+  /auth/session:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.WebSessionResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      summary: Restore a Web session
       tags:
       - auth
   /errcode:

@@ -9,6 +9,7 @@ import (
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
+	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,9 +28,9 @@ func (h *MapHandler) SearchCities() gin.HandlerFunc {
 			apiresponse.Error(c, constants.CodeMissingRequiredParameter)
 			return
 		}
-		response, err := h.service.SearchCities(c.Request.Context(), query)
+		response, err := h.service.ForAPIKey(c.GetHeader(middleware.WebMapKeyHeader)).SearchCities(c.Request.Context(), query)
 		if err != nil && len(response.Cities) == 0 {
-			apiresponse.ErrorWithMessage(c, constants.CodeThirdPartyServiceError, err.Error())
+			apiresponse.ErrorWithMessage(c, constants.CodeThirdPartyServiceError, "城市搜索暂不可用")
 			return
 		}
 		apiresponse.Success(c, http.StatusOK, response)
@@ -49,9 +50,9 @@ func (h *MapHandler) SearchPois() gin.HandlerFunc {
 			CityName: strings.TrimSpace(c.Query("city_name")),
 			Limit:    12,
 		}
-		response, err := h.service.SearchPois(c.Request.Context(), req)
+		response, err := h.service.ForAPIKey(c.GetHeader(middleware.WebMapKeyHeader)).SearchPois(c.Request.Context(), req)
 		if err != nil && len(response.Pois) == 0 {
-			apiresponse.ErrorWithMessage(c, constants.CodeThirdPartyServiceError, err.Error())
+			apiresponse.ErrorWithMessage(c, constants.CodeThirdPartyServiceError, "地点搜索暂不可用")
 			return
 		}
 		apiresponse.Success(c, http.StatusOK, response)
@@ -85,9 +86,9 @@ func (h *MapHandler) SearchNearby() gin.HandlerFunc {
 			Category: strings.TrimSpace(c.Query("category")),
 			Limit:    12,
 		}
-		response, err := h.service.SearchNearby(c.Request.Context(), req)
+		response, err := h.service.ForAPIKey(c.GetHeader(middleware.WebMapKeyHeader)).SearchNearby(c.Request.Context(), req)
 		if err != nil && len(response.Pois) == 0 {
-			apiresponse.ErrorWithMessage(c, constants.CodeThirdPartyServiceError, err.Error())
+			apiresponse.ErrorWithMessage(c, constants.CodeThirdPartyServiceError, "附近地点搜索暂不可用")
 			return
 		}
 		apiresponse.Success(c, http.StatusOK, response)

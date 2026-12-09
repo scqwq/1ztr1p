@@ -11,6 +11,8 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/asyncjob"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
+	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
+	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
@@ -18,7 +20,8 @@ import (
 )
 
 type TicketAsyncHandler struct {
-	manager *asyncjob.Manager
+	manager    *asyncjob.Manager
+	mapService *mapsearch.Service
 }
 
 type ticketPromptData struct {
@@ -100,8 +103,12 @@ choices 只能放真实且已校验的候选方案；不要把工具调用、工
 如果没有实时票源或没有通过 validate_ticket_plan 的候选，不要编造 choices；在普通中文摘要里说明失败原因。
 `
 
-func NewTicketAsyncHandler(manager *asyncjob.Manager) *TicketAsyncHandler {
-	return &TicketAsyncHandler{manager: manager}
+func NewTicketAsyncHandler(manager *asyncjob.Manager, maps ...*mapsearch.Service) *TicketAsyncHandler {
+	handler := &TicketAsyncHandler{manager: manager}
+	if len(maps) > 0 {
+		handler.mapService = maps[0]
+	}
+	return handler
 }
 
 func (h *TicketAsyncHandler) Create(c *gin.Context) {
@@ -132,6 +139,12 @@ func (h *TicketAsyncHandler) Create(c *gin.Context) {
 		return
 	}
 	messages := []*schema.Message{{Role: schema.User, Content: prompt}}
+	if len(req.TransferArea) != 0 {
+		service := h.mapService.ForAPIKey(c.GetHeader(middleware.WebMapKeyHeader))
+		snapshot := h.manager.SubmitScopedTicket(userID, req.ConversationID, messages, ticketAsyncTitle(req), payload, req.TransferArea, service.StationPoint)
+		writeSuccess(c, http.StatusAccepted, snapshot)
+		return
+	}
 	snapshot := h.manager.SubmitTicketWithTitle(userID, req.ConversationID, messages, ticketAsyncTitle(req), payload)
 	writeSuccess(c, http.StatusAccepted, snapshot)
 }
@@ -153,6 +166,9 @@ func BuildTicketAsyncPrompt(req model.TicketAsyncRequest) (string, error) {
 		return "", err
 	}
 	data.RequestJSON = string(requestJSON)
+	if len(req.TransferArea) != 0 {
+		data.Notes += "。四边形限制仅适用于换乘站。车次发生改变时，请完整列出每段及准确站名。"
+	}
 
 	tpl, err := template.New("ticket_async_prompt").Parse(ticketAsyncPromptTemplate)
 	if err != nil {
@@ -166,6 +182,9 @@ func BuildTicketAsyncPrompt(req model.TicketAsyncRequest) (string, error) {
 }
 
 func validateTicketAsyncRequest(req model.TicketAsyncRequest) error {
+	if len(req.TransferArea) != 0 && !model.ValidTransferArea(req.TransferArea) {
+		return errors.New("起点、终点和两侧边界必须构成一个有效四边形")
+	}
 	dest := strings.TrimSpace(req.Dest)
 	arrival := strings.TrimSpace(req.Arrival)
 	if dest == "" {

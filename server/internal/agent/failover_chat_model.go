@@ -17,8 +17,9 @@ import (
 )
 
 type failoverRouteModel struct {
-	name  string
-	model model.ToolCallingChatModel
+	name      string
+	modelName string
+	model     model.ToolCallingChatModel
 }
 
 type failoverChatModel struct {
@@ -40,8 +41,9 @@ func newFailoverChatModel(ctx context.Context, cfg config.OpenAIConfig, logger *
 			return nil, fmt.Errorf("create openai route %d (%s): %w", index+1, routeName(route, index), err)
 		}
 		routes = append(routes, failoverRouteModel{
-			name:  routeName(route, index),
-			model: chatModel,
+			name:      routeName(route, index),
+			modelName: route.Model,
+			model:     chatModel,
 		})
 	}
 	if len(routes) == 0 {
@@ -57,7 +59,7 @@ func newFailoverChatModel(ctx context.Context, cfg config.OpenAIConfig, logger *
 
 func (m *failoverChatModel) Generate(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.Message, error) {
 	var errs []string
-	for index, route := range m.routes {
+	for index, route := range m.preferredRoutes(ctx) {
 		attemptCtx, cancel, timedOut := startAttemptContext(ctx, m.routeTimeout)
 		msg, err := route.model.Generate(attemptCtx, input, opts...)
 		cancel()
@@ -78,7 +80,7 @@ func (m *failoverChatModel) Generate(ctx context.Context, input []*schema.Messag
 
 func (m *failoverChatModel) Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
 	var errs []string
-	for index, route := range m.routes {
+	for index, route := range m.preferredRoutes(ctx) {
 		reader, firstChunk, err, timedOut := m.openStreamAttempt(ctx, route, input, opts...)
 		if err == nil {
 			if index > 0 {
@@ -102,16 +104,28 @@ func (m *failoverChatModel) WithTools(tools []*schema.ToolInfo) (model.ToolCalli
 		if err != nil {
 			return nil, fmt.Errorf("bind tools for route %s: %w", route.name, err)
 		}
-		routes = append(routes, failoverRouteModel{
-			name:  route.name,
-			model: bound,
-		})
+		route.model = bound
+		routes = append(routes, route)
 	}
 	return &failoverChatModel{
 		routes:       routes,
 		routeTimeout: m.routeTimeout,
 		logger:       m.logger,
 	}, nil
+}
+
+func (m *failoverChatModel) preferredRoutes(ctx context.Context) []failoverRouteModel {
+	preferred := config.ChatPreferencesFrom(ctx).Model
+	for index, route := range m.routes {
+		if preferred != "" && route.modelName == preferred && index > 0 {
+			routes := append([]failoverRouteModel{route}, m.routes[:index]...)
+			return append(routes, m.routes[index+1:]...)
+		}
+		if route.modelName == preferred {
+			break
+		}
+	}
+	return m.routes
 }
 
 func (m *failoverChatModel) openStreamAttempt(ctx context.Context, route failoverRouteModel, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], *schema.Message, error, bool) {

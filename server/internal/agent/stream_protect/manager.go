@@ -89,6 +89,7 @@ type session struct {
 	chunks      []agent.ChatChunk
 	err         error
 	completedAt *time.Time
+	cancel      context.CancelFunc
 	// subscribers 只在流仍然运行时存在。
 	// 每个订阅者会先回放历史 chunk，再接收后续实时产出的 tail。
 	subscribers map[int64]chan Event
@@ -117,11 +118,13 @@ func (m *Manager) Start(ctx context.Context, input StartInput, producer func(con
 	m.pruneExpiredLocked()
 	// new 一个 id
 	streamID := m.newID()
+	ctx, cancel := context.WithCancel(ctx)
 	sess := &session{
 		id:             streamID,
 		userID:         input.UserID,
 		conversationID: cloneStringPtr(input.ConversationID),
 		status:         StatusRunning,
+		cancel:         cancel,
 		subscribers:    make(map[int64]chan Event),
 	}
 	sub := m.newSubscriptionLocked(sess, 0) // 给当前请求创建一个订阅 sub
@@ -130,8 +133,27 @@ func (m *Manager) Start(ctx context.Context, input StartInput, producer func(con
 	m.order = append(m.order, streamID)
 	m.evictOverflowLocked()
 
-	go m.run(ctx, streamID, producer, cleanup)
+	go func() {
+		defer cancel()
+		m.run(ctx, streamID, producer, cleanup)
+	}()
 	return sub, nil
+}
+
+func (m *Manager) Stop(streamID string, userID uint) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	sess, ok := m.sessions[streamID]
+	if !ok {
+		return ErrStreamNotFound
+	}
+	if sess.userID != userID {
+		return ErrStreamAccessDenied
+	}
+	if sess.status == StatusRunning {
+		sess.cancel()
+	}
+	return nil
 }
 
 // Resume 用于让客户端重新接入一个已存在的保护流会话。
@@ -189,7 +211,7 @@ func (m *Manager) run(ctx context.Context, streamID string, producer func(contex
 		}
 	}
 
-	m.finish(streamID, nil)
+	m.finish(streamID, ctx.Err())
 }
 
 // appendChunk 会把一个新的 chunk 写入回放缓冲区，
@@ -205,8 +227,14 @@ func (m *Manager) appendChunk(streamID string, chunk agent.ChatChunk) {
 	offset := len(sess.chunks)
 	sess.chunks = append(sess.chunks, chunk)
 	event := Event{Offset: offset, Chunk: chunk}
-	for _, sub := range sess.subscribers {
-		sub <- event
+	for id, sub := range sess.subscribers {
+		select {
+		case sub <- event:
+		default:
+			// A slow HTTP subscriber can reconnect and replay from the buffer.
+			delete(sess.subscribers, id)
+			close(sub)
+		}
 	}
 }
 
@@ -239,7 +267,10 @@ func (m *Manager) finish(streamID string, err error) {
 
 	event := Event{Done: err == nil, Err: err}
 	for _, sub := range subs {
-		sub <- event
+		select {
+		case sub <- event:
+		default:
+		}
 		close(sub)
 	}
 
@@ -266,7 +297,7 @@ func (m *Manager) expire(streamID string, completedAt time.Time) {
 // 如果会话仍在运行，则继续挂接实时 tail；
 // 如果会话已经结束，则立刻补发终止事件。
 func (m *Manager) newSubscriptionLocked(sess *session, offset int) *Subscription {
-	events := make(chan Event, len(sess.chunks)-offset+8)
+	events := make(chan Event, len(sess.chunks)-offset+64)
 	sub := &Subscription{
 		StreamID:       sess.id,
 		ConversationID: cloneStringPtr(sess.conversationID),

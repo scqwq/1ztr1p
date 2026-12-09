@@ -28,6 +28,7 @@ func ErrCodeCatalog() {}
 // @Produce json
 // @Param request body model.AuthRequest true "Registration credentials"
 // @Param X-1zTrip-Client header string false "Web client identifier"
+// @Param X-1zTrip-Session header string false "Use cookie for a same-origin Web session"
 // @Success 201 {object} apidoc.AuthResponse
 // @Failure 400 {object} apidoc.ErrorResponse
 // @Failure 500 {object} apidoc.ErrorResponse
@@ -42,6 +43,7 @@ func Register() {}
 // @Produce json
 // @Param request body model.AuthRequest true "Login credentials"
 // @Param X-1zTrip-Client header string false "Web client identifier"
+// @Param X-1zTrip-Session header string false "Use cookie for a same-origin Web session"
 // @Success 200 {object} apidoc.AuthResponse
 // @Failure 400 {object} apidoc.ErrorResponse
 // @Failure 401 {object} apidoc.ErrorResponse
@@ -62,13 +64,45 @@ func Refresh() {}
 
 // Logout documents logout.
 // @Summary Logout user
-// @Description Completes the client-side logout flow.
+// @Description Completes the logout flow and clears the cookie for a same-origin Web session.
 // @Tags auth
 // @Produce json
 // @Security BearerAuth
+// @Param X-1zTrip-Session header string false "Use cookie to clear the Web session"
 // @Success 200 {object} apidoc.LogoutResponse
 // @Router /auth/logout [post]
 func Logout() {}
+
+// WebSession documents the current authenticated Web user.
+// @Summary Restore a Web session
+// @Tags auth
+// @Produce json
+// @Success 200 {object} apidoc.WebSessionResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Router /auth/session [get]
+func WebSession() {}
+
+// WebChatOptions documents the available Web chat selections.
+// @Summary List configured models and Jev availability
+// @Tags agent
+// @Produce json
+// @Success 200 {object} apidoc.WebChatOptionsResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Router /agent/v1/chat/options [get]
+func WebChatOptions() {}
+
+// StopWebChat documents cancellation of a protected stream owned by the user.
+// @Summary Stop a chat stream
+// @Tags agent
+// @Accept json
+// @Produce json
+// @Param request body apidoc.StopWebChatRequest true "Stream identifier"
+// @Success 200 {object} apidoc.StopWebChatResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Failure 403 {object} apidoc.ErrorResponse
+// @Failure 404 {object} apidoc.ErrorResponse
+// @Router /agent/v1/chat/stop [post]
+func StopWebChat() {}
 
 // SearchMapCities documents city search for map exploration.
 // @Summary Search map cities
@@ -77,6 +111,7 @@ func Logout() {}
 // @Produce json
 // @Security BearerAuth
 // @Param q query string true "City keyword"
+// @Param X-1zTrip-Map-Key header string false "Optional user-provided AMAP key"
 // @Success 200 {object} apidoc.MapCitySearchResponse
 // @Failure 400 {object} apidoc.ErrorResponse
 // @Failure 401 {object} apidoc.ErrorResponse
@@ -86,6 +121,7 @@ func Logout() {}
 func SearchMapCities() {}
 
 // SearchMapPois documents text POI search for map exploration.
+// @Param X-1zTrip-Map-Key header string false "Optional user-provided AMAP key"
 // @Summary Search map POIs
 // @Description Searches POIs by keyword through the AMAP Web API via AMAP-client and returns WGS84 coordinates in the custom response envelope.
 // @Tags map
@@ -118,6 +154,7 @@ func SearchMapPois() {}
 // @Failure 429 {object} apidoc.ErrorResponse
 // @Failure 502 {object} apidoc.ErrorResponse
 // @Router /app/map/pois/nearby [get]
+// @Param X-1zTrip-Map-Key header string false "Optional user-provided AMAP key"
 func SearchNearbyMapPois() {}
 
 // GetMapPoiDetail documents POI detail lookup for map exploration.
@@ -235,6 +272,7 @@ func AgentTripAsyncPlanning() {}
 // @Produce json
 // @Security BearerAuth
 // @Param request body model.TicketAsyncRequest true "Ticket planning request"
+// @Param X-1zTrip-Map-Key header string false "Optional AMAP key for transfer-station verification"
 // @Success 202 {object} apidoc.AsyncSnapshotResponse
 // @Failure 400 {object} apidoc.ErrorResponse
 // @Failure 401 {object} apidoc.ErrorResponse

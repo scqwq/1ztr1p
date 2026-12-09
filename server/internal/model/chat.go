@@ -9,6 +9,8 @@ type ChatRequest struct {
 	ConversationID *string       `json:"conversation_id"` // NULL 表示创建新会话
 	StreamResumeID *string       `json:"stream_resume_id,omitempty"`
 	StreamOffset   int           `json:"stream_offset,omitempty"`
+	WebModel       string        `json:"web_model,omitempty"`
+	WebJev         *bool         `json:"web_jev,omitempty"`
 }
 
 type ChatMessage struct {

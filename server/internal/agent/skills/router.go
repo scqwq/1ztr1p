@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 )
@@ -55,7 +56,8 @@ func (r *Router) Route(ctx context.Context, messages []*schema.Message) (RouteRe
 	if text == "" {
 		return r.defaultRoute("empty_input"), nil
 	}
-	if r.dynamic != nil {
+	jev := config.ChatPreferencesFrom(ctx).Jev
+	if r.dynamic != nil && (jev == nil || *jev) {
 		result, err := r.dynamic.Route(ctx, text)
 		if err == nil {
 			return result, nil

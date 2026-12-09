@@ -61,6 +61,8 @@ type EinoChatService struct {
 	conversation *memory.ConversationMemory
 	router       *agentskill.Router
 	executor     *agentskill.Executor
+	webModels    []string
+	jevAvailable bool
 	streamRunner func(context.Context, []*schema.Message, chan ChatChunk, chan error)
 }
 
@@ -120,7 +122,25 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 		conversation: conversationMemory,
 		router:       agentskill.NewRouter(chatModel, logger, dynamicRouter),
 		executor:     agentskill.NewExecutor(),
+		webModels:    configuredModels(openAICfg),
+		jevAvailable: dynamicRouter != nil,
 	}, nil
+}
+
+func configuredModels(cfg config.OpenAIConfig) []string {
+	seen := make(map[string]bool)
+	var models []string
+	for _, route := range cfg.Routes {
+		if route.Model != "" && !seen[route.Model] {
+			seen[route.Model] = true
+			models = append(models, route.Model)
+		}
+	}
+	return models
+}
+
+func (s *EinoChatService) WebChatOptions() ([]string, bool) {
+	return s.webModels, s.jevAvailable
 }
 
 func (s *EinoChatService) Close() error {
@@ -179,9 +199,11 @@ func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) 
 		}
 	}
 	//持久化 调用saveCompletion
-	if err := s.persistReply(session, messages, generated, last); err != nil {
-		s.logChatDebugError(ctx, "persist_reply_failed", err)
-		return ChatResult{}, err
+	if !config.ChatPreferencesFrom(ctx).SkipHistoryWrite {
+		if err := s.persistReply(session, messages, generated, last); err != nil {
+			s.logChatDebugError(ctx, "persist_reply_failed", err)
+			return ChatResult{}, err
+		}
 	}
 
 	var convID *string
@@ -285,6 +307,9 @@ func (s *EinoChatService) runStream(ctx context.Context, messages []*schema.Mess
 		}
 	}
 	generated = append(generated, streamedMessages...)
+	if config.ChatPreferencesFrom(ctx).SkipHistoryWrite {
+		return
+	}
 	//持久化，调用saveCompletion
 	if err := s.persistReply(session, messages, generated, assistantReply); err != nil {
 		s.logChatDebugError(ctx, "persist_stream_reply_failed", err)
