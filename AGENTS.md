@@ -90,6 +90,8 @@ flutter run
 
 The app defaults `API_BASE_URL` to `http://10.0.2.2:18080` for Android emulator use. Override it with `--dart-define=API_BASE_URL=...` when needed.
 
+Run `go run .` from `server/` and open `/web/` on the API port for the full Web client. Run `go run ./cmd/web` from the same directory for the independent preview on `WEB_PORT`.
+
 ## Common Validation Commands
 
 Run focused checks for the area you changed:
@@ -124,6 +126,12 @@ cd server
 - Preserve graceful degradation for optional Redis and optional MCP integrations.
 - Do not make Agent tools invent live travel inventory. When live data is missing, stale, or inconsistent, expose uncertainty in the answer.
 
+## Journey Planning Rules
+
+- Keep ticket-provider adapters separate from route assembly, connection validation, and ranking. Label simulated fares and schedules wherever they are displayed.
+- Treat a selected transfer city as required for connecting results and show direct results separately. When an area is set, verify each connecting terminal against the polygon. Use major hubs to shortlist candidates and rank viable results by actual quoted cost and elapsed time.
+- Include local ground travel and boarding buffers in air–rail connections. Preserve the selected order and departure date for each sightseeing leg. Store saved itineraries independently from ticket searches and booking availability.
+
 ## Dynamic Skill Routing
 
 - When enabled, try the reusable MCP loader first, then fall back to the LLM router and finally to normal chat. Keep keyword matching out of this path.
@@ -134,6 +142,7 @@ cd server
 
 - The mobile client lives in `app/` and the Web client in `web/`. Preserve the 简旅 travel theme across both.
 - Apply `de-slop` when building or revising Web pages. Check desktop and mobile layouts, remove decorative labels and repeated fine print, and keep essential instructions and status text readable.
+- Keep map planning controls in the order users need them. Use readable labels for city roles, departure dates, and ticket source status.
 - Keep Flutter UI consistent with the MiSans font and existing route structure.
 - Prefer existing providers, services, route helpers, toast/error helpers, and widgets before adding new patterns.
 - Keep user-facing errors short and understandable; log detailed diagnostics through the existing app error path.
