@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#164d48">
+  <title>简旅 · 行程手册</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <div class="brand"><span aria-hidden="true">✈</span> 简旅 <small>1zTrip</small></div>
+    <button id="account" type="button">连接后端</button>
+  </div></header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="hero-title">
+      <img id="cover" src="images/west_lake_hangzhou.jpg" alt="">
+      <div class="caption"><p id="region">浙江 · 杭州</p><h1 id="hero-title">西湖慢游</h1>
+        <p id="subtitle">沿湖散步，把周末留给山水与茶园。</p></div>
+    </section>
+    <div class="layout">
+      <aside><h2>示例行程</h2><div id="routes" class="route-list" aria-label="选择示例行程"></div></aside>
+      <section aria-labelledby="detail-title">
+        <div class="section-title"><h2 id="detail-title">行程安排</h2><span id="duration"></span></div>
+        <ol id="days"></ol>
+      </section>
+    </div>
+    <section id="assistant" aria-labelledby="chat-title">
+      <div class="section-title"><h2 id="chat-title">AI 旅行助手</h2><button id="reset" hidden>新对话</button></div>
+      <p id="intro">连接简旅账号后，可规划自己的目的地，也可以继续追问。</p>
+      <div id="messages" role="log" aria-label="旅行对话"></div>
+      <form id="chat"><label for="question">你的出行需求</label>
+        <textarea id="question" rows="2" required placeholder="例如：我想周末去杭州，两天怎么安排？"></textarea>
+        <div class="actions"><span id="chat-status" role="status"></span><button class="primary" id="send">连接并提问</button></div>
+      </form>
+    </section>
+  </main>
+  <dialog id="connection" aria-labelledby="connection-title">
+    <div class="section-title"><h2 id="connection-title">连接简旅账号</h2><button type="button" id="close" aria-label="关闭">关闭</button></div>
+    <form id="auth">
+      <label for="base">Go 后端地址</label><input id="base" type="url" value="http://localhost:18080" required>
+      <label for="username">用户名</label><input id="username" autocomplete="username" required>
+      <label for="password">密码</label><input id="password" type="password" autocomplete="current-password" required>
+      <p id="auth-status" role="status"></p>
+      <div class="actions"><button class="primary" value="login">登录</button><button value="register">注册并登录</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

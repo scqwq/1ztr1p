@@ -71,6 +71,12 @@ flutter pub get
 flutter run
 ```
 
+#### 在浏览器里体验
+
+用 Chrome 或 Edge 打开 [web/index.html](web/index.html) 即可浏览示例行程。也可在仓库根目录运行 `python -m http.server 8765 --bind 127.0.0.1 --directory web`，再访问 `http://127.0.0.1:8765/`。
+
+使用 AI 对话时，先启动 Go 后端，在页面右上角选择「连接后端」，填写服务实际监听的地址和简旅账号，也可以注册新账号。登录后支持连续提问；刷新页面后需重新登录。Android 完整客户端位于 [app/lib](app/lib)。
+
 ### 🤝 贡献指南
 
 1. Fork 本仓库
