@@ -72,6 +72,8 @@ func ToolsCatalog(cache database.ToolResultCache, agentCfg config.AgentConfig, m
 		}
 		mcpTools = nil
 		cleanup = func() {}
+	} else if logger != nil {
+		logger.Info("rail_mcp_ready", slog.Int("tools", len(mcpTools)))
 	}
 	if cleanup == nil {
 		cleanup = func() {}

@@ -19,6 +19,7 @@ app/                    # Flutter Android client
 web/                    # Browser client
 server/                 # Go Gin backend and Eino agent service
 server/cmd/server/      # Server entrypoint
+server/mcp/12306/       # Locked Node dependencies for the local 12306 MCP
 server/internal/        # Server application code
 server/docs/swagger/    # Generated Swagger artifacts
 scripts/                # Repository setup scripts
@@ -79,6 +80,8 @@ go run .
 ```
 
 The server reads `.env` from the repository root or current directory. Required values include `OPENAI_API_KEY`, `POSTGRES_DSN`, and `JWT_SECRET`. `REDIS_URL` is optional for cache and rate limiting. `SERVER_PORT` defaults from configuration and can also be overridden with `go run . -port 18080`.
+
+Install 12306 MCP with `npm ci --prefix mcp/12306` from `server/`. Use Node.js 24 to match the Docker runtime. Keep its package lock in Git. Start the backend from `server/` so it can find the installed entry point. The Docker build installs the same dependencies.
 
 For the Flutter client:
 

@@ -31,7 +31,7 @@
 
 外部实时数据当前通过可选 MCP 扩展进入工具目录：
 
-- 12306 MCP：通过 `npx -y 12306-mcp` 启动，用于真实火车票相关查询。
+- 12306 MCP：`server/mcp/12306` 锁定 `12306-mcp` 版本。在 `server/` 下运行 `npm ci --prefix mcp/12306` 后，Go 用 `node` 启动本地程序，用于真实火车票查询。
 - ModelScope RollingGo MCP：用于酒店、住宿和酒店预订类实时数据。
 - ModelScope VariFlight MCP：用于航班、票价、航班状态和中转类实时数据。
 

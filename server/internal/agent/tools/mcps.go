@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -23,11 +25,32 @@ const (
 )
 
 func New12306MCPTools(ctx context.Context) ([]tool.BaseTool, func(), error) {
-	cli, err := client.NewStdioMCPClient("npx", nil, "-y", "12306-mcp")
+	cli, err := new12306MCPClient()
 	if err != nil {
-		return nil, nil, fmt.Errorf("create stdio mcp client: %w", err)
+		return nil, nil, err
 	}
-	return initializeMCPTools(ctx, cli)
+	initCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return initializeMCPTools(initCtx, cli)
+}
+
+func new12306MCPClient() (*client.Client, error) {
+	entry, err := filepath.Abs(filepath.Join("mcp", "12306", "node_modules", "12306-mcp", "build", "index.js"))
+	if err != nil {
+		return nil, fmt.Errorf("resolve 12306 MCP entry point: %w", err)
+	}
+	info, err := os.Stat(entry)
+	if err != nil {
+		return nil, fmt.Errorf("open 12306 MCP entry point (run npm ci --prefix mcp/12306 from server): %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("12306 MCP entry point is not a regular file: %s", entry)
+	}
+	cli, err := client.NewStdioMCPClient("node", nil, entry)
+	if err != nil {
+		return nil, fmt.Errorf("launch 12306 MCP with Node.js: %w", err)
+	}
+	return cli, nil
 }
 
 func NewModelScopeMCPTools(ctx context.Context, cfg config.ModelScopeConfig, logger *slog.Logger) ([]tool.BaseTool, func(), error) {

@@ -1,0 +1,8 @@
+{
+  "name": "1ztrip-mcp-12306",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "12306-mcp": "0.3.10"
+  }
+}

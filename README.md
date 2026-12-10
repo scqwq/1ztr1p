@@ -33,6 +33,7 @@
 | 依赖    | 版本要求 | 下载地址                                                                     |
 | ------- | -------- | ---------------------------------------------------------------------------- |
 | Go      | 1.25.5+  | [go.dev/dl](https://go.dev/dl)                                               |
+| Node.js | 24（12306 MCP） | [nodejs.org](https://nodejs.org/) |
 | Flutter | 3.41+    | [docs.flutter.dev/get-started](https://docs.flutter.dev/get-started/install) |
 
 #### 第一步：克隆项目
@@ -52,12 +53,23 @@ cd server
 
 # 安装依赖
 go mod tidy
+npm ci --prefix mcp/12306
 
 # 启动服务，端口由 .env 中的 SERVER_PORT 指定
 go run .
 ```
 
 使用示例配置时，API 地址为 `http://localhost:18080`。
+
+换机器时，在 `server/` 重新运行 `npm ci --prefix mcp/12306`。Go 启动后会直接通过 Node.js 运行项目内已安装的查票工具。Docker 部署在仓库根目录构建 `docker build -f server/Dockerfile -t 1ztrip .`，构建时会安装相同版本的依赖，运行时仍按现有部署配置提供 `.env` 和可连接的 PostgreSQL。
+
+Windows 下可以在 `server/` 使用 PowerShell 进行一次真实余票查询验证：
+
+```powershell
+$env:RAIL_MCP_INTEGRATION = "1"
+go test -count=1 -v ./internal/agent/tools -run '^Test12306MCPTicketSearchIntegration$'
+Remove-Item Env:RAIL_MCP_INTEGRATION
+```
 
 #### 第三步：启动 Flutter 客户端
 

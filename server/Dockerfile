@@ -15,15 +15,23 @@ COPY server/ .
 COPY web/ /build/web/
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /build/1ztrip-server .
 
-# ============ Runtime Stage ============
-FROM alpine:latest
+# ============ 12306 MCP Dependencies ============
+FROM node:24-alpine AS rail-deps
 
-RUN apk add --no-cache ca-certificates tzdata nodejs npm
+WORKDIR /rail-mcp
+COPY server/mcp/12306/package.json server/mcp/12306/package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+
+# ============ Runtime Stage ============
+FROM node:24-alpine
+
+RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
 
 # Copy the binary
 COPY --from=builder /build/1ztrip-server ./server
+COPY --from=rail-deps /rail-mcp/node_modules ./mcp/12306/node_modules
 
 # Copy .env.example as a reference (real .env should be mounted at runtime)
 COPY .env.example .
