@@ -75,7 +75,7 @@ func Main() {
 		}
 	}()
 
-	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, cfg.Agent, cfg.DynamicSkillLoader, cfg.ModelScope, db, redisClient, logger)
+	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, cfg.Agent, cfg.DynamicSkillLoader, cfg.ExternalMCP, db, redisClient, logger)
 	if err != nil {
 		logger.Error("create chat agent failed", slog.Any("error", err))
 		os.Exit(1)

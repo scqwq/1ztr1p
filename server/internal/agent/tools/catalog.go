@@ -13,9 +13,9 @@ import (
 )
 
 var new12306MCPTools = New12306MCPTools
-var newModelScopeMCPTools = NewModelScopeMCPTools
+var newExternalMCPTools = NewExternalMCPTools
 
-func ToolsCatalog(cache database.ToolResultCache, agentCfg config.AgentConfig, modelScopeCfg config.ModelScopeConfig, logger *slog.Logger) ([]tool.BaseTool, func(), error) {
+func ToolsCatalog(cache database.ToolResultCache, agentCfg config.AgentConfig, externalCfg config.ExternalMCPConfig, logger *slog.Logger) ([]tool.BaseTool, func(), error) {
 	citySearchTool, err := NewCityInfoTool()
 	if err != nil {
 		return nil, nil, err
@@ -78,26 +78,26 @@ func ToolsCatalog(cache database.ToolResultCache, agentCfg config.AgentConfig, m
 	if cleanup == nil {
 		cleanup = func() {}
 	}
-	modelScopeTools, modelScopeCleanup, err := newModelScopeMCPTools(context.Background(), modelScopeCfg, logger)
+	externalTools, externalCleanup, err := newExternalMCPTools(context.Background(), externalCfg, logger)
 	if err != nil {
 		if logger != nil {
-			logger.Warn("optional_mcp_tools_unavailable", slog.String("source", "modelscope"), slog.Any("error", err))
+			logger.Warn("optional_mcp_tools_unavailable", slog.String("source", "external"), slog.Any("error", err))
 		}
-		modelScopeTools = nil
-		modelScopeCleanup = func() {}
+		externalTools = nil
+		externalCleanup = func() {}
 	}
-	if modelScopeCleanup == nil {
-		modelScopeCleanup = func() {}
+	if externalCleanup == nil {
+		externalCleanup = func() {}
 	}
 	cleanupAll := func() {
 		cleanup()
-		modelScopeCleanup()
+		externalCleanup()
 	}
 
-	toolsCatalog := make([]tool.BaseTool, 0, len(baseTools)+len(mcpTools)+len(modelScopeTools))
+	toolsCatalog := make([]tool.BaseTool, 0, len(baseTools)+len(mcpTools)+len(externalTools))
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, baseTools, logger)
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, mcpTools, logger)
-	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, modelScopeTools, logger)
+	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, externalTools, logger)
 	toolsCatalog = database.WrapToolResultCachedTools(toolsCatalog, cache, logger, conversationIDFromContext, database.ToolRuntimePolicy{
 		MaxAttempts:    agentCfg.ToolMaxAttempts,
 		TimeoutPerCall: time.Duration(agentCfg.ToolTimeoutSeconds) * time.Second,

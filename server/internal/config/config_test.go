@@ -12,7 +12,6 @@ func TestLoadReadsMCPConfigWithDefaults(t *testing.T) {
 	writeTestEnv(t, tmp, []byte(`OPENAI_API_KEY=openai-test
 POSTGRES_DSN=postgres://user:pass@localhost:5432/db
 JWT_SECRET=secret-test
-MODELSCOPE_TOKEN=modelscope-test
 ROLLINGGO_KEY=rollinggo-test
 MODELSCOPE_MCP_TIMEOUT_SECONDS=not-a-number
 AMAP_API_KEY=amap-web-test
@@ -25,26 +24,26 @@ AGENT_TOOL_MAX_ATTEMPTS=4
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if cfg.ModelScope.Token != "modelscope-test" {
-		t.Fatalf("ModelScope.Token = %q, want modelscope-test", cfg.ModelScope.Token)
+	if cfg.ExternalMCP.RollingGoKey != "rollinggo-test" {
+		t.Fatalf("RollingGoKey = %q, want rollinggo-test", cfg.ExternalMCP.RollingGoKey)
 	}
-	if cfg.ModelScope.RollingGoKey != "rollinggo-test" {
-		t.Fatalf("RollingGoKey = %q, want rollinggo-test", cfg.ModelScope.RollingGoKey)
+	if cfg.ExternalMCP.RollingGoHotelMCPURL != "https://mcp.rollinggo.cn/mcp" {
+		t.Fatalf("RollingGoHotelMCPURL = %q, want default", cfg.ExternalMCP.RollingGoHotelMCPURL)
 	}
-	if cfg.ModelScope.RollingGoHotelMCPURL != "https://mcp.rollinggo.cn/mcp" {
-		t.Fatalf("RollingGoHotelMCPURL = %q, want default", cfg.ModelScope.RollingGoHotelMCPURL)
+	if cfg.ExternalMCP.RollingGoFlightMCPURL != "" || cfg.ExternalMCP.RollingGoFlightKey != "" {
+		t.Fatal("RollingGo flight must remain unconfigured by default")
 	}
-	if cfg.ModelScope.RollingGoFlightMCPURL != "https://mcp.rollinggo.cn/mcp/flight" {
-		t.Fatalf("RollingGoFlightMCPURL = %q, want default", cfg.ModelScope.RollingGoFlightMCPURL)
+	if cfg.ExternalMCP.VariFlightMCPURL != "https://ai.variflight.com/servers/aviation/mcp" {
+		t.Fatalf("VariFlightMCPURL = %q, want official default", cfg.ExternalMCP.VariFlightMCPURL)
 	}
-	if cfg.ModelScope.VariFlightMCPURL != "" {
-		t.Fatalf("VariFlightMCPURL = %q, want empty default", cfg.ModelScope.VariFlightMCPURL)
+	if cfg.ExternalMCP.AmapMCPURL != "https://mcp.amap.com/mcp" {
+		t.Fatalf("AmapMCPURL = %q, want official default", cfg.ExternalMCP.AmapMCPURL)
 	}
-	if cfg.ModelScope.AmapMCPURL != "" {
-		t.Fatalf("AmapMCPURL = %q, want empty default", cfg.ModelScope.AmapMCPURL)
+	if cfg.ExternalMCP.VariFlightAPIKey != "" || cfg.ExternalMCP.AmapMapsAPIKey != "" {
+		t.Fatal("Official MCP keys must remain empty by default")
 	}
-	if cfg.ModelScope.MCPTimeoutSeconds != 30 {
-		t.Fatalf("MCPTimeoutSeconds = %d, want 30", cfg.ModelScope.MCPTimeoutSeconds)
+	if cfg.ExternalMCP.MCPTimeoutSeconds != 30 {
+		t.Fatalf("MCPTimeoutSeconds = %d, want 30", cfg.ExternalMCP.MCPTimeoutSeconds)
 	}
 	if cfg.Amap.APIKey != "amap-web-test" {
 		t.Fatalf("Amap.APIKey = %q, want amap-web-test", cfg.Amap.APIKey)
@@ -75,14 +74,17 @@ func TestLoadReadsMCPOverrides(t *testing.T) {
 	writeTestEnv(t, tmp, []byte(`OPENAI_API_KEY=openai-test
 POSTGRES_DSN=postgres://user:pass@localhost:5432/db
 JWT_SECRET=secret-test
-MODELSCOPE_TOKEN=modelscope-test
 ROLLINGGO_KEY=rollinggo-test
+ROLLINGGO_FLIGHT_KEY=rollinggo-flight-test
 ROLLINGGO_HOTEL_MCP_URL=https://example.com/rollinggo/hotel
 ROLLINGGO_FLIGHT_MCP_URL=https://example.com/rollinggo/flight
 AMAP_URL=https://example.com/amap/mcp
+AMAP_MAPS_API_KEY=amap-mcp-test
 AMAP_API_KEY=amap-web-key
 VARIFLIGHT_URL=https://example.com/variflight/mcp
-MODELSCOPE_MCP_TIMEOUT_SECONDS=45
+VARIFLIGHT_API_KEY=variflight-test
+MCP_TIMEOUT_SECONDS=45
+MODELSCOPE_MCP_TIMEOUT_SECONDS=12
 AGENT_TOOL_TIMEOUT_SECONDS=9
 AGENT_TOOL_MAX_ATTEMPTS=6
 OPENAI_FALLBACK_2_API_KEY=fallback2-key
@@ -105,23 +107,27 @@ DYNAMIC_SKILL_LOADER_TOP_K=2
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if cfg.ModelScope.RollingGoHotelMCPURL != "https://example.com/rollinggo/hotel" {
-		t.Fatalf("RollingGoHotelMCPURL = %q", cfg.ModelScope.RollingGoHotelMCPURL)
+	if cfg.ExternalMCP.RollingGoHotelMCPURL != "https://example.com/rollinggo/hotel" {
+		t.Fatalf("RollingGoHotelMCPURL = %q", cfg.ExternalMCP.RollingGoHotelMCPURL)
 	}
-	if cfg.ModelScope.RollingGoFlightMCPURL != "https://example.com/rollinggo/flight" {
-		t.Fatalf("RollingGoFlightMCPURL = %q", cfg.ModelScope.RollingGoFlightMCPURL)
+	if cfg.ExternalMCP.RollingGoFlightMCPURL != "https://example.com/rollinggo/flight" {
+		t.Fatalf("RollingGoFlightMCPURL = %q", cfg.ExternalMCP.RollingGoFlightMCPURL)
 	}
-	if cfg.ModelScope.VariFlightMCPURL != "https://example.com/variflight/mcp" {
-		t.Fatalf("VariFlightMCPURL = %q", cfg.ModelScope.VariFlightMCPURL)
+	if cfg.ExternalMCP.VariFlightMCPURL != "https://example.com/variflight/mcp" {
+		t.Fatalf("VariFlightMCPURL = %q", cfg.ExternalMCP.VariFlightMCPURL)
 	}
-	if cfg.ModelScope.AmapMCPURL != "https://example.com/amap/mcp" {
-		t.Fatalf("AmapMCPURL = %q", cfg.ModelScope.AmapMCPURL)
+	if cfg.ExternalMCP.AmapMCPURL != "https://example.com/amap/mcp" {
+		t.Fatalf("AmapMCPURL = %q", cfg.ExternalMCP.AmapMCPURL)
+	}
+	if cfg.ExternalMCP.RollingGoKey != "rollinggo-test" || cfg.ExternalMCP.RollingGoFlightKey != "rollinggo-flight-test" ||
+		cfg.ExternalMCP.VariFlightAPIKey != "variflight-test" || cfg.ExternalMCP.AmapMapsAPIKey != "amap-mcp-test" {
+		t.Fatal("External MCP credentials did not load from their individual environment variables")
 	}
 	if cfg.Amap.APIKey != "amap-web-key" {
 		t.Fatalf("Amap.APIKey = %q", cfg.Amap.APIKey)
 	}
-	if cfg.ModelScope.MCPTimeoutSeconds != 45 {
-		t.Fatalf("MCPTimeoutSeconds = %d, want 45", cfg.ModelScope.MCPTimeoutSeconds)
+	if cfg.ExternalMCP.MCPTimeoutSeconds != 45 {
+		t.Fatalf("MCPTimeoutSeconds = %d, want 45", cfg.ExternalMCP.MCPTimeoutSeconds)
 	}
 	if cfg.Agent.ToolTimeoutSeconds != 9 {
 		t.Fatalf("ToolTimeoutSeconds = %d, want 9", cfg.Agent.ToolTimeoutSeconds)
@@ -185,13 +191,16 @@ func clearConfigEnv(t *testing.T) {
 		"OPENAI_ROUTE_TIMEOUT_SECONDS",
 		"POSTGRES_DSN",
 		"JWT_SECRET",
-		"MODELSCOPE_TOKEN",
 		"ROLLINGGO_KEY",
+		"ROLLINGGO_FLIGHT_KEY",
 		"ROLLINGGO_HOTEL_MCP_URL",
 		"ROLLINGGO_FLIGHT_MCP_URL",
 		"AMAP_URL",
+		"AMAP_MAPS_API_KEY",
 		"AMAP_API_KEY",
 		"VARIFLIGHT_URL",
+		"VARIFLIGHT_API_KEY",
+		"MCP_TIMEOUT_SECONDS",
 		"MODELSCOPE_MCP_TIMEOUT_SECONDS",
 		"AGENT_TOOL_TIMEOUT_SECONDS",
 		"AGENT_TOOL_MAX_ATTEMPTS",

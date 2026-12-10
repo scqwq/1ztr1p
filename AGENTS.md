@@ -10,7 +10,7 @@
 - Backend & Server: Go 1.25.5, Gin, GORM, PostgreSQL, Redis in `server/`
 - Agent Framework: CloudWeGo Eino and Eino MCP tooling
 - API Documentation: Swagger generated under `server/docs/swagger/`
-- External tools: QWeather, optional 12306 MCP, optional ModelScope MCP services
+- External tools: QWeather, optional 12306, RollingGo, VariFlight, and AMap MCP services
 
 ## Project Structure
 
@@ -127,6 +127,7 @@ cd server
 - Keep newly written code comments in English. Existing Chinese comments may remain.
 - Keep handler-facing JSON APIs inside the custom response envelope unless the endpoint is explicitly OpenAI-compatible chat success output.
 - Preserve graceful degradation for optional Redis and optional MCP integrations.
+- Use a separate credential for each remote MCP provider. Keep credentials out of git, client configuration, and logs.
 - Do not make Agent tools invent live travel inventory. When live data is missing, stale, or inconsistent, expose uncertainty in the answer.
 
 ## Journey Planning Rules

@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
@@ -18,10 +21,10 @@ import (
 )
 
 const (
-	modelScopeVariFlightName = "variflight"
-	modelScopeAmapName       = "amap"
-	rollingGoHotelName       = "rollinggo-hotel"
-	rollingGoFlightName      = "rollinggo-flight"
+	variFlightName      = "variflight"
+	amapName            = "amap"
+	rollingGoHotelName  = "rollinggo-hotel"
+	rollingGoFlightName = "rollinggo-flight"
 )
 
 func New12306MCPTools(ctx context.Context) ([]tool.BaseTool, func(), error) {
@@ -53,22 +56,13 @@ func new12306MCPClient() (*client.Client, error) {
 	return cli, nil
 }
 
-func NewModelScopeMCPTools(ctx context.Context, cfg config.ModelScopeConfig, logger *slog.Logger) ([]tool.BaseTool, func(), error) {
+func NewExternalMCPTools(ctx context.Context, cfg config.ExternalMCPConfig, logger *slog.Logger) ([]tool.BaseTool, func(), error) {
 	timeout := time.Duration(cfg.MCPTimeoutSeconds) * time.Second
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
 
-	servers := []struct {
-		name  string
-		url   string
-		token string
-	}{
-		{name: rollingGoHotelName, url: strings.TrimSpace(cfg.RollingGoHotelMCPURL), token: strings.TrimSpace(cfg.RollingGoKey)},
-		{name: rollingGoFlightName, url: strings.TrimSpace(cfg.RollingGoFlightMCPURL), token: strings.TrimSpace(cfg.RollingGoKey)},
-		{name: modelScopeVariFlightName, url: strings.TrimSpace(cfg.VariFlightMCPURL), token: strings.TrimSpace(cfg.Token)},
-		{name: modelScopeAmapName, url: strings.TrimSpace(cfg.AmapMCPURL), token: strings.TrimSpace(cfg.Token)},
-	}
+	servers := externalMCPServers(cfg)
 
 	allTools := make([]tool.BaseTool, 0)
 	cleanups := make([]func(), 0, len(servers))
@@ -79,14 +73,14 @@ func NewModelScopeMCPTools(ctx context.Context, cfg config.ModelScopeConfig, log
 			}
 			continue
 		}
-		if server.token == "" {
+		if server.key == "" {
 			if logger != nil {
-				logger.WarnContext(ctx, "mcp_skipped", slog.String("source", server.name), slog.String("reason", "token is empty"))
+				logger.InfoContext(ctx, "mcp_skipped", slog.String("source", server.name), slog.String("reason", "API key is empty"))
 			}
 			continue
 		}
 
-		mcpTools, cleanup, err := newStreamableHTTPMCPServerTools(ctx, server.name, server.url, server.token, timeout)
+		mcpTools, cleanup, err := newStreamableHTTPMCPServerTools(ctx, server, timeout)
 		if err != nil {
 			if logger != nil {
 				logger.WarnContext(ctx, "mcp_unavailable", slog.String("source", server.name), slog.Any("error", err))
@@ -94,6 +88,9 @@ func NewModelScopeMCPTools(ctx context.Context, cfg config.ModelScopeConfig, log
 			continue
 		}
 		allTools = append(allTools, mcpTools...)
+		if logger != nil {
+			logger.InfoContext(ctx, "mcp_ready", slog.String("source", server.name), slog.Int("tools", len(mcpTools)))
+		}
 		if cleanup != nil {
 			cleanups = append(cleanups, cleanup)
 		}
@@ -106,18 +103,89 @@ func NewModelScopeMCPTools(ctx context.Context, cfg config.ModelScopeConfig, log
 	}, nil
 }
 
-func newStreamableHTTPMCPServerTools(ctx context.Context, name string, url string, token string, timeout time.Duration) ([]tool.BaseTool, func(), error) {
+type externalMCPServer struct {
+	name string
+	url  string
+	key  string
+}
+
+func externalMCPServers(cfg config.ExternalMCPConfig) []externalMCPServer {
+	return []externalMCPServer{
+		{name: rollingGoHotelName, url: strings.TrimSpace(cfg.RollingGoHotelMCPURL), key: strings.TrimSpace(cfg.RollingGoKey)},
+		{name: rollingGoFlightName, url: strings.TrimSpace(cfg.RollingGoFlightMCPURL), key: strings.TrimSpace(cfg.RollingGoFlightKey)},
+		{name: variFlightName, url: strings.TrimSpace(cfg.VariFlightMCPURL), key: strings.TrimSpace(cfg.VariFlightAPIKey)},
+		{name: amapName, url: strings.TrimSpace(cfg.AmapMCPURL), key: strings.TrimSpace(cfg.AmapMapsAPIKey)},
+	}
+}
+
+type mcpHTTPTransport struct {
+	authHeader string
+	authValue  string
+	amapKey    string
+	lastStatus atomic.Int32
+}
+
+func (t *mcpHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// Apply credentials to every MCP request, including session cleanup.
+	req = req.Clone(req.Context())
+	if t.authHeader != "" {
+		req.Header.Set(t.authHeader, t.authValue)
+	}
+	if t.amapKey != "" {
+		// Keep the key out of the URL seen by the MCP client and http.Client errors.
+		query := req.URL.Query()
+		query.Set("key", t.amapKey)
+		req.URL.RawQuery = query.Encode()
+	}
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if resp != nil && req.Method == http.MethodPost && resp.StatusCode >= 400 {
+		t.lastStatus.Store(int32(resp.StatusCode))
+	}
+	return resp, err
+}
+
+func newStreamableHTTPMCPServerTools(ctx context.Context, server externalMCPServer, timeout time.Duration) ([]tool.BaseTool, func(), error) {
+	endpoint, err := url.Parse(server.url)
+	if err != nil || endpoint.Host == "" || endpoint.User != nil ||
+		(endpoint.Scheme != "https" && endpoint.Scheme != "http") {
+		return nil, nil, fmt.Errorf("%s MCP URL is invalid", server.name)
+	}
+	httpTransport := &mcpHTTPTransport{}
+	switch server.name {
+	case variFlightName:
+		httpTransport.authHeader = "X-API-Key"
+		httpTransport.authValue = server.key
+	case amapName:
+		httpTransport.amapKey = server.key
+	default:
+		httpTransport.authHeader = "Authorization"
+		httpTransport.authValue = "Bearer " + server.key
+	}
+	httpClient := &http.Client{
+		Timeout:   timeout,
+		Transport: httpTransport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	cli, err := client.NewStreamableHttpClient(
-		url,
-		transport.WithHTTPHeaders(map[string]string{
-			"Authorization": "Bearer " + token,
-		}),
-		transport.WithHTTPTimeout(timeout),
+		endpoint.String(),
+		transport.WithHTTPBasicClient(httpClient),
 	)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create %s streamable http mcp client: %w", name, err)
+		return nil, nil, fmt.Errorf("create %s MCP client: %w", server.name, err)
 	}
-	return initializeMCPTools(ctx, cli)
+	initCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	registered, cleanup, err := initializeMCPTools(initCtx, cli)
+	if err == nil {
+		return registered, cleanup, nil
+	}
+	if status := httpTransport.lastStatus.Load(); status != 0 {
+		return nil, nil, fmt.Errorf("%s MCP returned HTTP %d during setup", server.name, status)
+	}
+	message := strings.NewReplacer(server.key, "[redacted]", url.QueryEscape(server.key), "[redacted]").Replace(err.Error())
+	return nil, nil, fmt.Errorf("%s MCP setup failed: %s", server.name, message)
 }
 
 func initializeMCPTools(ctx context.Context, cli *client.Client) ([]tool.BaseTool, func(), error) {
@@ -134,7 +202,7 @@ func initializeMCPTools(ctx context.Context, cli *client.Client) ([]tool.BaseToo
 
 	if _, err := cli.Initialize(ctx, initReq); err != nil {
 		_ = cli.Close()
-		return nil, nil, fmt.Errorf("initialize stdio mcp client: %w", err)
+		return nil, nil, fmt.Errorf("initialize MCP client: %w", err)
 	}
 
 	tools, err := mcpp.GetTools(ctx, &mcpp.Config{Cli: cli})

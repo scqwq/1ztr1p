@@ -16,7 +16,7 @@ type Config struct {
 	Auth               AuthConfig
 	Agent              AgentConfig
 	DynamicSkillLoader DynamicSkillLoaderConfig
-	ModelScope         ModelScopeConfig
+	ExternalMCP        ExternalMCPConfig
 	Amap               AmapConfig
 }
 
@@ -74,13 +74,15 @@ type DynamicSkillLoaderConfig struct {
 	TopK                int
 }
 
-type ModelScopeConfig struct {
-	Token                 string
+type ExternalMCPConfig struct {
 	RollingGoKey          string
+	RollingGoFlightKey    string
 	RollingGoHotelMCPURL  string
 	RollingGoFlightMCPURL string
 	VariFlightMCPURL      string
+	VariFlightAPIKey      string
 	AmapMCPURL            string
+	AmapMapsAPIKey        string
 	MCPTimeoutSeconds     int
 }
 
@@ -157,14 +159,16 @@ func Load() (Config, error) {
 			TimeoutMilliseconds: envIntOrDefault("DYNAMIC_SKILL_LOADER_TIMEOUT_MS", 1200),
 			TopK:                envIntOrDefault("DYNAMIC_SKILL_LOADER_TOP_K", 1),
 		},
-		ModelScope: ModelScopeConfig{
-			Token:                 os.Getenv("MODELSCOPE_TOKEN"),
+		ExternalMCP: ExternalMCPConfig{
 			RollingGoKey:          os.Getenv("ROLLINGGO_KEY"),
+			RollingGoFlightKey:    os.Getenv("ROLLINGGO_FLIGHT_KEY"),
 			RollingGoHotelMCPURL:  envOrDefault("ROLLINGGO_HOTEL_MCP_URL", "https://mcp.rollinggo.cn/mcp"),
-			RollingGoFlightMCPURL: envOrDefault("ROLLINGGO_FLIGHT_MCP_URL", "https://mcp.rollinggo.cn/mcp/flight"),
-			VariFlightMCPURL:      envOrDefault("VARIFLIGHT_URL", ""),
-			AmapMCPURL:            envOrDefault("AMAP_URL", ""),
-			MCPTimeoutSeconds:     envIntOrDefault("MODELSCOPE_MCP_TIMEOUT_SECONDS", 30),
+			RollingGoFlightMCPURL: os.Getenv("ROLLINGGO_FLIGHT_MCP_URL"),
+			VariFlightMCPURL:      envOrDefault("VARIFLIGHT_URL", "https://ai.variflight.com/servers/aviation/mcp"),
+			VariFlightAPIKey:      os.Getenv("VARIFLIGHT_API_KEY"),
+			AmapMCPURL:            envOrDefault("AMAP_URL", "https://mcp.amap.com/mcp"),
+			AmapMapsAPIKey:        os.Getenv("AMAP_MAPS_API_KEY"),
+			MCPTimeoutSeconds:     envIntOrDefault("MCP_TIMEOUT_SECONDS", envIntOrDefault("MODELSCOPE_MCP_TIMEOUT_SECONDS", 30)),
 		},
 		Amap: AmapConfig{
 			APIKey: os.Getenv("AMAP_API_KEY"),

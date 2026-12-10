@@ -66,14 +66,14 @@ type EinoChatService struct {
 	streamRunner func(context.Context, []*schema.Message, chan ChatChunk, chan error)
 }
 
-func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, agentCfg config.AgentConfig, dynamicSkillCfg config.DynamicSkillLoaderConfig, modelScopeCfg config.ModelScopeConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
+func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, agentCfg config.AgentConfig, dynamicSkillCfg config.DynamicSkillLoaderConfig, externalCfg config.ExternalMCPConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
 	chatModel, err := newFailoverChatModel(ctx, openAICfg, logger)
 	if err != nil {
 		return nil, fmt.Errorf("create failover chat model: %w", err)
 	}
 	// 获取工具目录和清理函数
 	toolResultCache := database.NewRedisToolResultCache(redisClient, time.Duration(databaseCfg.RedisToolResultTTLMinutes)*time.Minute)
-	toolsCatalog, cleanup, err := tools.ToolsCatalog(toolResultCache, agentCfg, modelScopeCfg, logger)
+	toolsCatalog, cleanup, err := tools.ToolsCatalog(toolResultCache, agentCfg, externalCfg, logger)
 	if err != nil {
 		return nil, fmt.Errorf("create tools catalog: %w", err)
 	}

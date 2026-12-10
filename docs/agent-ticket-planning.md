@@ -32,10 +32,10 @@
 外部实时数据当前通过可选 MCP 扩展进入工具目录：
 
 - 12306 MCP：`server/mcp/12306` 锁定 `12306-mcp` 版本。在 `server/` 下运行 `npm ci --prefix mcp/12306` 后，Go 用 `node` 启动本地程序，用于真实火车票查询。
-- ModelScope RollingGo MCP：用于酒店、住宿和酒店预订类实时数据。
-- ModelScope VariFlight MCP：用于航班、票价、航班状态和中转类实时数据。
+- RollingGo MCP：酒店和航班使用独立的连接地址与凭证。
+- 飞常准 Aviation MCP：直接连接官方航班、票价和中转工具。
 
-MCP 初始化失败或 `MODELSCOPE_TOKEN` 缺失时，服务会记录 warning 并跳过对应工具，不阻塞后端启动。本地规划工具仍可工作，但不能把缺失实时数据的结果描述为确定库存。
+MCP 缺少配置或初始化失败时，服务会记录状态并跳过对应工具。本地规划工具仍可工作，缺失实时数据时应说明库存不确定。
 
 ## Agent 工作流
 
@@ -112,9 +112,9 @@ minimize(total_price_cny, total_minutes, transfer_count)
 
 触发词包括：`车票`、`火车票`、`高铁`、`动车`、`12306`、`中转`、`换乘`、`便宜票`、`抢票`、`train ticket`、`rail`。
 
-## ModelScope/MCP 使用边界
+## 外部 MCP 使用边界
 
-ModelScope MCP 已经不只是“后续扩展方向”，当前服务端会尝试接入：
+当前服务端按各供应商的独立凭证接入：
 
 - RollingGo：酒店、住宿、酒店预订相关实时数据。
 - VariFlight：航班、机票、航班状态、延误和航空中转相关实时数据。

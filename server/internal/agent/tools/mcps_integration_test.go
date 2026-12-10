@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,42 +82,33 @@ func Test12306MCPTicketSearchIntegration(t *testing.T) {
 		len(tickets), date, tickets[0].Train, tickets[0].Departure)
 }
 
-func TestModelScopeMCPToolsIntegration(t *testing.T) {
-	if os.Getenv("MODELSCOPE_MCP_INTEGRATION") != "1" {
-		t.Skip("set MODELSCOPE_MCP_INTEGRATION=1 to run ModelScope MCP integration test")
+func TestExternalMCPToolsIntegration(t *testing.T) {
+	if os.Getenv("EXTERNAL_MCP_INTEGRATION") != "1" {
+		t.Skip("set EXTERNAL_MCP_INTEGRATION=1 to test the configured external MCP services")
 	}
-	if err := config.LoadEnv(); err != nil {
-		t.Fatalf("LoadEnv() error = %v", err)
-	}
-	cfg := config.ModelScopeConfig{
-		Token:                 os.Getenv("MODELSCOPE_TOKEN"),
-		RollingGoKey:          os.Getenv("ROLLINGGO_KEY"),
-		RollingGoHotelMCPURL:  envOrDefaultForTest("ROLLINGGO_HOTEL_MCP_URL", "https://mcp.rollinggo.cn/mcp"),
-		RollingGoFlightMCPURL: envOrDefaultForTest("ROLLINGGO_FLIGHT_MCP_URL", "https://mcp.rollinggo.cn/mcp/flight"),
-		VariFlightMCPURL:      os.Getenv("VARIFLIGHT_URL"),
-		AmapMCPURL:            os.Getenv("AMAP_URL"),
-		MCPTimeoutSeconds:     30,
-	}
-	if cfg.Token == "" {
-		t.Fatal("MODELSCOPE_TOKEN is required")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
-	mcpTools, cleanup, err := NewModelScopeMCPTools(ctx, cfg, slog.Default())
+	t.Chdir(filepath.Join("..", "..", ".."))
+	cfg, err := config.Load()
 	if err != nil {
-		t.Fatalf("NewModelScopeMCPTools() error = %v", err)
+		t.Fatalf("load configuration: %v", err)
 	}
-	defer cleanup()
-	if len(mcpTools) == 0 {
-		t.Fatal("NewModelScopeMCPTools() returned no tools")
+	timeout := time.Duration(cfg.ExternalMCP.MCPTimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 30 * time.Second
 	}
-}
-
-func envOrDefaultForTest(key string, fallback string) string {
-	value := os.Getenv(key)
-	if value == "" {
-		return fallback
+	for _, server := range externalMCPServers(cfg.ExternalMCP) {
+		t.Run(server.name, func(t *testing.T) {
+			if server.url == "" || server.key == "" {
+				t.Skip("MCP URL or API key is missing")
+			}
+			catalog, cleanup, err := newStreamableHTTPMCPServerTools(context.Background(), server, timeout)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanup()
+			if len(catalog) == 0 {
+				t.Fatal("no tools were registered")
+			}
+			t.Logf("%d tools registered", len(catalog))
+		})
 	}
-	return value
 }

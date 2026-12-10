@@ -35,7 +35,7 @@
 - 城市搜索、实时天气、天气预报工具。
 - 车票规划本地工具：`write_plan`、`search_direct_tickets`、`find_split_ticket_plans`、`validate_ticket_plan`。
 - 12306 MCP 可选工具接入。
-- ModelScope MCP 可选工具接入：RollingGo 酒店/住宿、VariFlight 航班/航空。
+- 外部 MCP 可选接入：飞常准、高德官方直连，以及独立配置的 RollingGo 酒店与航班。
 - 工具结果缓存、panic safety、工具错误 observation 包装。
 - Prompt 明确要求不编造实时库存、价格、票量、航班或酒店可用性。
 
@@ -82,5 +82,4 @@
 仍需注意：
 
 - 根目录 `README.md`、`app/README.md`、`server/README.md` 仍可进一步补充，但本轮未修改。
-- `.env.example` 当前没有覆盖所有可选 ModelScope 配置；本轮按计划不修改配置示例。
 - 修改接口后应同步更新 Swagger 注解、重新生成 `server/docs/swagger/`，并检查 `docs/chat-api.md` 是否需要更新。

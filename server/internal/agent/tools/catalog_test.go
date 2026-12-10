@@ -24,29 +24,29 @@ func (f catalogFakeTool) InvokableRun(context.Context, string, ...tool.Option) (
 	return `{"ok":true}`, nil
 }
 
-func TestToolsCatalogSkipsModelScopeWhenTokenEmpty(t *testing.T) {
+func TestToolsCatalogKeepsBaseToolsWhenRemoteCatalogIsEmpty(t *testing.T) {
 	original12306 := new12306MCPTools
-	originalModelScope := newModelScopeMCPTools
-	modelScopeCalled := false
+	originalExternal := newExternalMCPTools
+	externalCalled := false
 	new12306MCPTools = func(context.Context) ([]tool.BaseTool, func(), error) {
 		return nil, func() {}, nil
 	}
-	newModelScopeMCPTools = func(context.Context, config.ModelScopeConfig, *slog.Logger) ([]tool.BaseTool, func(), error) {
-		modelScopeCalled = true
+	newExternalMCPTools = func(context.Context, config.ExternalMCPConfig, *slog.Logger) ([]tool.BaseTool, func(), error) {
+		externalCalled = true
 		return nil, func() {}, nil
 	}
 	defer func() {
 		new12306MCPTools = original12306
-		newModelScopeMCPTools = originalModelScope
+		newExternalMCPTools = originalExternal
 	}()
 
-	catalog, cleanup, err := ToolsCatalog(nil, config.AgentConfig{}, config.ModelScopeConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	catalog, cleanup, err := ToolsCatalog(nil, config.AgentConfig{}, config.ExternalMCPConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("ToolsCatalog() error = %v", err)
 	}
 	defer cleanup()
-	if !modelScopeCalled {
-		t.Fatal("newModelScopeMCPTools was not called")
+	if !externalCalled {
+		t.Fatal("newExternalMCPTools was not called")
 	}
 	if len(catalog) != 9 {
 		t.Fatalf("len(catalog) = %d, want 9 base tools", len(catalog))
@@ -59,8 +59,8 @@ func TestToolsCatalogSkipsModelScopeWhenTokenEmpty(t *testing.T) {
 	}
 }
 
-func TestNewModelScopeMCPToolsSkipsWhenTokenEmpty(t *testing.T) {
-	mcpTools, cleanup, err := NewModelScopeMCPTools(context.Background(), config.ModelScopeConfig{
+func TestNewExternalMCPToolsSkipsWhenKeysAreEmpty(t *testing.T) {
+	mcpTools, cleanup, err := NewExternalMCPTools(context.Background(), config.ExternalMCPConfig{
 		RollingGoHotelMCPURL:  "https://example.com/rollinggo/mcp",
 		RollingGoFlightMCPURL: "https://example.com/rollinggo/flight",
 		VariFlightMCPURL:      "https://example.com/variflight/mcp",
@@ -68,7 +68,7 @@ func TestNewModelScopeMCPToolsSkipsWhenTokenEmpty(t *testing.T) {
 		MCPTimeoutSeconds:     1,
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
-		t.Fatalf("NewModelScopeMCPTools() error = %v", err)
+		t.Fatalf("NewExternalMCPTools() error = %v", err)
 	}
 	if cleanup == nil {
 		t.Fatal("cleanup is nil")
@@ -79,9 +79,9 @@ func TestNewModelScopeMCPToolsSkipsWhenTokenEmpty(t *testing.T) {
 	}
 }
 
-func TestNewModelScopeMCPToolsSkipsRollingGoWhenKeyEmpty(t *testing.T) {
-	mcpTools, cleanup, err := NewModelScopeMCPTools(context.Background(), config.ModelScopeConfig{
-		Token:                 "modelscope-token",
+func TestNewExternalMCPToolsSkipsRollingGoWhenKeyEmpty(t *testing.T) {
+	mcpTools, cleanup, err := NewExternalMCPTools(context.Background(), config.ExternalMCPConfig{
+		VariFlightAPIKey:      "variflight-test",
 		RollingGoHotelMCPURL:  "https://mcp.rollinggo.cn/mcp",
 		RollingGoFlightMCPURL: "https://mcp.rollinggo.cn/mcp/flight",
 		VariFlightMCPURL:      "",
@@ -89,7 +89,7 @@ func TestNewModelScopeMCPToolsSkipsRollingGoWhenKeyEmpty(t *testing.T) {
 		MCPTimeoutSeconds:     1,
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
-		t.Fatalf("NewModelScopeMCPTools() error = %v", err)
+		t.Fatalf("NewExternalMCPTools() error = %v", err)
 	}
 	if cleanup == nil {
 		t.Fatal("cleanup is nil")
@@ -129,21 +129,21 @@ func countToolsByName(t *testing.T, catalog []tool.BaseTool, name string) int {
 	return count
 }
 
-func TestToolsCatalogAppendsModelScopeTools(t *testing.T) {
+func TestToolsCatalogAppendsExternalMCPTools(t *testing.T) {
 	original12306 := new12306MCPTools
-	originalModelScope := newModelScopeMCPTools
+	originalExternal := newExternalMCPTools
 	new12306MCPTools = func(context.Context) ([]tool.BaseTool, func(), error) {
 		return nil, func() {}, nil
 	}
-	newModelScopeMCPTools = func(context.Context, config.ModelScopeConfig, *slog.Logger) ([]tool.BaseTool, func(), error) {
-		return []tool.BaseTool{catalogFakeTool{name: "modelscope-tool"}}, func() {}, nil
+	newExternalMCPTools = func(context.Context, config.ExternalMCPConfig, *slog.Logger) ([]tool.BaseTool, func(), error) {
+		return []tool.BaseTool{catalogFakeTool{name: "external-tool"}}, func() {}, nil
 	}
 	defer func() {
 		new12306MCPTools = original12306
-		newModelScopeMCPTools = originalModelScope
+		newExternalMCPTools = originalExternal
 	}()
 
-	catalog, cleanup, err := ToolsCatalog(nil, config.AgentConfig{}, config.ModelScopeConfig{Token: "test-token"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	catalog, cleanup, err := ToolsCatalog(nil, config.AgentConfig{}, config.ExternalMCPConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("ToolsCatalog() error = %v", err)
 	}
@@ -152,13 +152,13 @@ func TestToolsCatalogAppendsModelScopeTools(t *testing.T) {
 	found := false
 	for _, baseTool := range catalog {
 		info, err := baseTool.Info(context.Background())
-		if err != nil || info == nil || info.Name != "modelscope-tool" {
+		if err != nil || info == nil || info.Name != "external-tool" {
 			continue
 		}
 		found = true
 		invokable, ok := baseTool.(tool.InvokableTool)
 		if !ok {
-			t.Fatal("modelscope tool does not implement InvokableTool after wrapping")
+			t.Fatal("external MCP tool does not implement InvokableTool after wrapping")
 		}
 		result, err := invokable.InvokableRun(context.Background(), `{}`)
 		if err != nil {
@@ -169,25 +169,25 @@ func TestToolsCatalogAppendsModelScopeTools(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("modelscope tool was not registered")
+		t.Fatal("external MCP tool was not registered")
 	}
 }
 
 func TestToolsCatalogSkipsDuplicateToolNames(t *testing.T) {
 	original12306 := new12306MCPTools
-	originalModelScope := newModelScopeMCPTools
+	originalExternal := newExternalMCPTools
 	new12306MCPTools = func(context.Context) ([]tool.BaseTool, func(), error) {
 		return []tool.BaseTool{catalogFakeTool{name: "shared-tool"}}, func() {}, nil
 	}
-	newModelScopeMCPTools = func(context.Context, config.ModelScopeConfig, *slog.Logger) ([]tool.BaseTool, func(), error) {
+	newExternalMCPTools = func(context.Context, config.ExternalMCPConfig, *slog.Logger) ([]tool.BaseTool, func(), error) {
 		return []tool.BaseTool{catalogFakeTool{name: "shared-tool"}}, func() {}, nil
 	}
 	defer func() {
 		new12306MCPTools = original12306
-		newModelScopeMCPTools = originalModelScope
+		newExternalMCPTools = originalExternal
 	}()
 
-	catalog, cleanup, err := ToolsCatalog(nil, config.AgentConfig{}, config.ModelScopeConfig{Token: "test-token"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	catalog, cleanup, err := ToolsCatalog(nil, config.AgentConfig{}, config.ExternalMCPConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("ToolsCatalog() error = %v", err)
 	}
