@@ -19,7 +19,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /build/1ztrip-server .
 FROM node:24-alpine AS rail-deps
 
 WORKDIR /rail-mcp
-COPY server/mcp/12306/package.json server/mcp/12306/package-lock.json ./
+COPY server/mcp/12306/.npmrc server/mcp/12306/package.json server/mcp/12306/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
 # ============ Runtime Stage ============

@@ -81,7 +81,7 @@ go run .
 
 The server reads `.env` from the repository root or current directory. Required values include `OPENAI_API_KEY`, `POSTGRES_DSN`, and `JWT_SECRET`. `REDIS_URL` is optional for cache and rate limiting. `SERVER_PORT` defaults from configuration and can also be overridden with `go run . -port 18080`.
 
-Install 12306 MCP with `npm ci --prefix mcp/12306` from `server/`. Use Node.js 24 to match the Docker runtime. Keep its package lock in Git. Start the backend from `server/` so it can find the installed entry point. The Docker build installs the same dependencies.
+Install 12306 MCP with `npm ci --prefix mcp/12306` from `server/`. The MCP project's `.npmrc` stores the install cache in `server/.npm-cache/` when run from there. Use Node.js 24 to match the Docker runtime. Keep its package lock in Git. Start the backend from `server/` so it can find the installed entry point. The Docker build installs the same dependencies.
 
 For the Flutter client:
 

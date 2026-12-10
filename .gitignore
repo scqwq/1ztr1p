@@ -17,6 +17,7 @@ profile.cov
 # Dependency directories (remove the comment below to include it)
 # vendor/
 server/mcp/**/node_modules/
+.npm-cache/
 
 # Go workspace file
 go.work

@@ -63,6 +63,8 @@ go run .
 
 换机器时，在 `server/` 重新运行 `npm ci --prefix mcp/12306`。Go 启动后会直接通过 Node.js 运行项目内已安装的查票工具。Docker 部署在仓库根目录构建 `docker build -f server/Dockerfile -t 1ztrip .`，构建时会安装相同版本的依赖，运行时仍按现有部署配置提供 `.env` 和可连接的 PostgreSQL。
 
+从 `server/` 执行上述 npm 命令时，依赖安装到 `mcp/12306/node_modules/`，下载缓存写入 `.npm-cache/`。可用 `npm.cmd --prefix mcp/12306 config get cache` 检查实际缓存路径。如果终端已设置 `npm_config_cache`，可以用 `npm.cmd ci --prefix mcp/12306 --cache .npm-cache` 在本次安装中显式指定项目缓存。
+
 Windows 下可以在 `server/` 使用 PowerShell 进行一次真实余票查询验证：
 
 ```powershell
