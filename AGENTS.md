@@ -127,6 +127,7 @@ cd server
 - Keep newly written code comments in English. Existing Chinese comments may remain.
 - Keep handler-facing JSON APIs inside the custom response envelope unless the endpoint is explicitly OpenAI-compatible chat success output.
 - Preserve graceful degradation for optional Redis and optional MCP integrations.
+- Return provider failures as tool errors so the Agent can continue. Keep HTTP requests cancellable and avoid SDK helpers that call `log.Fatal` or `os.Exit` during a tool call. The QWeather tools use the SDK to sign requests and handle HTTP errors in Go.
 - Use a separate credential for each remote MCP provider. Keep credentials out of git, client configuration, and logs.
 - Do not make Agent tools invent live travel inventory. When live data is missing, stale, or inconsistent, expose uncertainty in the answer.
 
