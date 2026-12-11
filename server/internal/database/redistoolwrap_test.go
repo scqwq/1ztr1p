@@ -56,6 +56,35 @@ func (f *fakeInvokableTool) InvokableRun(ctx context.Context, arguments string, 
 	return `{"fresh":true}`, nil
 }
 
+func TestWrapToolResultCachedToolsWorksWithoutRedis(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		waitForLimit bool
+		wantResult   string
+		wantRuns     int
+	}{
+		{name: "returns result", wantResult: `{"fresh":true}`, wantRuns: 1},
+		{name: "retains timeout and retry", waitForLimit: true, wantResult: `"ok":false`, wantRuns: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			baseTool := &fakeInvokableTool{blockUntilCtx: tc.waitForLimit}
+			cache := NewRedisToolResultCache(nil, time.Minute)
+			wrapped := WrapToolResultCachedTools([]tool.BaseTool{baseTool}, cache, nil, func(context.Context) (string, bool) {
+				return "conv-without-redis", true
+			}, ToolRuntimePolicy{MaxAttempts: 2, TimeoutPerCall: 10 * time.Millisecond})
+			result, err := wrapped[0].(tool.InvokableTool).InvokableRun(ctx, `{}`)
+			if err != nil || !strings.Contains(result, tc.wantResult) {
+				t.Fatalf("InvokableRun() = (%q, %v), want %q", result, err, tc.wantResult)
+			}
+			if baseTool.runCalls != tc.wantRuns {
+				t.Fatalf("tool runCalls = %d, want %d", baseTool.runCalls, tc.wantRuns)
+			}
+		})
+	}
+}
+
 func TestWrapToolResultCachedToolsReturnsCachedResultWithoutRunningTool(t *testing.T) {
 	cache := &fakeToolResultCache{
 		result: &CachedToolCallResult{

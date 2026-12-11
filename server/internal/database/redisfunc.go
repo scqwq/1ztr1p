@@ -53,7 +53,7 @@ func NewRedisToolResultCache(client *redis.Client, ttl time.Duration) *RedisTool
 }
 
 func (c *RedisToolResultCache) Save(ctx context.Context, result CachedToolCallResult) error {
-	return c.SaveWithTTL(ctx, result, c.ttl)
+	return c.SaveWithTTL(ctx, result, 0)
 }
 
 func (c *RedisToolResultCache) SaveWithTTL(ctx context.Context, result CachedToolCallResult, ttl time.Duration) error {
