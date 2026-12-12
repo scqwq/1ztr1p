@@ -203,7 +203,7 @@ byId("map-search").onsubmit = readable(async event => {
   if (!map) return;
   const query = byId("map-query").value.trim();
   if (!query) return;
-  const local = localPlaces.filter(place => place.name.includes(query));
+  const local = (journeyLayer.cities.length ? journeyLayer.cities : localPlaces).filter(place => place.name.includes(query));
   if (!state.user) {
     showPlaces(local);
     return status(local.length ? "本地地点" : "本地未找到。登录后可使用在线搜索。");
@@ -233,15 +233,13 @@ byId("draw").onclick = readable(async () => {
   map.getCanvas().style.cursor = "crosshair";
   status("选择起点，再选终点和两侧边界。");
 });
+document.addEventListener("trip:clear-map",resetMap);
 byId("clear-map").onclick = resetMap;
 byId("use-area").onclick = () => {
   if (picked.length !== 4) return;
   state.area = polygon(picked).map(({ lat, lng }) => ({ lat, lng }));
-  byId("plan-type").value = "ticket";
-  if (picked[0].name) byId("origin").value = picked[0].name;
-  if (picked[1].name) byId("destination").value = picked[1].name;
-  document.dispatchEvent(new Event("trip:apply-area"));
-  location.hash = "plans";
+  document.dispatchEvent(new Event("trip:route-area"));
+  status("已将选区应用到当前交通段。");
 };
 byId("locate").onclick = readable(async () => {
   if (!map) await openMap();

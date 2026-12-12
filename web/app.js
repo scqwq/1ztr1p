@@ -2,7 +2,9 @@ import { accountStorage, api, byId, integrated, node, notice, readable, state } 
 import { clearChat, refreshHistory, restoreChat } from "./chat.js";
 import { clearPlans, renderNotifications, refreshPlans } from "./plans.js";
 import { openMap, resetMap } from "./maps.js";
-import { openJourney, refreshSaved, resetJourneys } from "./journeys.js";
+import { openWorkspace, renderReview, resetWorkspace, work } from "./workspace.js";
+import "./journeys.js";
+import "./city-planner.js";
 
 const dialog = byId("connection");
 let taskRefresh;
@@ -13,9 +15,10 @@ function setUser(user, token = "") {
     resetMap();
     state.area = [];
     byId("plan-form").reset();
-    resetJourneys();
+
   }
   clearPlans();
+  resetWorkspace();
   state.user = user;
   state.token = token;
   state.mapKey = "";
@@ -70,15 +73,15 @@ async function navigate() {
     if (link.hash === "#" + page) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (page === "map") {
-    await Promise.all([readable(openMap)(), readable(openJourney)()]);
-  }
+  renderReview();
+  if (page === "map") void readable(openMap)();
+  if (page !== "profile") await openWorkspace();
   if (!state.user) {
     if (page === "profile") showLogin();
     return;
   }
-  if (page === "chat") await refreshHistory();
-  if (page === "home") await refreshSaved();
+  if (page === "chat" && work.id==="general") await refreshHistory();
+
   if (page === "plans") await refreshPlans();
   if (page === "profile") {
     await loadSettings();
@@ -137,6 +140,7 @@ byId("settings").onsubmit = event => {
   notice("设置已保存。");
 };
 
+document.addEventListener("trip:open-history",readable(refreshHistory));
 window.addEventListener("hashchange", readable(navigate));
 if (integrated) {
   try { setUser(await api("/auth/session")); }

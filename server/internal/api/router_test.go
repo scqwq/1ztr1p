@@ -91,6 +91,11 @@ func TestWebClientCanReachAuthAndChat(t *testing.T) {
 		{http.MethodPost, "/auth/register", http.StatusBadRequest},
 		{http.MethodPost, "/agent/v1/chat/completions", http.StatusUnauthorized},
 		{http.MethodGet, "/agent/conversations", http.StatusUnauthorized},
+		{http.MethodGet, "/agent/workspaces/new", http.StatusUnauthorized},
+		{http.MethodPut, "/agent/workspaces/new", http.StatusUnauthorized},
+		{http.MethodPost, "/agent/workspaces/new/assist", http.StatusUnauthorized},
+		{http.MethodPost, "/agent/workspaces/new/confirm", http.StatusUnauthorized},
+		{http.MethodPost, "/agent/workspaces/new/cancel", http.StatusUnauthorized},
 		{http.MethodGet, "/auth/session", http.StatusUnauthorized},
 		{http.MethodOptions, "/auth/login", http.StatusNoContent},
 	} {
@@ -115,7 +120,7 @@ func TestChatCompletionRoutesShareAuthenticatedHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	authService := newRouterTestAuthService(t)
 	token := registerRouterTestUser(t, authService)
-	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.AsyncPlanTask{})
 	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 	for _, path := range []string{"/v1/chat/completions", "/agent/v1/chat/completions"} {
@@ -156,7 +161,7 @@ func TestChatCompletionRoutesShareAuthenticatedHandler(t *testing.T) {
 func TestErrCodeRouteReturnsCatalog(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	authService := newRouterTestAuthService(t)
-	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.AsyncPlanTask{})
 	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/errcode", nil)
@@ -195,9 +200,12 @@ func TestErrCodeRouteReturnsCatalog(t *testing.T) {
 }
 
 func TestSwaggerUIAvailabilityFollowsMode(t *testing.T) {
+	t.Setenv(gin.EnvGinMode, "")
+	mode := gin.Mode()
+	t.Cleanup(func() { gin.SetMode(mode) })
 	t.Setenv("ENABLE_SWAGGER", "")
 	authService := newRouterTestAuthService(t)
-	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.AsyncPlanTask{})
 
 	t.Run("debug mode exposes swagger", func(t *testing.T) {
 		gin.SetMode(gin.DebugMode)
@@ -241,12 +249,12 @@ func TestPublicRoutesAreDocumentedInSwagger(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("ENABLE_SWAGGER", "true")
 	authService := newRouterTestAuthService(t)
-	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.AsyncPlanTask{})
 	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 	spec := readSwaggerSpec(t)
 	for _, route := range router.Routes() {
-		if strings.HasPrefix(route.Path, "/swagger/") {
+		if strings.HasPrefix(route.Path, "/swagger/") || strings.HasPrefix(route.Path, "/web/") {
 			continue
 		}
 		docPath := ginPathToSwaggerPath(route.Path)
@@ -294,7 +302,7 @@ func ginPathToSwaggerPath(path string) string {
 func TestChatCompletionRoutesRequireAuth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	authService := newRouterTestAuthService(t)
-	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.AsyncPlanTask{})
 	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 	for _, path := range []string{"/v1/chat/completions", "/agent/v1/chat/completions", "/agent/v1/chat/completions/json"} {
@@ -325,7 +333,7 @@ func TestChatCompletionRoutesRequireAuth(t *testing.T) {
 func TestChatCompletionRoutesRejectInvalidToken(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	authService := newRouterTestAuthService(t)
-	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.AsyncPlanTask{})
 	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"messages":[{"role":"user","content":"hello"}]}`))
@@ -353,7 +361,7 @@ func TestChatCompletionRoutesRejectInvalidToken(t *testing.T) {
 func TestRouterRecoversHandlerPanic(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	authService := newRouterTestAuthService(t)
-	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.AsyncPlanTask{})
 	router := NewRouter(routerFakeChatService{}, authService, slog.New(slog.NewTextHandler(io.Discard, nil)), db, nil, nil)
 	router.GET("/panic", func(*gin.Context) {
 		panic("handler exploded")
@@ -386,7 +394,7 @@ func TestRouterRecoversHandlerPanic(t *testing.T) {
 func newRouterTestAuthService(t *testing.T) *auth.Service {
 	t.Helper()
 
-	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
+	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.AsyncPlanTask{})
 
 	return auth.NewService(db, config.AuthConfig{
 		JWTSecret:       "test-secret",

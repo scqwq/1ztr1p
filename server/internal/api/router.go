@@ -32,10 +32,13 @@ func NewRouter(chatService agent.ChatService, authService *auth.Service, logger 
 }
 
 func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.Service, logger *slog.Logger, db *gorm.DB, rateLimiter database.RateLimiter, mapService *mapsearch.Service, agentCfg config.AgentConfig, genuiServices ...*agent.GenuiChatService) *gin.Engine {
-	if os.Getenv(gin.EnvGinMode) == "Release" {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(gin.EnvGinMode))) {
+	case gin.ReleaseMode:
 		gin.SetMode(gin.ReleaseMode)
-	} else {
+	case gin.DebugMode:
 		gin.SetMode(gin.DebugMode)
+	case gin.TestMode:
+		gin.SetMode(gin.TestMode)
 	}
 	router := gin.New()
 	router.Use(middleware.CORS(), middleware.Recovery(logger), middleware.RequestLogger(logger), middleware.ClientIdentityMiddleware())
@@ -73,8 +76,14 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	asyncHandler := handler.NewAsyncHandler(chatHandler, asyncManager)
 	ticketAsyncHandler := handler.NewTicketAsyncHandler(asyncManager, mapService)
 	tripAsyncHandler := handler.NewTripAsyncHandler(asyncManager)
+	var provider journey.Provider = journey.NewMCPProvider(nil)
+	if service, ok := chatService.(interface{ JourneyProvider() journey.Provider }); ok {
+		provider = service.JourneyProvider()
+	}
+	journeyStore := journey.NewStore(db)
+	workspace := &handler.WorkspaceHandler{Store: journeyStore, Chat: chatService}
 	journeyHandler := handler.NewJourneyHandler(
-		journey.NewPlanner(journey.DemoProvider{}, journey.DemoConnector{}), journey.NewStore(db))
+		journey.NewPlanner(provider, journey.LiveConnector{Places: mapService}), journeyStore)
 	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 20, time.Minute, logger)
 
 	// 保留OpenAI Compatible接口
@@ -93,6 +102,12 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	agentGroup.POST("/tickets/async", ticketAsyncHandler.Create)
 	router.GET("/app/journey-cities", journeyHandler.Cities)
 	agentGroup.POST("/journeys/search", journeyHandler.Search)
+	work := agentGroup.Group("/workspaces/:id")
+	work.GET("", workspace.Read)
+	work.PUT("", workspace.Save)
+	work.POST("/assist", workspace.Assist)
+	work.POST("/confirm", workspace.Confirm)
+	work.POST("/cancel", workspace.Cancel)
 	agentGroup.GET("/journeys", journeyHandler.List)
 	agentGroup.POST("/journeys", journeyHandler.Save)
 	agentGroup.PUT("/journeys/:id", journeyHandler.Save)

@@ -14,7 +14,7 @@ func JourneyCities() {}
 
 // JourneySearch documents the provider-backed planner.
 // @Summary Compare direct, transfer, or multi-city journeys
-// @Description Uses a simulated provider and labels the response as simulated.
+// @Description Queries available rail and flight MCP sources. Returns ranked offers, query time and partial-source warnings.
 // @Tags journeys
 // @Accept json
 // @Produce json

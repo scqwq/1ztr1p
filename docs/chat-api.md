@@ -297,6 +297,25 @@ Important request fields:
 
 This endpoint is for GenUI/A2UI transport experiments and UI generation flows. Successful streams are not wrapped in the default envelope; errors follow the stream-error JSON payload rule.
 
+## Web itinerary workspaces
+
+The Web client lists the signed-in user's itineraries through `GET /agent/journeys`.
+Use an owned itinerary UUID or `new` for the workspace ID. All routes below require authentication.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| GET | `/agent/workspaces/{id}` | Load the saved revision and the current review, if any. |
+| PUT | `/agent/workspaces/{id}` | Save a manual edit with its base revision. |
+| POST | `/agent/workspaces/{id}/assist` | Ask the chat, city or route assistant about this itinerary. The proposal tool can stage a review. |
+| POST | `/agent/workspaces/{id}/confirm` | Apply exactly the reviewed token and return the updated itinerary. |
+| POST | `/agent/workspaces/{id}/cancel` | Discard the specified review token. |
+
+A review lives on the serving process for up to one hour. Changing a proposal invalidates its earlier token. A stale saved revision returns HTTP 409. Confirming a sixth change in a rolling 120-second window returns HTTP 429 and `Retry-After`. PostgreSQL enforces the quota across all the user's itineraries. Manual saves and no-op confirmations do not consume it.
+
+An itinerary stores ordered city visits, hourly Beijing-time constraints, per-city budget, lodging and daily plans, per-segment search preferences, and selected ticket quotes. The `return_by` values `depart` and `arrive` represent earliest return departure and latest arrival home. Multi-city and return segments can be saved independently.
+
+`POST /agent/journeys/search` returns up to ten ranked options plus individual source warnings. The providers are 12306, RollingGo flight and VariFlight. Time-value ranking uses the quoted ticket total and the user's CNY value of an hour. Ground transfer times are estimates between verified terminals and local transfer fares are excluded.
+
 ## System APIs
 
 ```text

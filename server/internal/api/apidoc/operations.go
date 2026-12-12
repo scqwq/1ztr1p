@@ -411,3 +411,26 @@ func GetAsyncTaskByQuery() {}
 func GetAsyncTaskByPath() {}
 
 var _ = model.ChatRequest{}
+
+// AsyncTaskList documents the history shown on the Web planning page.
+// @Summary List the signed-in user's planning tasks
+// @Tags async
+// @Produce json
+// @Security BearerAuth
+// @Param page query int false "Page number"
+// @Param page_size query int false "Page size"
+// @Success 200 {object} apidoc.AsyncTaskListResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Router /async/tasks [get]
+func AsyncTaskList() {}
+
+// AsyncTaskDelete documents removal of a saved planning task.
+// @Summary Delete an owned planning task
+// @Tags async
+// @Produce json
+// @Security BearerAuth
+// @Param async_id path string true "Task UUID"
+// @Success 200 {object} apidoc.AsyncTaskDeleteResponse
+// @Failure 400,401,404 {object} apidoc.ErrorResponse
+// @Router /async/{async_id} [delete]
+func AsyncTaskDelete() {}

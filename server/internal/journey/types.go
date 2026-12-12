@@ -18,14 +18,19 @@ const (
 )
 
 type Request struct {
-	Mode        Mode     `json:"mode" enums:"direct,transfer,tour"`
-	Origin      string   `json:"origin" example:"beijing"`
-	Destination string   `json:"destination" example:"guangzhou"`
-	Via         string   `json:"via,omitempty" example:"wuhan"`
-	Boundaries  []string `json:"boundaries,omitempty"`
-	Stopovers   []string `json:"stopovers,omitempty"`
-	Dates       []string `json:"dates"`
-	Order       string   `json:"order,omitempty" enums:"price,time"`
+	Earliest    string           `json:"earliest,omitempty"`
+	Latest      string           `json:"latest,omitempty"`
+	HourValue   int              `json:"hour_value,omitempty"`
+	Transport   Transport        `json:"transport,omitempty"`
+	Area        []model.GeoPoint `json:"area,omitempty"`
+	Mode        Mode             `json:"mode" enums:"direct,transfer,tour"`
+	Origin      string           `json:"origin" example:"beijing"`
+	Destination string           `json:"destination" example:"guangzhou"`
+	Via         string           `json:"via,omitempty" example:"wuhan"`
+	Boundaries  []string         `json:"boundaries,omitempty"`
+	Stopovers   []string         `json:"stopovers,omitempty"`
+	Dates       []string         `json:"dates"`
+	Order       string           `json:"order,omitempty" enums:"price,time,value"`
 }
 
 type Transport string
@@ -43,6 +48,8 @@ type Terminal struct {
 }
 
 type Leg struct {
+	Source  string    `json:"source,omitempty"`
+	Seat    string    `json:"seat,omitempty"`
 	ID      string    `json:"id"`
 	Mode    Transport `json:"mode"`
 	From    Terminal  `json:"from"`
@@ -77,6 +84,7 @@ type Connector interface {
 }
 
 type Option struct {
+	QueriedAt      *time.Time   `json:"queried_at,omitempty"`
 	Kind           string       `json:"kind"`
 	Legs           []Leg        `json:"legs"`
 	Connections    []Connection `json:"connections,omitempty"`
@@ -85,12 +93,15 @@ type Option struct {
 }
 
 type Result struct {
-	Simulated       bool     `json:"simulated"`
-	Direct          []Option `json:"direct"`
-	Transfers       []Option `json:"transfers"`
-	Tour            []Option `json:"tour"`
-	CheckedCities   []string `json:"checked_cities,omitempty"`
-	MissingSegments []string `json:"missing_segments,omitempty"`
+	Options         []Option  `json:"options,omitempty"`
+	Warnings        []string  `json:"warnings,omitempty"`
+	QueriedAt       time.Time `json:"queried_at"`
+	Simulated       bool      `json:"simulated"`
+	Direct          []Option  `json:"direct"`
+	Transfers       []Option  `json:"transfers"`
+	Tour            []Option  `json:"tour"`
+	CheckedCities   []string  `json:"checked_cities,omitempty"`
+	MissingSegments []string  `json:"missing_segments,omitempty"`
 }
 
 var localTime = time.FixedZone("CST", 8*60*60)
@@ -106,7 +117,7 @@ func validate(req Request, draft bool) (route, error) {
 	if req.Mode != ModeDirect && req.Mode != ModeTransfer && req.Mode != ModeTour {
 		return route{}, errors.New("请选择查票方式")
 	}
-	if req.Order != "" && req.Order != "price" && req.Order != "time" {
+	if req.Order != "" && req.Order != "price" && req.Order != "time" && req.Order != "value" {
 		return route{}, errors.New("请选择价格或时间排序")
 	}
 	if req.Mode == ModeTour {
@@ -153,6 +164,25 @@ func validate(req Request, draft bool) (route, error) {
 		if !model.ValidTransferArea(resolved.area) {
 			return route{}, errors.New("两个边界城市须位于起终点连线的两侧")
 		}
+	}
+	if req.Transport != "" && req.Transport != Rail && req.Transport != Flight || req.HourValue < 0 || req.HourValue > 10000 {
+		return route{}, errors.New("交通方式或时间估值无效")
+	}
+	for _, t := range []string{req.Earliest, req.Latest} {
+		if t != "" {
+			if _, err := time.ParseInLocation("2006-01-02T15:04", t, localTime); err != nil {
+				return route{}, errors.New("交通时间无效")
+			}
+		}
+	}
+	if req.Latest != "" && req.Earliest != "" && req.Latest < req.Earliest {
+		return route{}, errors.New("最晚抵达不能早于出发")
+	}
+	if len(req.Area) > 0 {
+		if req.Mode != ModeTransfer || !model.ValidTransferArea(req.Area) {
+			return route{}, errors.New("换乘选区无效")
+		}
+		resolved.area = req.Area
 	}
 	if len(req.Dates) != len(path)-1 {
 		return route{}, errors.New("请为每段交通设置出发日期")

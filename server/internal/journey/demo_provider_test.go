@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"math"
 	"time"
-
-	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 )
 
 type DemoProvider struct{}
@@ -77,12 +75,4 @@ func (DemoConnector) Connect(ctx context.Context, inbound, outbound Leg) (Connec
 		connection.BufferMinutes += 60
 	}
 	return connection, nil
-}
-
-func distance(a, b model.GeoPoint) float64 {
-	const rad = math.Pi / 180
-	lat := math.Sin((b.Lat - a.Lat) * rad / 2)
-	lng := math.Sin((b.Lng - a.Lng) * rad / 2)
-	value := lat*lat + math.Cos(a.Lat*rad)*math.Cos(b.Lat*rad)*lng*lng
-	return 12742 * math.Asin(math.Sqrt(math.Min(value, 1)))
 }

@@ -2,9 +2,11 @@ package journey
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
@@ -22,10 +24,12 @@ func NewPlanner(provider Provider, connector Connector) *Planner {
 }
 
 type legSearch struct {
-	provider  Provider
-	connector Connector
-	cache     map[string][]Leg
-	order     string
+	provider         Provider
+	connector        Connector
+	cache            map[string][]Leg
+	hourValue        int
+	earliest, latest string
+	order            string
 }
 
 func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
@@ -33,25 +37,59 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, ValidationError{err}
 	}
-	q := legSearch{provider: p.provider, connector: p.connector, cache: make(map[string][]Leg), order: req.Order}
-	result := Result{Simulated: p.provider.Simulated()}
+	s := &sourceState{codes: map[string]string{}, transport: req.Transport}
+	ctx = context.WithValue(ctx, sourceKey{}, s)
+	q := legSearch{earliest: req.Earliest, latest: req.Latest, hourValue: req.HourValue, provider: p.provider, connector: p.connector, cache: make(map[string][]Leg), order: req.Order}
+	result := Result{Simulated: p.provider.Simulated(), QueriedAt: time.Now().UTC()}
 	if req.Mode == ModeTour {
 		err = q.touring(ctx, resolved, &result)
+		result.Options = result.Tour
+		result.Warnings = s.warnings
 		return result, err
 	}
 
 	first, last, day := resolved.stops[0], resolved.stops[1], resolved.days[0]
-	legs, err := q.quotes(ctx, first, last, day)
-	if err != nil {
-		return Result{}, err
+	days := []time.Time{day}
+	if req.Latest != "" && (req.Earliest == "" || req.Earliest[:10] < day.Format(time.DateOnly)) && strings.HasPrefix(req.Latest, day.Format(time.DateOnly)) {
+		days = append(days, day.AddDate(0, 0, -1))
 	}
-	for _, leg := range legs {
-		result.Direct = append(result.Direct, combine("direct", nil, leg, Connection{}))
+	for _, searchDay := range days {
+		legs, err := q.quotes(ctx, first, last, searchDay)
+		if errors.Is(err, context.DeadlineExceeded) {
+			s.warn("部分票源查询超时，已保留返回的结果")
+		} else if err != nil {
+			return Result{}, err
+		}
+		for _, leg := range legs {
+			result.Direct = append(result.Direct, combine("direct", nil, leg, Connection{}))
+		}
+
+		if ctx.Err() != nil {
+			break
+		}
+		if req.Mode == ModeTransfer {
+			part := resolved
+			part.days = []time.Time{searchDay}
+			err = q.transfers(ctx, part, &result)
+			if errors.Is(err, context.DeadlineExceeded) {
+				s.warn("换乘查询超时，已保留返回的结果")
+				err = nil
+				break
+			}
+			if err != nil {
+				return result, err
+			}
+		}
 	}
-	result.Direct = q.limitByKind(result.Direct, 4)
-	if req.Mode == ModeTransfer {
-		err = q.transfers(ctx, resolved, &result)
+	result.Direct = q.limitByKind(result.Direct, 10)
+	result.Transfers = q.limitByKind(result.Transfers, 10)
+	pool := append(slices.Clone(result.Direct), result.Transfers...)
+	if req.Via != "" {
+		pool = result.Transfers
 	}
+	slices.SortStableFunc(pool, q.compare)
+	result.Options = pool[:min(10, len(pool))]
+	result.Warnings = s.warnings
 	return result, err
 }
 
@@ -61,7 +99,7 @@ func (q legSearch) quotes(ctx context.Context, from, to City, day time.Time) ([]
 		return cached, nil
 	}
 	legs, err := q.provider.Search(ctx, QuoteQuery{Origin: from, Destination: to, Date: day})
-	if err != nil {
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		return nil, fmt.Errorf("未能查询 %s 至 %s 的班次: %w", from.Name, to.Name, err)
 	}
 	unique := make(map[string]bool)
@@ -77,7 +115,7 @@ func (q legSearch) quotes(ctx context.Context, from, to City, day time.Time) ([]
 		valid = append(valid, leg)
 	}
 	q.cache[key] = valid
-	return valid, nil
+	return valid, err
 }
 
 func (q legSearch) transfers(ctx context.Context, resolved route, result *Result) error {
@@ -97,7 +135,7 @@ func (q legSearch) transfers(ctx context.Context, resolved route, result *Result
 			break
 		}
 	}
-	result.Transfers = q.limitByKind(result.Transfers, 5)
+
 	return nil
 }
 
@@ -124,6 +162,12 @@ func shortlist(first, last City, resolved route) []City {
 		return distance(first.point(), city.point()) + distance(city.point(), last.point()) - float64(city.hub*45)
 	}
 	slices.SortStableFunc(candidates, func(a, b City) int {
+		if (a.hub > 0) != (b.hub > 0) {
+			if a.hub > 0 {
+				return -1
+			}
+			return 1
+		}
 		if score(a) < score(b) {
 			return -1
 		}
@@ -159,6 +203,19 @@ func (q legSearch) viaCity(ctx context.Context, first, via, last City, day time.
 				return nil, err
 			}
 			for _, b := range outbound {
+				if len(area) != 0 {
+					if locator, ok := q.connector.(interface {
+						Locate(context.Context, Terminal, Transport) Terminal
+					}); ok {
+						a.To = locator.Locate(ctx, a.To, a.Mode)
+						b.From = locator.Locate(ctx, b.From, b.Mode)
+						if a.To.Point == nil || b.From.Point == nil {
+							if s, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
+								s.warn("部分站点坐标无法核实，已从选区结果中排除")
+							}
+						}
+					}
+				}
 				if len(area) != 0 && (!insideTerminal(area, a.To) || !insideTerminal(area, b.From)) {
 					continue
 				}
@@ -247,7 +304,7 @@ func (q legSearch) touring(ctx context.Context, resolved route, result *Result) 
 		}
 		paths = next
 	}
-	result.Tour = q.limitByKind(paths, 6)
+	result.Tour = q.limitByKind(paths, 10)
 	return nil
 }
 
@@ -268,6 +325,12 @@ func combine(kind string, previous []Leg, last Leg, conn Connection) Option {
 func (q legSearch) compare(a, b Option) int {
 	byPrice := a.FareFen - b.FareFen
 	byTime := a.ElapsedMinutes - b.ElapsedMinutes
+	if q.order == "value" {
+		cost := byPrice*60 + byTime*q.hourValue*100
+		if cost != 0 {
+			return cost
+		}
+	}
 	if q.order == "time" && byTime != 0 {
 		return byTime
 	}
@@ -282,6 +345,11 @@ func (q legSearch) limitByKind(options []Option, limit int) []Option {
 	counts := make(map[string]int)
 	kept := options[:0]
 	for _, option := range options {
+		departs := option.Legs[0].Departs.In(localTime).Format("2006-01-02T15:04")
+		arrives := option.Legs[len(option.Legs)-1].Arrives.In(localTime).Format("2006-01-02T15:04")
+		if q.earliest != "" && departs < q.earliest || q.latest != "" && arrives > q.latest {
+			continue
+		}
 		kind := option.Kind
 		if kind == "direct" {
 			kind = string(option.Legs[0].Mode)

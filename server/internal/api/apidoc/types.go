@@ -287,3 +287,21 @@ type RenameConversationResponse struct {
 	ErrMsg  string                 `json:"errmsg" example:"success"`
 	Data    RenameConversationData `json:"data"`
 }
+
+type AsyncTaskListData struct {
+	Tasks      []asyncjob.Snapshot `json:"tasks"`
+	Pagination PaginationMeta      `json:"pagination"`
+}
+type AsyncTaskListResponse struct {
+	ErrCode constants.ErrCode `json:"errcode"`
+	ErrMsg  string            `json:"errmsg"`
+	Data    AsyncTaskListData `json:"data"`
+}
+type AsyncTaskDeleteData struct {
+	AsyncID string `json:"async_id"`
+}
+type AsyncTaskDeleteResponse struct {
+	ErrCode constants.ErrCode   `json:"errcode"`
+	ErrMsg  string              `json:"errmsg"`
+	Data    AsyncTaskDeleteData `json:"data"`
+}

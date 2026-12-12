@@ -10,13 +10,16 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Saved struct {
-	ID        uuid.UUID `json:"id"`
-	Title     string    `json:"title"`
-	Request   Request   `json:"request"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        uuid.UUID  `json:"id"`
+	Title     string     `json:"title"`
+	Request   Request    `json:"request"`
+	Workspace *Workspace `json:"workspace,omitempty"`
+	Revision  int64      `json:"revision"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type Store struct {
@@ -46,19 +49,39 @@ func (s *Store) Save(ctx context.Context, owner uint, id uuid.UUID, req Request)
 		row.ID = uuid.New()
 		err = db.Create(&row).Error
 	} else {
-		row.ID = id
-		row.UpdatedAt = time.Now()
-		result := db.Model(&model.SavedJourney{}).Where("id = ? AND user_id = ?", id, owner).
-			Updates(map[string]any{"payload": row.Payload, "updated_at": row.UpdatedAt})
-		err = result.Error
-		if err == nil && result.RowsAffected == 0 {
-			return Saved{}, gorm.ErrRecordNotFound
-		}
+		err = db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND user_id = ?", id, owner).First(&row).Error; err != nil {
+				return err
+			}
+			if len(row.Workspace) > 0 {
+				old, err := record(row)
+				if err != nil {
+					return err
+				}
+				next := mergeLegacyRoute(old.Workspace, req)
+				if err := next.Normalize(); err != nil {
+					return ValidationError{err}
+				}
+				value, err := json.Marshal(next)
+				if err != nil {
+					return err
+				}
+				row.Workspace = value
+			}
+			row.Revision++
+			row.Payload = payload
+			row.UpdatedAt = time.Now()
+			return tx.Model(&row).Select("payload", "workspace", "revision", "updated_at").Updates(&row).Error
+		})
 	}
 	if err != nil {
 		return Saved{}, err
 	}
-	return Saved{ID: row.ID, Title: titleFor(req), Request: req, UpdatedAt: row.UpdatedAt}, nil
+	r, err := record(row)
+	if err != nil {
+		return Saved{}, err
+	}
+	return Saved{ID: row.ID, Title: r.Workspace.Title, Request: req, Workspace: &r.Workspace, Revision: r.Revision, UpdatedAt: row.UpdatedAt}, nil
 }
 
 func (s *Store) List(ctx context.Context, owner uint, offset, limit int) ([]Saved, int64, error) {
@@ -80,7 +103,11 @@ func (s *Store) List(ctx context.Context, owner uint, offset, limit int) ([]Save
 		if err := json.Unmarshal(row.Payload, &req); err != nil {
 			return nil, 0, err
 		}
-		items = append(items, Saved{ID: row.ID, Title: titleFor(req), Request: req, UpdatedAt: row.UpdatedAt})
+		r, err := record(row)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, Saved{ID: row.ID, Title: r.Workspace.Title, Workspace: &r.Workspace, Revision: r.Revision, Request: req, UpdatedAt: row.UpdatedAt})
 	}
 	return items, count, nil
 }

@@ -77,6 +77,16 @@ func isWebClientEndpoint(method, path string) bool {
 	case "/agent/journeys/search":
 		return method == "POST"
 	}
+	if rest, ok := strings.CutPrefix(path, "/agent/workspaces/"); ok {
+		id, action, nested := strings.Cut(rest, "/")
+		if id == "" {
+			return false
+		}
+		if !nested {
+			return method == "GET" || method == "PUT"
+		}
+		return method == "POST" && (action == "assist" || action == "confirm" || action == "cancel")
+	}
 	if strings.HasPrefix(path, "/agent/journeys/") {
 		return method == "PUT"
 	}

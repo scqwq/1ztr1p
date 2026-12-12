@@ -29,7 +29,7 @@ func OpenPostgres(dsn string) (*gorm.DB, error) {
 	if err := db.AutoMigrate(&model.AsyncPlanTask{}); err != nil {
 		return nil, fmt.Errorf("migrate postgres: %w", err)
 	}
-	if err := db.AutoMigrate(&model.SavedJourney{}); err != nil {
+	if err := db.AutoMigrate(&model.SavedJourney{}, &model.JourneyWrite{}); err != nil {
 		return nil, fmt.Errorf("migrate saved journeys: %w", err)
 	}
 	return db, nil

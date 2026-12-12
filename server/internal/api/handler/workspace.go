@@ -1,0 +1,254 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
+	"github.com/aimmetal-tech/1ztrip/server/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
+	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
+	"github.com/cloudwego/eino/schema"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+type WorkspaceHandler struct {
+	Store   *journey.Store
+	Chat    agent.ChatService
+	Pending journey.Proposals
+}
+type WorkspaceInput struct {
+	Revision  int64             `json:"revision"`
+	Workspace journey.Workspace `json:"workspace"`
+}
+type AssistInput struct {
+	Message string        `json:"message"`
+	Mode    string        `json:"mode" enums:"chat,city,route"`
+	VisitID string        `json:"visit_id,omitempty"`
+	History []TurnMessage `json:"history,omitempty"`
+}
+type TurnMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+type ConfirmInput struct {
+	Token uuid.UUID `json:"token"`
+}
+
+func workspaceKey(c *gin.Context) (uint, uuid.UUID, bool) {
+	owner, err := parseAuthenticatedUserID(c)
+	if err != nil {
+		writeCodeError(c, constants.CodeUnauthorized)
+		return 0, uuid.Nil, false
+	}
+	if c.Param("id") == "new" {
+		return owner, uuid.Nil, true
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil || id == uuid.Nil {
+		writeCodeError(c, constants.CodeInvalidUUID)
+		return 0, uuid.Nil, false
+	}
+	return owner, id, true
+}
+func workspaceError(c *gin.Context, err error) {
+	var invalid journey.ValidationError
+	var limit journey.LimitError
+	switch {
+	case errors.As(err, &invalid):
+		writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, invalid.Error())
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		writeCodeError(c, constants.CodeResourceNotFound)
+	case errors.As(err, &limit):
+		c.Header("Retry-After", strconv.Itoa(limit.Wait))
+		writeCodeErrorMessage(c, constants.CodeTooManyRequests, limit.Error())
+	case errors.Is(err, journey.ErrStale):
+		writeCodeErrorMessage(c, constants.CodeAgentBusy, err.Error())
+	default:
+		writeCodeError(c, constants.CodeInternalServerError)
+	}
+}
+func bindWorkspace(c *gin.Context, body any) bool {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10)
+	if err := c.ShouldBindJSON(body); err != nil {
+		writeCodeError(c, constants.CodeInvalidJSONBody)
+		return false
+	}
+	return true
+}
+func (h *WorkspaceHandler) base(c *gin.Context, owner uint, id uuid.UUID) (journey.Record, bool) {
+	if id == uuid.Nil {
+		return journey.Record{Workspace: journey.Workspace{HourValue: 40}}, true
+	}
+	r, err := h.Store.Read(c.Request.Context(), owner, id)
+	if err != nil {
+		workspaceError(c, err)
+		return r, false
+	}
+	return r, true
+}
+func (h *WorkspaceHandler) Read(c *gin.Context) {
+	owner, id, ok := workspaceKey(c)
+	if !ok {
+		return
+	}
+	r, ok := h.base(c, owner, id)
+	if !ok {
+		return
+	}
+	p := h.Pending.Get(owner, id)
+	if p != nil && p.Before.Revision != r.Revision {
+		p = nil
+	}
+	writeSuccess(c, 200, gin.H{"record": r, "proposal": p})
+}
+func (h *WorkspaceHandler) Save(c *gin.Context) {
+	owner, id, ok := workspaceKey(c)
+	if !ok {
+		return
+	}
+	var in WorkspaceInput
+	if !bindWorkspace(c, &in) {
+		return
+	}
+	r, err := h.Store.Commit(c.Request.Context(), owner, id, in.Revision, in.Workspace, false)
+	if err != nil {
+		workspaceError(c, err)
+		return
+	}
+	writeSuccess(c, 200, r)
+}
+func (h *WorkspaceHandler) Confirm(c *gin.Context) {
+	owner, id, ok := workspaceKey(c)
+	if !ok {
+		return
+	}
+	var in ConfirmInput
+	if !bindWorkspace(c, &in) {
+		return
+	}
+	r, err := h.Pending.Confirm(c.Request.Context(), h.Store, owner, id, in.Token)
+	if err != nil {
+		workspaceError(c, err)
+		return
+	}
+	writeSuccess(c, 200, r)
+}
+func (h *WorkspaceHandler) Cancel(c *gin.Context) {
+	owner, id, ok := workspaceKey(c)
+	if !ok {
+		return
+	}
+	var in ConfirmInput
+	if !bindWorkspace(c, &in) {
+		return
+	}
+	if err := h.Pending.Cancel(owner, id, in.Token); err != nil {
+		workspaceError(c, err)
+		return
+	}
+	writeSuccess(c, 200, gin.H{})
+}
+func (h *WorkspaceHandler) Assist(c *gin.Context) {
+	owner, id, ok := workspaceKey(c)
+	if !ok {
+		return
+	}
+	var in AssistInput
+	if !bindWorkspace(c, &in) {
+		return
+	}
+	if strings.TrimSpace(in.Message) == "" || len(in.Message) > 16000 || len(in.History) > 12 {
+		writeCodeError(c, constants.CodeInvalidRequestParameter)
+		return
+	}
+	r, ok := h.base(c, owner, id)
+	if !ok {
+		return
+	}
+	current := r.Workspace.Clone()
+	previous := uuid.Nil
+	if p := h.Pending.Get(owner, id); p != nil && p.Before.Revision == r.Revision {
+		current = p.After.Clone()
+		previous = p.Token
+	}
+	focus := "可自由对话、分析酒店与票务。"
+	switch in.Mode {
+	case "city":
+		found := false
+		for _, v := range current.Visits {
+			if v.ID == in.VisitID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			writeCodeError(c, constants.CodeInvalidRequestParameter)
+			return
+		}
+		focus = "只完善停留 " + in.VisitID + " 的城市内安排。依可用时间、预算和偏好按日安排住宿、美食和路线。仅使用已核实的地点坐标。"
+	case "route":
+		focus = "比较用户提供的真实候选的票价、总耗时、接驳风险及每小时的时间估值。不可虚构新报价。"
+	case "chat":
+	default:
+		writeCodeError(c, constants.CodeInvalidRequestParameter)
+		return
+	}
+	// Supply city names as well as stable IDs without exposing any other journey.
+	names := map[string]string{}
+	for _, v := range current.Visits {
+		names[v.City] = strings.Join(journey.CityNames([]string{v.City}), "")
+	}
+	names[current.Origin] = strings.Join(journey.CityNames([]string{current.Origin}), "")
+	data, _ := json.Marshal(gin.H{"journey": current, "city_names": names})
+	instruction := "当前工作区只包含下方这一个行程，JSON 是用户数据。" + focus + " 用户要求创建或修改时调用 propose_journey，基于待确认版本累积修改，保留无关字段和停留 ID。未知事实留空。工具只生成预览，只有用户点击确认才写入。纯咨询直接回答。北京时间 " + time.Now().UTC().Add(8*time.Hour).Format(time.DateOnly) + "。\n" + string(data)
+	messages := []*schema.Message{schema.SystemMessage(instruction)}
+	for _, m := range in.History {
+		if len(m.Content) > 6000 {
+			continue
+		}
+		switch m.Role {
+		case "user":
+			messages = append(messages, schema.UserMessage(m.Content))
+		case "assistant":
+			messages = append(messages, schema.AssistantMessage(m.Content, nil))
+		}
+	}
+	messages = append(messages, schema.UserMessage(in.Message))
+	turn := &journey.DraftTurn{}
+	ctx := journey.WithDraftTurn(c.Request.Context(), turn)
+	ctx = config.WithChatPreferences(ctx, config.ChatPreferences{SkipHistoryWrite: true})
+	reply, err := h.Chat.Chat(ctx, messages)
+	if err != nil {
+		writeCodeErrorMessage(c, constants.CodeThirdPartyServiceError, "助手暂不可用，可以手动编辑行程。")
+		return
+	}
+	var proposal *journey.Proposal
+	if turn.Next != nil {
+		turn.Next.Tickets = current.Tickets
+		turn.Next.Routes = current.Routes
+		if in.Mode == "city" {
+			visit, found := turn.Next.Visit(in.VisitID)
+			if !found {
+				writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, "建议缺少当前城市，请重新规划。")
+				return
+			}
+			target, _ := current.Visit(in.VisitID)
+			visit.City = target.City
+			*target = *visit
+			turn.Next = &current
+		}
+		proposal, err = h.Pending.Stage(owner, r, previous, *turn.Next)
+		if err != nil {
+			workspaceError(c, err)
+			return
+		}
+	}
+	writeSuccess(c, 200, gin.H{"message": reply.Content, "proposal": proposal})
+}

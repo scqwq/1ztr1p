@@ -93,6 +93,38 @@ definitions:
         example: success
         type: string
     type: object
+  apidoc.AsyncTaskDeleteData:
+    properties:
+      async_id:
+        type: string
+    type: object
+  apidoc.AsyncTaskDeleteResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.AsyncTaskDeleteData'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
+  apidoc.AsyncTaskListData:
+    properties:
+      pagination:
+        $ref: '#/definitions/apidoc.PaginationMeta'
+      tasks:
+        items:
+          $ref: '#/definitions/asyncjob.Snapshot'
+        type: array
+    type: object
+  apidoc.AsyncTaskListResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.AsyncTaskListData'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
   apidoc.AuthResponse:
     properties:
       data:
@@ -566,6 +598,47 @@ definitions:
       errmsg:
         type: string
     type: object
+  apidoc.WorkspaceMessage:
+    properties:
+      message:
+        type: string
+      proposal:
+        $ref: '#/definitions/journey.Proposal'
+    type: object
+  apidoc.WorkspaceMessageResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.WorkspaceMessage'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
+  apidoc.WorkspaceRecordResponse:
+    properties:
+      data:
+        $ref: '#/definitions/journey.Record'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
+  apidoc.WorkspaceView:
+    properties:
+      proposal:
+        $ref: '#/definitions/journey.Proposal'
+      record:
+        $ref: '#/definitions/journey.Record'
+    type: object
+  apidoc.WorkspaceViewResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.WorkspaceView'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
   asyncjob.AsyncGraph:
     properties:
       edges:
@@ -743,6 +816,59 @@ definitions:
       subtitle:
         type: string
       title:
+        type: string
+    type: object
+  asyncjob.Snapshot:
+    properties:
+      async_id:
+        type: string
+      chunks:
+        items:
+          $ref: '#/definitions/agent.ChatChunk'
+        type: array
+      completed_at:
+        type: string
+      conversation_id:
+        type: string
+      created_at:
+        type: string
+      current_summary:
+        type: string
+      error:
+        $ref: '#/definitions/asyncjob.TaskError'
+      graph:
+        $ref: '#/definitions/asyncjob.AsyncGraph'
+      phase_summaries:
+        items:
+          $ref: '#/definitions/asyncjob.PhaseSummary'
+        type: array
+      plan_type:
+        type: string
+      presentation:
+        $ref: '#/definitions/asyncjob.AsyncPlanPresentation'
+      prompt:
+        type: string
+      result:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/asyncjob.Status'
+      ticket_choices:
+        $ref: '#/definitions/asyncjob.TicketChoices'
+      ticket_choices_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
+      title:
+        type: string
+      trip_choices:
+        $ref: '#/definitions/asyncjob.TripChoices'
+      trip_choices_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
+      trip_route:
+        $ref: '#/definitions/asyncjob.TripRoute'
+      trip_route_error:
+        $ref: '#/definitions/asyncjob.StructuredResultError'
+      updated_at:
         type: string
     type: object
   asyncjob.Status:
@@ -1042,6 +1168,42 @@ definitions:
       http_status:
         type: integer
     type: object
+  handler.AssistInput:
+    properties:
+      history:
+        items:
+          $ref: '#/definitions/handler.TurnMessage'
+        type: array
+      message:
+        type: string
+      mode:
+        enum:
+        - chat
+        - city
+        - route
+        type: string
+      visit_id:
+        type: string
+    type: object
+  handler.ConfirmInput:
+    properties:
+      token:
+        type: string
+    type: object
+  handler.TurnMessage:
+    properties:
+      content:
+        type: string
+      role:
+        type: string
+    type: object
+  handler.WorkspaceInput:
+    properties:
+      revision:
+        type: integer
+      workspace:
+        $ref: '#/definitions/journey.Workspace'
+    type: object
   journey.City:
     properties:
       id:
@@ -1066,6 +1228,17 @@ definitions:
       wait_minutes:
         type: integer
     type: object
+  journey.Day:
+    properties:
+      date:
+        type: string
+      plan:
+        type: string
+      stops:
+        items:
+          $ref: '#/definitions/journey.Place'
+        type: array
+    type: object
   journey.Leg:
     properties:
       arrives:
@@ -1080,6 +1253,10 @@ definitions:
         type: string
       mode:
         $ref: '#/definitions/journey.Transport'
+      seat:
+        type: string
+      source:
+        type: string
       to:
         $ref: '#/definitions/journey.Terminal'
     type: object
@@ -1109,9 +1286,44 @@ definitions:
         items:
           $ref: '#/definitions/journey.Leg'
         type: array
+      queried_at:
+        type: string
+    type: object
+  journey.Place:
+    properties:
+      lat:
+        type: number
+      lng:
+        type: number
+      name:
+        type: string
+    type: object
+  journey.Proposal:
+    properties:
+      after:
+        $ref: '#/definitions/journey.Workspace'
+      before:
+        $ref: '#/definitions/journey.Record'
+      token:
+        type: string
+    type: object
+  journey.Record:
+    properties:
+      id:
+        type: string
+      next_agent_write_at:
+        type: string
+      revision:
+        type: integer
+      workspace:
+        $ref: '#/definitions/journey.Workspace'
     type: object
   journey.Request:
     properties:
+      area:
+        items:
+          $ref: '#/definitions/model.GeoPoint'
+        type: array
       boundaries:
         items:
           type: string
@@ -1122,6 +1334,12 @@ definitions:
         type: array
       destination:
         example: guangzhou
+        type: string
+      earliest:
+        type: string
+      hour_value:
+        type: integer
+      latest:
         type: string
       mode:
         allOf:
@@ -1134,6 +1352,7 @@ definitions:
         enum:
         - price
         - time
+        - value
         type: string
       origin:
         example: beijing
@@ -1142,6 +1361,8 @@ definitions:
         items:
           type: string
         type: array
+      transport:
+        $ref: '#/definitions/journey.Transport'
       via:
         example: wuhan
         type: string
@@ -1160,6 +1381,12 @@ definitions:
         items:
           type: string
         type: array
+      options:
+        items:
+          $ref: '#/definitions/journey.Option'
+        type: array
+      queried_at:
+        type: string
       simulated:
         type: boolean
       tour:
@@ -1170,6 +1397,10 @@ definitions:
         items:
           $ref: '#/definitions/journey.Option'
         type: array
+      warnings:
+        items:
+          type: string
+        type: array
     type: object
   journey.Saved:
     properties:
@@ -1177,9 +1408,32 @@ definitions:
         type: string
       request:
         $ref: '#/definitions/journey.Request'
+      revision:
+        type: integer
       title:
         type: string
       updated_at:
+        type: string
+      workspace:
+        $ref: '#/definitions/journey.Workspace'
+    type: object
+  journey.SegmentPrefs:
+    properties:
+      area:
+        items:
+          $ref: '#/definitions/model.GeoPoint'
+        type: array
+      date:
+        type: string
+      notes:
+        type: string
+      order:
+        type: string
+      transfer:
+        type: boolean
+      transport:
+        $ref: '#/definitions/journey.Transport'
+      via:
         type: string
     type: object
   journey.Terminal:
@@ -1201,6 +1455,56 @@ definitions:
     x-enum-varnames:
     - Rail
     - Flight
+  journey.Visit:
+    properties:
+      arrive:
+        type: string
+      budget:
+        type: integer
+      city:
+        type: string
+      days:
+        items:
+          $ref: '#/definitions/journey.Day'
+        type: array
+      hotel:
+        type: string
+      id:
+        type: string
+      interests:
+        type: string
+      leave:
+        type: string
+    type: object
+  journey.Workspace:
+    properties:
+      depart_at:
+        type: string
+      hour_value:
+        type: integer
+      origin:
+        type: string
+      return:
+        type: boolean
+      return_at:
+        type: string
+      return_by:
+        type: string
+      routes:
+        additionalProperties:
+          $ref: '#/definitions/journey.SegmentPrefs'
+        type: object
+      tickets:
+        additionalProperties:
+          $ref: '#/definitions/journey.Option'
+        type: object
+      title:
+        type: string
+      visits:
+        items:
+          $ref: '#/definitions/journey.Visit'
+        type: array
+    type: object
   model.AuthRequest:
     properties:
       password:
@@ -1725,7 +2029,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Uses a simulated provider and labels the response as simulated.
+      description: Queries available rail and flight MCP sources. Returns ranked offers,
+        query time and partial-source warnings.
       parameters:
       - description: Route and travel dates
         in: body
@@ -2095,6 +2400,240 @@ paths:
       summary: Stop a chat stream
       tags:
       - agent
+  /agent/workspaces/{id}:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Owned itinerary UUID or new
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.WorkspaceViewResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Load the selected itinerary and pending proposal
+      tags:
+      - journeys
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Owned itinerary UUID or new
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.WorkspaceInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.WorkspaceRecordResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Save a manual revision of an itinerary
+      tags:
+      - journeys
+  /agent/workspaces/{id}/assist:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Owned itinerary UUID or new
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.AssistInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.WorkspaceMessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Discuss the selected itinerary and preview changes
+      tags:
+      - journeys
+  /agent/workspaces/{id}/cancel:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Owned itinerary UUID or new
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ConfirmInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Discard a pending revision
+      tags:
+      - journeys
+  /agent/workspaces/{id}/confirm:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Owned itinerary UUID or new
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ConfirmInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.WorkspaceRecordResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Apply the reviewed revision, up to five writes per account per two
+        minutes
+      tags:
+      - journeys
   /app/journey-cities:
     get:
       produces:
@@ -2370,6 +2909,37 @@ paths:
       tags:
       - async
   /async/{async_id}:
+    delete:
+      parameters:
+      - description: Task UUID
+        in: path
+        name: async_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.AsyncTaskDeleteResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete an owned planning task
+      tags:
+      - async
     get:
       description: Returns an asynchronous chat task snapshot by async_id path parameter.
       parameters:
@@ -2404,6 +2974,33 @@ paths:
       security:
       - BearerAuth: []
       summary: Get async task by path
+      tags:
+      - async
+  /async/tasks:
+    get:
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.AsyncTaskListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List the signed-in user's planning tasks
       tags:
       - async
   /auth/login:

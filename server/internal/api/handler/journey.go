@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
@@ -31,7 +33,9 @@ func (h *JourneyHandler) Search(c *gin.Context) {
 		writeCodeError(c, constants.CodeInvalidJSONBody)
 		return
 	}
-	result, err := h.planner.Search(c.Request.Context(), req)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 35*time.Second)
+	defer cancel()
+	result, err := h.planner.Search(ctx, req)
 	if err != nil {
 		var invalid journey.ValidationError
 		if errors.As(err, &invalid) {

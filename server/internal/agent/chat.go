@@ -15,7 +15,9 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
+	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
 	"github.com/cloudwego/eino/adk"
+	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
 	redis "github.com/redis/go-redis/v9"
@@ -55,6 +57,7 @@ type ChatService interface {
 }
 
 type EinoChatService struct {
+	liveTools    []tool.BaseTool
 	agent        *adk.ChatModelAgent
 	cleanup      func()
 	logger       *slog.Logger
@@ -77,6 +80,12 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 	if err != nil {
 		return nil, fmt.Errorf("create tools catalog: %w", err)
 	}
+	proposalTool, err := tools.NewJourneyProposalTool()
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	toolsCatalog = append(toolsCatalog, proposalTool)
 	dynamicRouter, dynamicErr := agentskill.NewDynamicSkillRouter(ctx, dynamicSkillCfg, logger)
 	if dynamicErr != nil && logger != nil {
 		logger.Warn("dynamic_skill_loader_unavailable_falling_back_to_llm", slog.Any("error", dynamicErr))
@@ -117,6 +126,7 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 	}
 	return &EinoChatService{
 		agent:        chatAgent,
+		liveTools:    toolsCatalog,
 		cleanup:      cleanupAll,
 		logger:       logger,
 		conversation: conversationMemory,
@@ -125,6 +135,10 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 		webModels:    configuredModels(openAICfg),
 		jevAvailable: dynamicRouter != nil,
 	}, nil
+}
+
+func (s *EinoChatService) JourneyProvider() journey.Provider {
+	return journey.NewMCPProvider(s.liveTools)
 }
 
 func configuredModels(cfg config.OpenAIConfig) []string {

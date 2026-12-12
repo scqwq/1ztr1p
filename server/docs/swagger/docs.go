@@ -383,7 +383,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Uses a simulated provider and labels the response as simulated.",
+                "description": "Queries available rail and flight MCP sources. Returns ranked offers, query time and partial-source warnings.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1003,6 +1003,370 @@ const docTemplate = `{
                 }
             }
         },
+        "/agent/workspaces/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "Load the selected itinerary and pending proposal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Owned itinerary UUID or new",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.WorkspaceViewResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "Save a manual revision of an itinerary",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Owned itinerary UUID or new",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.WorkspaceInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.WorkspaceRecordResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/workspaces/{id}/assist": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "Discuss the selected itinerary and preview changes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Owned itinerary UUID or new",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.AssistInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.WorkspaceMessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/workspaces/{id}/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "Discard a pending revision",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Owned itinerary UUID or new",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.ConfirmInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/workspaces/{id}/confirm": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "Apply the reviewed revision, up to five writes per account per two minutes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Owned itinerary UUID or new",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.ConfirmInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.WorkspaceRecordResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/app/journey-cities": {
             "get": {
                 "produces": [
@@ -1419,6 +1783,50 @@ const docTemplate = `{
                 }
             }
         },
+        "/async/tasks": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "async"
+                ],
+                "summary": "List the signed-in user's planning tasks",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.AsyncTaskListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/async/{async_id}": {
             "get": {
                 "security": [
@@ -1464,6 +1872,55 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "async"
+                ],
+                "summary": "Delete an owned planning task",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Task UUID",
+                        "name": "async_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.AsyncTaskDeleteResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/apidoc.ErrorResponse"
                         }
@@ -1949,6 +2406,56 @@ const docTemplate = `{
                 "errmsg": {
                     "type": "string",
                     "example": "success"
+                }
+            }
+        },
+        "apidoc.AsyncTaskDeleteData": {
+            "type": "object",
+            "properties": {
+                "async_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "apidoc.AsyncTaskDeleteResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.AsyncTaskDeleteData"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "apidoc.AsyncTaskListData": {
+            "type": "object",
+            "properties": {
+                "pagination": {
+                    "$ref": "#/definitions/apidoc.PaginationMeta"
+                },
+                "tasks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.Snapshot"
+                    }
+                }
+            }
+        },
+        "apidoc.AsyncTaskListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.AsyncTaskListData"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
                 }
             }
         },
@@ -2682,6 +3189,70 @@ const docTemplate = `{
                 }
             }
         },
+        "apidoc.WorkspaceMessage": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "proposal": {
+                    "$ref": "#/definitions/journey.Proposal"
+                }
+            }
+        },
+        "apidoc.WorkspaceMessageResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.WorkspaceMessage"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "apidoc.WorkspaceRecordResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/journey.Record"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "apidoc.WorkspaceView": {
+            "type": "object",
+            "properties": {
+                "proposal": {
+                    "$ref": "#/definitions/journey.Proposal"
+                },
+                "record": {
+                    "$ref": "#/definitions/journey.Record"
+                }
+            }
+        },
+        "apidoc.WorkspaceViewResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.WorkspaceView"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
         "asyncjob.AsyncGraph": {
             "type": "object",
             "properties": {
@@ -2949,6 +3520,86 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "asyncjob.Snapshot": {
+            "type": "object",
+            "properties": {
+                "async_id": {
+                    "type": "string"
+                },
+                "chunks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/agent.ChatChunk"
+                    }
+                },
+                "completed_at": {
+                    "type": "string"
+                },
+                "conversation_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "current_summary": {
+                    "type": "string"
+                },
+                "error": {
+                    "$ref": "#/definitions/asyncjob.TaskError"
+                },
+                "graph": {
+                    "$ref": "#/definitions/asyncjob.AsyncGraph"
+                },
+                "phase_summaries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/asyncjob.PhaseSummary"
+                    }
+                },
+                "plan_type": {
+                    "type": "string"
+                },
+                "presentation": {
+                    "$ref": "#/definitions/asyncjob.AsyncPlanPresentation"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "result": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/asyncjob.Status"
+                },
+                "ticket_choices": {
+                    "$ref": "#/definitions/asyncjob.TicketChoices"
+                },
+                "ticket_choices_error": {
+                    "$ref": "#/definitions/asyncjob.StructuredResultError"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "trip_choices": {
+                    "$ref": "#/definitions/asyncjob.TripChoices"
+                },
+                "trip_choices_error": {
+                    "$ref": "#/definitions/asyncjob.StructuredResultError"
+                },
+                "trip_route": {
+                    "$ref": "#/definitions/asyncjob.TripRoute"
+                },
+                "trip_route_error": {
+                    "$ref": "#/definitions/asyncjob.StructuredResultError"
+                },
+                "updated_at": {
                     "type": "string"
                 }
             }
@@ -3363,6 +4014,61 @@ const docTemplate = `{
                 }
             }
         },
+        "handler.AssistInput": {
+            "type": "object",
+            "properties": {
+                "history": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.TurnMessage"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": [
+                        "chat",
+                        "city",
+                        "route"
+                    ]
+                },
+                "visit_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.ConfirmInput": {
+            "type": "object",
+            "properties": {
+                "token": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.TurnMessage": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.WorkspaceInput": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "type": "integer"
+                },
+                "workspace": {
+                    "$ref": "#/definitions/journey.Workspace"
+                }
+            }
+        },
         "journey.City": {
             "type": "object",
             "properties": {
@@ -3400,6 +4106,23 @@ const docTemplate = `{
                 }
             }
         },
+        "journey.Day": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "plan": {
+                    "type": "string"
+                },
+                "stops": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Place"
+                    }
+                }
+            }
+        },
         "journey.Leg": {
             "type": "object",
             "properties": {
@@ -3420,6 +4143,12 @@ const docTemplate = `{
                 },
                 "mode": {
                     "$ref": "#/definitions/journey.Transport"
+                },
+                "seat": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
                 },
                 "to": {
                     "$ref": "#/definitions/journey.Terminal"
@@ -3462,12 +4191,66 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/journey.Leg"
                     }
+                },
+                "queried_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "journey.Place": {
+            "type": "object",
+            "properties": {
+                "lat": {
+                    "type": "number"
+                },
+                "lng": {
+                    "type": "number"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "journey.Proposal": {
+            "type": "object",
+            "properties": {
+                "after": {
+                    "$ref": "#/definitions/journey.Workspace"
+                },
+                "before": {
+                    "$ref": "#/definitions/journey.Record"
+                },
+                "token": {
+                    "type": "string"
+                }
+            }
+        },
+        "journey.Record": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "next_agent_write_at": {
+                    "type": "string"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "workspace": {
+                    "$ref": "#/definitions/journey.Workspace"
                 }
             }
         },
         "journey.Request": {
             "type": "object",
             "properties": {
+                "area": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.GeoPoint"
+                    }
+                },
                 "boundaries": {
                     "type": "array",
                     "items": {
@@ -3483,6 +4266,15 @@ const docTemplate = `{
                 "destination": {
                     "type": "string",
                     "example": "guangzhou"
+                },
+                "earliest": {
+                    "type": "string"
+                },
+                "hour_value": {
+                    "type": "integer"
+                },
+                "latest": {
+                    "type": "string"
                 },
                 "mode": {
                     "enum": [
@@ -3500,7 +4292,8 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "price",
-                        "time"
+                        "time",
+                        "value"
                     ]
                 },
                 "origin": {
@@ -3512,6 +4305,9 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "transport": {
+                    "$ref": "#/definitions/journey.Transport"
                 },
                 "via": {
                     "type": "string",
@@ -3540,6 +4336,15 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Option"
+                    }
+                },
+                "queried_at": {
+                    "type": "string"
+                },
                 "simulated": {
                     "type": "boolean"
                 },
@@ -3554,6 +4359,12 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/journey.Option"
                     }
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -3566,10 +4377,45 @@ const docTemplate = `{
                 "request": {
                     "$ref": "#/definitions/journey.Request"
                 },
+                "revision": {
+                    "type": "integer"
+                },
                 "title": {
                     "type": "string"
                 },
                 "updated_at": {
+                    "type": "string"
+                },
+                "workspace": {
+                    "$ref": "#/definitions/journey.Workspace"
+                }
+            }
+        },
+        "journey.SegmentPrefs": {
+            "type": "object",
+            "properties": {
+                "area": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.GeoPoint"
+                    }
+                },
+                "date": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "order": {
+                    "type": "string"
+                },
+                "transfer": {
+                    "type": "boolean"
+                },
+                "transport": {
+                    "$ref": "#/definitions/journey.Transport"
+                },
+                "via": {
                     "type": "string"
                 }
             }
@@ -3601,6 +4447,82 @@ const docTemplate = `{
                 "Rail",
                 "Flight"
             ]
+        },
+        "journey.Visit": {
+            "type": "object",
+            "properties": {
+                "arrive": {
+                    "type": "string"
+                },
+                "budget": {
+                    "type": "integer"
+                },
+                "city": {
+                    "type": "string"
+                },
+                "days": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Day"
+                    }
+                },
+                "hotel": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "interests": {
+                    "type": "string"
+                },
+                "leave": {
+                    "type": "string"
+                }
+            }
+        },
+        "journey.Workspace": {
+            "type": "object",
+            "properties": {
+                "depart_at": {
+                    "type": "string"
+                },
+                "hour_value": {
+                    "type": "integer"
+                },
+                "origin": {
+                    "type": "string"
+                },
+                "return": {
+                    "type": "boolean"
+                },
+                "return_at": {
+                    "type": "string"
+                },
+                "return_by": {
+                    "type": "string"
+                },
+                "routes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/journey.SegmentPrefs"
+                    }
+                },
+                "tickets": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/journey.Option"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                },
+                "visits": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Visit"
+                    }
+                }
+            }
         },
         "model.AuthRequest": {
             "type": "object",

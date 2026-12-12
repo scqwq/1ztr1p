@@ -63,6 +63,7 @@ export async function responseError(response) {
   const info = await response.json().catch(() => null);
   const error = new Error(info?.errmsg || "请求失败（" + response.status + "）");
   error.status = response.status;
+  error.retryAfter = Number(response.headers.get('Retry-After')) || 0;
   return error;
 }
 
