@@ -137,6 +137,22 @@ cd server
 - Treat a selected transfer city as required for connecting results and show direct results separately. For Web journey planning, every connection city must have its city center within or on the selected polygon. Terminal locations are used independently to estimate ground transfers. Use major hubs to shortlist candidates and rank viable results by actual quoted cost and elapsed time.
 - Include local ground travel and boarding buffers in air–rail connections. Preserve the selected order and departure date for each sightseeing leg. Store saved itineraries independently from ticket searches and booking availability.
 
+## Web Agent Workflows
+
+### Current implementation
+
+- Ordinary chat streams through `POST /agent/v1/chat/completions` and uses conversation history. The itinerary chat, city planner, and route comparison call `POST /agent/workspaces/{id}/assist` with different instructions on a shared Eino ADK ReAct agent and tool catalog.
+- City planning sends the selected stop and its form values. The server applies a proposed change to that stop in the review. Manual edits use the workspace save endpoint.
+- Route search runs through `POST /agent/journeys/search`. Go queries the actual ticket providers, filters connection cities and times, validates connections, and ranks the offers. The optional Agent compares the returned candidates after the search. The historical async planning endpoints are a separate flow.
+- The itinerary assistant receives the selected user-owned workspace and stages proposals for review. The confirmation endpoint checks the reviewed token and saved revision, then applies the rolling limit of five effective Agent writes per user per two minutes in PostgreSQL.
+
+### Direction for future changes
+
+- Keep ReAct for open-ended conversation. Give each entry point a scoped skill set and a tool allowlist. Enforce which itinerary fields a proposal can change on the server.
+- For city planning, start with a structured workflow that links arrival and departure terminals, lodging candidates, daily activities, and local travel times. Compare feasible combinations and validate check-in, time windows, budget, and boarding buffers in Go.
+- Use bounded Plan-and-Execute when a result changes what needs to be searched or planned next. Examples include a sold-out hotel requiring a different lodging area and day order, or an earlier train requiring a different final day. Run replanning on the affected steps and return the draft for review.
+- Keep route candidate generation and hard constraints in Go. Give the optional comparison Agent access to the verified offers and the user's preferences.
+
 ## Dynamic Skill Routing
 
 - When enabled, try the reusable MCP loader first, then fall back to the LLM router and finally to normal chat. Keep keyword matching out of this path.
