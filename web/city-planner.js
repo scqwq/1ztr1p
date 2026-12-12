@@ -45,7 +45,8 @@ function draw() {
   const leave = field(grid, "离开时间", input("datetime-local", v.leave));
   const budget = field(grid, "本城预算（元）", input("number", v.budget || ""));
   budget.min = "0";
-  const hotel = field(grid, "住宿", input("text", v.hotel));
+  const hotel = field(grid, "住宿名称或区域", input("text", v.hotel));
+  hotel.placeholder = "如西湖附近或酒店名";
   const interests = field(form, "游玩偏好", input("text", v.interests));
   interests.placeholder = "例如美食、博物馆、少走路";
   form.append(node("h2", "每日安排"));

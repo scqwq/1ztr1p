@@ -79,13 +79,18 @@ function draw() {
     w = content();
   root.replaceChildren();
   pickCity = applyArea = null;
+  for (const option of byId("journey-pick").options) {
+    if (option.value.startsWith("boundary")) option.hidden = true;
+  }
   if (state.page !== "map") return;
+  if (byId("journey-pick").value.startsWith("boundary")) byId("journey-pick").value = "";
   const stops = w.visits || [],
     path = [w.origin, ...stops.map((v) => v.city), ...(w.return ? [w.origin] : [])]
       .map((id) => work.cities.find((c) => c.id === id))
       .filter(Boolean);
+  let mapArea = [];
   function updateMap() {
-    setJourneyMap({ cities: work.cities, path, area: state.area, role: byId("journey-pick").value });
+    setJourneyMap({ cities: work.cities, path, area: mapArea, role: byId("journey-pick").value });
   }
   updateMap();
   focusJourneyMap(path);
@@ -189,31 +194,96 @@ function draw() {
   const transfer = field(form, "接受换乘", input("checkbox"));
   transfer.parentNode.className = "check";
   transfer.checked = !!prefs.transfer;
-  let area = prefs.area || [];
-  const areaStatus = node("div", null, "actions");
-  form.append(areaStatus);
-  function showArea() {
-    areaStatus.replaceChildren();
-    if (area.length)
-      areaStatus.append(
-        node("span", "已限定换乘范围"),
-        action("移除选区", () => {
-          area = [];
-          showArea();
-          invalidate();
-        }),
-      );
-  }
-  showArea();
-  pickCity = (id) => {
-    via.value = cityName(id);
+  let freeArea = prefs.area || [];
+  const areaControls = node("div", null, "route-boundaries");
+  const boundaryFields = node("div", null, "fields");
+  const boundaryInputs = ["第一侧边界城市", "另一侧边界城市"].map((label, index) => {
+    const boundary = field(boundaryFields, label, input("text", cityName(prefs.boundaries?.[index])));
+    boundary.setAttribute("list", "city-catalog");
+    boundary.onchange = () => updateBoundaries();
+    return boundary;
+  });
+  const chooseBoundary = action("选择四边形换乘范围", () => {
     transfer.checked = true;
+    showBoundaries = true;
+    updateBoundaries();
+    selectBoundary(0);
+    boundaryInputs[0].focus();
+  });
+  const removeBoundary = action("移除选区", () => {
+    showBoundaries = false;
+    freeArea = [];
+    boundaryInputs.forEach((input) => { input.value = ""; });
+    if (byId("journey-pick").value.startsWith("boundary")) byId("journey-pick").value = "";
+    updateBoundaries();
+    invalidate();
+  });
+  let showBoundaries = Boolean(prefs.boundaries?.length);
+  const areaActions = node("div", null, "actions");
+  const areaStatus = node("p");
+  areaStatus.setAttribute("role", "status");
+  areaActions.append(chooseBoundary, removeBoundary);
+  areaControls.append(areaActions, boundaryFields, areaStatus);
+  form.append(areaControls);
+
+  const boundaryRoles = ["boundary-one", "boundary-two"];
+  function selectBoundary(index) {
+    byId("journey-pick").value = boundaryRoles[index] || "";
+    updateMap();
+  }
+  function selectedBoundaries() {
+    if (!transfer.checked || !showBoundaries) return [];
+    return boundaryInputs.map((input) => cityID(input.value));
+  }
+  function boundaryPolygon(ids) {
+    if (ids.length !== 2 || ids.includes("")) return [];
+    const [a, first, b, second] = [leg.a, ids[0], leg.b, ids[1]]
+      .map((id) => work.cities.find((city) => city.id === id));
+    if (!a || !first || !b || !second) return [];
+    const side = (point) => (b.lng - a.lng) * (point.lat - a.lat) - (b.lat - a.lat) * (point.lng - a.lng);
+    return side(first) * side(second) < -1e-16 ? [a, first, b, second] : [];
+  }
+  function updateBoundaries() {
+    boundaryFields.hidden = !transfer.checked || !showBoundaries;
+    chooseBoundary.hidden = !transfer.checked || showBoundaries;
+    removeBoundary.hidden = !transfer.checked || (!showBoundaries && !freeArea.length);
+    areaStatus.hidden = !transfer.checked || (!showBoundaries && !freeArea.length);
+    for (const role of boundaryRoles)
+      byId("journey-pick").querySelector(`[value="${role}"]`).hidden = boundaryFields.hidden;
+    if (boundaryFields.hidden && byId("journey-pick").value.startsWith("boundary"))
+      byId("journey-pick").value = "";
+    let ids = [];
+    try { ids = selectedBoundaries(); } catch { /* Draft values remain editable. */ }
+    const polygon = boundaryPolygon(ids);
+    mapArea = transfer.checked ? (showBoundaries ? polygon : freeArea) : [];
+    areaStatus.textContent = showBoundaries
+      ? (polygon.length ? "" : "在起终点连线两侧各选一座城市。")
+      : freeArea.length ? "已应用自由选区" : "";
+    areaStatus.hidden ||= !areaStatus.textContent;
+    updateMap();
+    if (mapArea.length) focusJourneyMap([...path, ...mapArea]);
+  }
+  transfer.onchange = updateBoundaries;
+  updateBoundaries();
+  pickCity = (id, role) => {
+    const index = boundaryRoles.indexOf(role);
+    if (index !== -1) {
+      boundaryInputs[index].value = cityName(id);
+      updateBoundaries();
+      selectBoundary(index === 0 ? 1 : -1);
+    } else {
+      via.value = cityName(id);
+      transfer.checked = true;
+      updateBoundaries();
+    }
     invalidate();
   };
   applyArea = () => {
-    area = structuredClone(state.area);
+    freeArea = structuredClone(state.area);
+    showBoundaries = false;
+    boundaryInputs.forEach((input) => { input.value = ""; });
     transfer.checked = true;
-    showArea();
+    updateBoundaries();
     invalidate();
   };
   const enable = field(form, "让助手比较结果", input("checkbox"));
@@ -226,15 +296,21 @@ function draw() {
   const controls = node("div", null, "actions"),
     submit = node("button", "查询方案", "primary");
   form.append(controls);
-  const readPrefs = () => ({
-    date: day.value,
-    transport: transport.value,
-    order: order.value,
-    transfer: transfer.checked,
-    via: transfer.checked ? cityID(via.value) : "",
-    area: transfer.checked ? area : [],
-    notes: notes.value,
-  });
+  const readPrefs = () => {
+    const boundaries = selectedBoundaries();
+    if (boundaries.length && !boundaryPolygon(boundaries).length)
+      throw new Error("请在起终点连线两侧各选一座边界城市。");
+    return {
+      date: day.value,
+      transport: transport.value,
+      order: order.value,
+      transfer: transfer.checked,
+      via: transfer.checked ? cityID(via.value) : "",
+      boundaries,
+      area: transfer.checked && !boundaries.length ? freeArea : [],
+      notes: notes.value,
+    };
+  };
   const withPrefs = () => ({
     ...w,
     hour_value: Number(hour.value),
@@ -275,6 +351,7 @@ function draw() {
           dates: [prefs.date],
           via: prefs.via,
           area: prefs.area,
+          boundaries: prefs.boundaries,
           transport: prefs.transport,
           order: prefs.order,
           hour_value: Number(hour.value),
@@ -293,7 +370,7 @@ function draw() {
             : "没有符合条件的班次",
         ...warnings,
       ].join("。");
-      function show(o) {
+      function show(o, parent = results) {
         const d = details(o);
         d.append(
           action("选用并保存", async () => {
@@ -302,13 +379,13 @@ function draw() {
             await saveWorkspace(next);
           }),
         );
-        results.append(d);
+        parent.append(d);
       }
-      options.forEach(show);
-      if (prefs.via && r.direct?.length) {
+      options.forEach((option) => show(option));
+      if ((prefs.via || prefs.boundaries.length || prefs.area.length) && r.direct?.length) {
         const aside = node("details");
         aside.append(node("summary", "查看直达备选"));
-        r.direct.slice(0, 10).forEach((o) => aside.append(details(o)));
+        r.direct.slice(0, 10).forEach((o) => show(o, aside));
         results.append(aside);
       }
       if (enable.checked && options.length) {
@@ -351,7 +428,7 @@ document.addEventListener(
   "trip:journey-city",
   readable(async (e) => {
     const role = byId("journey-pick").value;
-    if (role === "via") pickCity?.(e.detail);
+    if (role === "via" || role.startsWith("boundary")) pickCity?.(e.detail, role);
     else if (role) await pickEndpoint(e.detail, role);
   }),
 );

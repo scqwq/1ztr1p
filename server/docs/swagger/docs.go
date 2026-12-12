@@ -4400,6 +4400,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/model.GeoPoint"
                     }
                 },
+                "boundaries": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "date": {
                     "type": "string"
                 },

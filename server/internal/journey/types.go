@@ -104,6 +104,8 @@ type Result struct {
 	MissingSegments []string  `json:"missing_segments,omitempty"`
 }
 
+const wallTimeLayout = "2006-01-02T15:04"
+
 var localTime = time.FixedZone("CST", 8*60*60)
 
 type route struct {
@@ -152,25 +154,18 @@ func validate(req Request, draft bool) (route, error) {
 		resolved.via = city
 	}
 	if len(req.Boundaries) != 0 {
-		if len(req.Boundaries) != 2 {
-			return route{}, errors.New("请选择两个边界城市")
+		area, err := boundaryArea(req.Origin, req.Destination, req.Boundaries)
+		if err != nil {
+			return route{}, err
 		}
-		first, firstOK := findCity(req.Boundaries[0])
-		second, secondOK := findCity(req.Boundaries[1])
-		if !firstOK || !secondOK {
-			return route{}, errors.New("请选择有效的边界城市")
-		}
-		resolved.area = []model.GeoPoint{resolved.stops[0].point(), first.point(), resolved.stops[1].point(), second.point()}
-		if !model.ValidTransferArea(resolved.area) {
-			return route{}, errors.New("两个边界城市须位于起终点连线的两侧")
-		}
+		resolved.area = area
 	}
 	if req.Transport != "" && req.Transport != Rail && req.Transport != Flight || req.HourValue < 0 || req.HourValue > 10000 {
 		return route{}, errors.New("交通方式或时间估值无效")
 	}
 	for _, t := range []string{req.Earliest, req.Latest} {
 		if t != "" {
-			if _, err := time.ParseInLocation("2006-01-02T15:04", t, localTime); err != nil {
+			if _, err := time.ParseInLocation(wallTimeLayout, t, localTime); err != nil {
 				return route{}, errors.New("交通时间无效")
 			}
 		}
@@ -179,7 +174,7 @@ func validate(req Request, draft bool) (route, error) {
 		return route{}, errors.New("最晚抵达不能早于出发")
 	}
 	if len(req.Area) > 0 {
-		if req.Mode != ModeTransfer || !model.ValidTransferArea(req.Area) {
+		if req.Mode != ModeTransfer || len(req.Boundaries) > 0 || !model.ValidTransferArea(req.Area) {
 			return route{}, errors.New("换乘选区无效")
 		}
 		resolved.area = req.Area
@@ -203,4 +198,23 @@ func validate(req Request, draft bool) (route, error) {
 		previous = day
 	}
 	return resolved, nil
+}
+
+// boundaryArea uses the selected leg's city centers as opposite vertices.
+func boundaryArea(origin, destination string, boundaries []string) ([]model.GeoPoint, error) {
+	if len(boundaries) != 2 {
+		return nil, errors.New("请选择两个边界城市")
+	}
+	a, aOK := findCity(origin)
+	b, bOK := findCity(destination)
+	first, firstOK := findCity(boundaries[0])
+	second, secondOK := findCity(boundaries[1])
+	if !aOK || !bOK || !firstOK || !secondOK {
+		return nil, errors.New("请选择有效的起终点和边界城市")
+	}
+	area := []model.GeoPoint{a.point(), first.point(), b.point(), second.point()}
+	if !model.ValidTransferArea(area) {
+		return nil, errors.New("两个边界城市须位于起终点连线的两侧")
+	}
+	return area, nil
 }

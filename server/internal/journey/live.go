@@ -111,7 +111,7 @@ type railQuote struct {
 
 func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([]Leg, error) {
 	if p.tools["get-tickets"] == nil {
-		return nil, errors.New("未连接")
+		return nil, errors.New("后端未加载铁路工具")
 	}
 	a, b := q.Origin.Name, q.Destination.Name
 	if s.codes["rail:"+a] == "" || s.codes["rail:"+b] == "" {
@@ -215,7 +215,7 @@ func (p *MCPProvider) flight(ctx context.Context, q QuoteQuery, s *sourceState) 
 		return nil, err
 	}
 	if a == "" || b == "" {
-		return nil, nil
+		return nil, errors.New("未匹配到所选城市的机场")
 	}
 	var response struct{ FlightInformationList []airQuote }
 	err = p.call(ctx, "searchFlights", map[string]any{"adultNumber": 1, "childNumber": 0, "cabinGrade": "ECONOMY", "tripType": "ONE_WAY", "fromCity": a, "toCity": b, "fromDate": q.Date.Format(time.DateOnly)}, &response)

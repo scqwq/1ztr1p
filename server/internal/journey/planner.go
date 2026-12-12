@@ -84,7 +84,7 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	result.Direct = q.limitByKind(result.Direct, 10)
 	result.Transfers = q.limitByKind(result.Transfers, 10)
 	pool := append(slices.Clone(result.Direct), result.Transfers...)
-	if req.Via != "" {
+	if req.Via != "" || len(resolved.area) != 0 {
 		pool = result.Transfers
 	}
 	slices.SortStableFunc(pool, q.compare)
@@ -345,8 +345,8 @@ func (q legSearch) limitByKind(options []Option, limit int) []Option {
 	counts := make(map[string]int)
 	kept := options[:0]
 	for _, option := range options {
-		departs := option.Legs[0].Departs.In(localTime).Format("2006-01-02T15:04")
-		arrives := option.Legs[len(option.Legs)-1].Arrives.In(localTime).Format("2006-01-02T15:04")
+		departs := option.Legs[0].Departs.In(localTime).Format(wallTimeLayout)
+		arrives := option.Legs[len(option.Legs)-1].Arrives.In(localTime).Format(wallTimeLayout)
 		if q.earliest != "" && departs < q.earliest || q.latest != "" && arrives > q.latest {
 			continue
 		}

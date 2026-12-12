@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Wall times use Beijing time. Empty fields are valid in an unfinished itinerary.
+// Wall times use Beijing time in YYYY-MM-DDTHH:MM. Empty fields are valid in an unfinished itinerary.
 type Workspace struct {
 	Title     string                  `json:"title"`
 	Origin    string                  `json:"origin,omitempty"`
@@ -29,19 +29,20 @@ type Workspace struct {
 	Tickets   map[string]Option       `json:"tickets,omitempty"`
 }
 type SegmentPrefs struct {
-	Date      string           `json:"date,omitempty"`
-	Transport Transport        `json:"transport,omitempty"`
-	Order     string           `json:"order,omitempty"`
-	Transfer  bool             `json:"transfer,omitempty"`
-	Via       string           `json:"via,omitempty"`
-	Area      []model.GeoPoint `json:"area,omitempty"`
-	Notes     string           `json:"notes,omitempty"`
+	Date       string           `json:"date,omitempty"`
+	Transport  Transport        `json:"transport,omitempty"`
+	Order      string           `json:"order,omitempty"`
+	Transfer   bool             `json:"transfer,omitempty"`
+	Via        string           `json:"via,omitempty"`
+	Boundaries []string         `json:"boundaries,omitempty"`
+	Area       []model.GeoPoint `json:"area,omitempty"`
+	Notes      string           `json:"notes,omitempty"`
 }
 type Visit struct {
 	ID        string `json:"id"`
 	City      string `json:"city"`
-	Arrive    string `json:"arrive,omitempty"`
-	Leave     string `json:"leave,omitempty"`
+	Arrive    string `json:"arrive,omitempty" jsonschema_description:"YYYY-MM-DDTHH:MM in Beijing time"`
+	Leave     string `json:"leave,omitempty" jsonschema_description:"YYYY-MM-DDTHH:MM in Beijing time"`
 	Budget    int    `json:"budget,omitempty"`
 	Interests string `json:"interests,omitempty"`
 	Hotel     string `json:"hotel,omitempty"`
@@ -106,8 +107,8 @@ func (w *Workspace) Normalize() error {
 		if value == "" {
 			return nil
 		}
-		if _, err := time.Parse("2006-01-02T15:04", value); err != nil || !strings.HasSuffix(value, ":00") {
-			return errors.New("请将行程时间精确到整点")
+		if _, err := time.Parse(wallTimeLayout, value); err != nil {
+			return errors.New("请将行程时间填写到分钟")
 		}
 		if previous != "" && value < previous {
 			return errors.New("请检查各站抵达、离开和返程的先后顺序")
@@ -176,6 +177,18 @@ func (w *Workspace) Normalize() error {
 			delete(w.Routes, id)
 			continue
 		}
+		if len(p.Boundaries) > 0 {
+			if len(p.Boundaries) != 2 {
+				return errors.New("请选择两个边界城市")
+			}
+			for _, id := range p.Boundaries {
+				if _, ok := findCity(id); !ok {
+					return errors.New("请选择有效的边界城市")
+				}
+			}
+			p.Area = nil
+			w.Routes[id] = p
+		}
 		if p.Date != "" {
 			if _, err := time.Parse(time.DateOnly, p.Date); err != nil {
 				return errors.New("路段日期无效")
@@ -208,14 +221,9 @@ func legacyWorkspace(req Request) Workspace {
 		}
 		key := fmt.Sprintf("visit-%d", i+1)
 		w.Visits = append(w.Visits, Visit{ID: key, City: id})
-		pref := SegmentPrefs{Via: req.Via, Order: req.Order, Transfer: req.Mode == ModeTransfer}
+		pref := SegmentPrefs{Via: req.Via, Order: req.Order, Transfer: req.Mode == ModeTransfer, Boundaries: req.Boundaries, Area: req.Area}
 		if i < len(req.Dates) {
 			pref.Date = req.Dates[i]
-		}
-		if len(req.Boundaries) == 2 {
-			if route, err := validate(req, true); err == nil {
-				pref.Area = route.area
-			}
 		}
 		w.Routes[key] = pref
 	}
@@ -251,6 +259,7 @@ func (w Workspace) routeRequest() Request {
 				req.Mode = ModeTransfer
 				req.Via = pref.Via
 				req.Area = pref.Area
+				req.Boundaries = pref.Boundaries
 			}
 		}
 	}
@@ -258,6 +267,7 @@ func (w Workspace) routeRequest() Request {
 		req.Mode = ModeTour
 		req.Via = ""
 		req.Area = nil
+		req.Boundaries = nil
 	}
 	return req
 }

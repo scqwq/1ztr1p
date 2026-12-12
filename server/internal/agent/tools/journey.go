@@ -12,10 +12,10 @@ import (
 type itineraryDraft struct {
 	Title     string          `json:"title"`
 	Origin    string          `json:"origin,omitempty" jsonschema_description:"Chinese city name or catalog ID"`
-	DepartAt  string          `json:"depart_at,omitempty" jsonschema_description:"YYYY-MM-DDTHH:00 in Beijing time"`
+	DepartAt  string          `json:"depart_at,omitempty" jsonschema_description:"YYYY-MM-DDTHH:MM in Beijing time"`
 	Return    bool            `json:"return"`
 	ReturnBy  string          `json:"return_by,omitempty" jsonschema_description:"depart for earliest return departure; arrive for latest home arrival"`
-	ReturnAt  string          `json:"return_at,omitempty"`
+	ReturnAt  string          `json:"return_at,omitempty" jsonschema_description:"YYYY-MM-DDTHH:MM in Beijing time"`
 	HourValue int             `json:"hour_value" jsonschema_description:"CNY paid to save one hour"`
 	Visits    []journey.Visit `json:"visits" jsonschema_description:"Ordered stops; retain existing visit IDs. New stops can omit id. Include all unchanged visits."`
 }

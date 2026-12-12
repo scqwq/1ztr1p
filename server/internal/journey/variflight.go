@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -99,8 +100,14 @@ type vfFlight struct {
 
 func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, error) {
 	a, b := q.Origin.iata, q.Destination.iata
-	if a == "" || b == "" {
-		return nil, errors.New("暂无对应的航线城市代码")
+	if a == "" && b == "" {
+		return nil, fmt.Errorf("%s和%s暂无直飞机场代码", q.Origin.Name, q.Destination.Name)
+	}
+	if a == "" {
+		return nil, fmt.Errorf("%s暂无直飞机场代码", q.Origin.Name)
+	}
+	if b == "" {
+		return nil, fmt.Errorf("%s暂无直飞机场代码", q.Destination.Name)
 	}
 	parts, err := p.texts(ctx, "getFlightPriceByCities", map[string]string{"dep_city": a, "arr_city": b, "dep_date": q.Date.Format(time.DateOnly)})
 	if err != nil {
@@ -123,7 +130,7 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 	}
 	var result []Leg
 	for _, f := range payload.Data {
-		if f.Depcitycode != a || f.Arrcitycode != b || f.Stopflag != 0 || f.Tax == nil || f.Oilfee == nil {
+		if (f.Depcitycode != a && f.Flightdepcode != a) || (f.Arrcitycode != b && f.Flightarrcode != b) || f.Stopflag != 0 || f.Tax == nil || f.Oilfee == nil {
 			continue
 		}
 		tax, e1 := strconv.ParseFloat(*f.Tax, 64)

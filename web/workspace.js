@@ -36,7 +36,7 @@ export function input(type, value = "") {
   const el = node("input");
   el.type = type;
   el.value = value;
-  if (type === "datetime-local") el.step = "3600";
+  if (type === "datetime-local") el.step = "60";
   return el;
 }
 function endpoint(id = work.id) {
@@ -416,7 +416,7 @@ function summary(w) {
       ["离开", v.leave],
       ["预算", v.budget],
       ["偏好", v.interests],
-      ["住宿", v.hotel],
+      ["住宿名称或区域", v.hotel],
     ])
       fields.set(prefix + label, value);
     for (const d of v.days || [])

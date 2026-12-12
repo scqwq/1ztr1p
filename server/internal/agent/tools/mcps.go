@@ -32,28 +32,41 @@ func New12306MCPTools(ctx context.Context) ([]tool.BaseTool, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	initCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	initCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	return initializeMCPTools(initCtx, cli)
 }
 
 func new12306MCPClient() (*client.Client, error) {
-	entry, err := filepath.Abs(filepath.Join("mcp", "12306", "node_modules", "12306-mcp", "build", "index.js"))
+	cwd, err := os.Getwd()
 	if err != nil {
-		return nil, fmt.Errorf("resolve 12306 MCP entry point: %w", err)
+		return nil, fmt.Errorf("resolve 12306 working directory: %w", err)
 	}
-	info, err := os.Stat(entry)
+	entry, err := find12306Entry(cwd)
 	if err != nil {
-		return nil, fmt.Errorf("open 12306 MCP entry point (run npm ci --prefix mcp/12306 from server): %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("12306 MCP entry point is not a regular file: %s", entry)
+		return nil, err
 	}
 	cli, err := client.NewStdioMCPClient("node", nil, entry)
 	if err != nil {
 		return nil, fmt.Errorf("launch 12306 MCP with Node.js: %w", err)
 	}
 	return cli, nil
+}
+
+// Resolve the locked dependency from either the server or repository directory.
+func find12306Entry(cwd string) (string, error) {
+	relative := filepath.Join("mcp", "12306", "node_modules", "12306-mcp", "build", "index.js")
+	for _, base := range []string{cwd, filepath.Join(cwd, "server")} {
+		entry := filepath.Join(base, relative)
+		info, err := os.Stat(entry)
+		if err == nil && info.Mode().IsRegular() {
+			return entry, nil
+		}
+		if err != nil && !os.IsNotExist(err) {
+			return "", fmt.Errorf("open 12306 MCP entry point: %w", err)
+		}
+	}
+	return "", fmt.Errorf("12306 MCP entry point missing; run npm ci --prefix mcp/12306 from server")
 }
 
 func NewExternalMCPTools(ctx context.Context, cfg config.ExternalMCPConfig, logger *slog.Logger) ([]tool.BaseTool, func(), error) {

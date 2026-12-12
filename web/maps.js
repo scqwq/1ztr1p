@@ -85,7 +85,7 @@ function addPoint(point) {
     drawing = false;
     map.getCanvas().style.cursor = "";
     byId("use-area").hidden = false;
-    status("选区已完成。请在车票表单核对站名，选区只限制换乘站。");
+    status("选区已完成。");
   } else {
     status("选择" + pointLabels[picked.length] + "。");
   }
@@ -239,7 +239,7 @@ byId("use-area").onclick = () => {
   if (picked.length !== 4) return;
   state.area = polygon(picked).map(({ lat, lng }) => ({ lat, lng }));
   document.dispatchEvent(new Event("trip:route-area"));
-  status("已将选区应用到当前交通段。");
+  status("已应用到当前交通段。");
 };
 byId("locate").onclick = readable(async () => {
   if (!map) await openMap();

@@ -90,3 +90,31 @@ func TestConfirmedWriteWindowAcrossJourneys(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWorkspaceMinuteTimesAndCityBoundaries(t *testing.T) {
+	w := Workspace{
+		Origin: "beijing", DepartAt: "2027-01-10T08:35",
+		Return: true, ReturnBy: "arrive", ReturnAt: "2027-01-12T18:25",
+		Visits: []Visit{{ID: "stop", City: "guangzhou", Arrive: "2027-01-10T14:47", Leave: "2027-01-12T09:15"}},
+		Routes: map[string]SegmentPrefs{"stop": {Transfer: true, Boundaries: []string{"wuhan", "shanghai"}}},
+	}
+	if err := w.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if w.DepartAt != "2027-01-10T08:35" || w.Visits[0].Arrive != "2027-01-10T14:47" || w.ReturnAt != "2027-01-12T18:25" {
+		t.Fatalf("minute values changed: %+v", w)
+	}
+	req := w.routeRequest()
+	route, err := validate(req, false)
+	if err != nil || len(route.area) != 4 {
+		t.Fatalf("route=%+v, err=%v", route, err)
+	}
+	req.Boundaries = []string{"shanghai", "shanghai"}
+	if _, err := validate(req, false); err == nil {
+		t.Fatal("invalid boundary cities accepted")
+	}
+	w.Visits[0].Arrive = "2027-01-10T08:34"
+	if err := w.Normalize(); err == nil {
+		t.Fatal("minute before earliest departure accepted")
+	}
+}

@@ -1423,6 +1423,10 @@ definitions:
         items:
           $ref: '#/definitions/model.GeoPoint'
         type: array
+      boundaries:
+        items:
+          type: string
+        type: array
       date:
         type: string
       notes:

@@ -89,15 +89,15 @@
       <div class="map-workspace"><div id="route-work"></div>
         <div class="journey-map-panel">
           <div class="row">
-            <div class="actions"><label for="journey-pick">地图选点</label><select id="journey-pick"><option value="">浏览</option><option value="origin">设置起点</option><option value="visit">添加停留城市</option><option value="via">中转城市</option></select></div>
+            <div class="actions"><label for="journey-pick">地图选点</label><select id="journey-pick"><option value="">浏览</option><option value="origin">设置起点</option><option value="visit">添加停留城市</option><option value="via">中转城市</option><option value="boundary-one" hidden>第一侧边界</option><option value="boundary-two" hidden>另一侧边界</option></select></div>
             <button id="locate" type="button">定位</button>
           </div>
           <div id="map-canvas" aria-label="旅行地图"></div>
           <p id="map-status" role="status"></p>
           <details id="map-extra">
-            <summary>地点搜索与铁路选区</summary>
+            <summary>地点搜索与自由选区</summary>
             <form id="map-search" class="actions"><label for="map-query">地点</label><input id="map-query" required placeholder="城市、景点或车站"><button>搜索</button></form>
-            <div class="actions"><button id="nearby" type="button">搜索附近</button><button id="draw" type="button">画铁路选区</button><button id="clear-map" type="button">清除</button><button id="use-area" type="button" hidden>用于换乘查询</button></div>
+            <div class="actions"><button id="nearby" type="button">搜索附近</button><button id="draw" type="button">画自由选区</button><button id="clear-map" type="button">清除</button><button id="use-area" type="button" hidden>用于换乘查询</button></div>
             <ul id="map-results" class="plain-list"></ul>
           </details>
         </div>
@@ -127,11 +127,11 @@
     <div class="row"><h2 id="editor-title">创建行程</h2><button type="button" id="close-editor">关闭</button></div>
     <label for="trip-name">行程名称</label><input id="trip-name" maxlength="80" placeholder="周末旅行">
     <div class="fields"><div><label for="trip-origin">出发城市</label><input list="city-catalog" id="trip-origin"></div>
-    <div><label for="trip-depart">最早出发</label><input type="datetime-local" step="3600" id="trip-depart"></div></div>
+    <div><label for="trip-depart">最早出发</label><input type="datetime-local" step="60" id="trip-depart"></div></div>
     <h3>依次停留的城市</h3><div id="edit-visits"></div><button type="button" id="add-visit">添加城市</button>
     <label class="check"><input id="trip-return" type="checkbox">返回出发城市</label>
     <div id="return-fields" class="fields" hidden><div><label for="return-type">返程要求</label><select id="return-type"><option value="depart">最早启程</option><option value="arrive">最晚到家</option></select></div>
-    <div><label for="return-time">返程时间</label><input type="datetime-local" step="3600" id="return-time"></div></div>
+    <div><label for="return-time">返程时间</label><input type="datetime-local" step="60" id="return-time"></div></div>
     <p id="editor-error" role="status"></p><button class="primary">保存行程</button>
   </form></dialog>
   <dialog id="connection" aria-labelledby="connection-title">

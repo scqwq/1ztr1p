@@ -112,3 +112,21 @@ func TestExternalMCPToolsIntegration(t *testing.T) {
 		})
 	}
 }
+
+func TestFind12306EntryFromServerAndRepository(t *testing.T) {
+	root := t.TempDir()
+	server := filepath.Join(root, "server")
+	entry := filepath.Join(server, "mcp", "12306", "node_modules", "12306-mcp", "build", "index.js")
+	if err := os.MkdirAll(filepath.Dir(entry), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(entry, []byte("// test entry"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, cwd := range []string{root, server} {
+		got, err := find12306Entry(cwd)
+		if err != nil || got != entry {
+			t.Fatalf("entry from %s = %q, err=%v", cwd, got, err)
+		}
+	}
+}
