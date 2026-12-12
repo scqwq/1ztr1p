@@ -266,7 +266,7 @@ func (p *MCPProvider) Search(ctx context.Context, q QuoteQuery) ([]Leg, error) {
 
 type LiveConnector struct{ Places *mapsearch.Service }
 
-// Resolve railway terminals by their exact station name before using map constraints.
+// Resolve railway terminals by exact station name to estimate ground transfers.
 func (c LiveConnector) Locate(ctx context.Context, t Terminal, mode Transport) Terminal {
 	if t.Point != nil || mode != Rail || c.Places == nil {
 		return t
@@ -322,7 +322,7 @@ func (c LiveConnector) Connect(ctx context.Context, a, b Leg) (Connection, error
 	from, to := c.Locate(ctx, a.To, a.Mode), c.Locate(ctx, b.From, b.Mode)
 	if from.Point == nil || to.Point == nil {
 		if s, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
-			s.warn("部分换乘站点位置未核实，已略过相关组合")
+			s.warn("部分站点位置未核实，无法估算接驳时间")
 		}
 		return Connection{TravelMinutes: -1}, nil
 	}

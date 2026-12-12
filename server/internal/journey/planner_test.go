@@ -2,12 +2,27 @@ package journey
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 )
 
-func TestMandatoryTransferKeepsDirectAndFiltersTerminals(t *testing.T) {
-	planner := NewPlanner(DemoProvider{}, DemoConnector{})
+type outOfAreaTerminalProvider struct{ DemoProvider }
+
+func (p outOfAreaTerminalProvider) Search(ctx context.Context, q QuoteQuery) ([]Leg, error) {
+	legs, err := p.DemoProvider.Search(ctx, q)
+	outside := model.GeoPoint{Lng: 104, Lat: 30}
+	for i := range legs {
+		legs[i].From.Point = &outside
+		legs[i].To.Point = &outside
+	}
+	return legs, err
+}
+
+func TestTransferAreaFiltersCitiesAndKeepsDirectOptions(t *testing.T) {
+	planner := NewPlanner(outOfAreaTerminalProvider{}, DemoConnector{})
 	req := Request{
 		Mode: ModeTransfer, Origin: "beijing", Destination: "guangzhou", Via: "hefei",
 		Boundaries: []string{"wuhan", "shanghai"}, Dates: []string{"2027-01-10"},
@@ -30,8 +45,12 @@ func TestMandatoryTransferKeepsDirectAndFiltersTerminals(t *testing.T) {
 		if a.To.City != req.Via || b.From.City != req.Via {
 			t.Fatalf("option skipped required transfer: %+v", option)
 		}
-		if !insideTerminal(resolved.area, a.To) || !insideTerminal(resolved.area, b.From) {
-			t.Fatalf("option uses out-of-area terminal: %+v", option)
+		via, _ := findCity(a.To.City)
+		if !model.PointInTransferArea(resolved.area, via.point()) {
+			t.Fatalf("option uses out-of-area city: %+v", option)
+		}
+		if model.PointInTransferArea(resolved.area, *a.To.Point) || model.PointInTransferArea(resolved.area, *b.From.Point) {
+			t.Fatal("test fixture must have terminals outside the polygon")
 		}
 		if a.Mode != b.Mode {
 			mixed = true
@@ -52,6 +71,27 @@ func TestMandatoryTransferKeepsDirectAndFiltersTerminals(t *testing.T) {
 	if len(result.Transfers) != 0 || len(result.Direct) == 0 {
 		t.Fatalf("out-of-area city should leave only direct options: %+v", result)
 	}
+	if len(result.CheckedCities) != 0 || !slices.Contains(result.Warnings, "指定中转城市成都不在选区内") {
+		t.Fatalf("out-of-area city reached provider: %+v", result)
+	}
+	req.Via = "wuhan"
+	result, err = planner.Search(context.Background(), req)
+	if err != nil || len(result.Transfers) == 0 {
+		t.Fatalf("boundary city should be included: %+v, %v", result, err)
+	}
+
+	req.Via = ""
+	result, err = planner.Search(context.Background(), req)
+	if err != nil || len(result.CheckedCities) == 0 {
+		t.Fatalf("expected automatic candidates: %+v, %v", result, err)
+	}
+	for _, name := range result.CheckedCities {
+		city, ok := resolveCity(name)
+		if !ok || !model.PointInTransferArea(resolved.area, city.point()) {
+			t.Fatalf("automatic search used %s outside the polygon", name)
+		}
+	}
+
 }
 
 func TestTourUsesTheSelectedDepartureDateForEveryLeg(t *testing.T) {

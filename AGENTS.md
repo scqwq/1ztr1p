@@ -134,7 +134,7 @@ cd server
 ## Journey Planning Rules
 
 - Keep ticket-provider adapters separate from route assembly, connection validation, and ranking. Label simulated fares and schedules wherever they are displayed.
-- Treat a selected transfer city as required for connecting results and show direct results separately. When an area is set, verify each connecting terminal against the polygon. Use major hubs to shortlist candidates and rank viable results by actual quoted cost and elapsed time.
+- Treat a selected transfer city as required for connecting results and show direct results separately. For Web journey planning, every connection city must have its city center within or on the selected polygon. Terminal locations are used independently to estimate ground transfers. Use major hubs to shortlist candidates and rank viable results by actual quoted cost and elapsed time.
 - Include local ground travel and boarding buffers in air–rail connections. Preserve the selected order and departure date for each sightseeing leg. Store saved itineraries independently from ticket searches and booking availability.
 
 ## Dynamic Skill Routing

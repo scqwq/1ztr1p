@@ -59,7 +59,7 @@ function details(o) {
     );
     if (o.connections?.[i]) {
       const c = o.connections[i];
-      let line = "换乘间隔 " + duration(c.wait_minutes) + "，预留 " + c.buffer_minutes + " 分钟";
+      let line = "中转间隔 " + duration(c.wait_minutes) + "，预留 " + c.buffer_minutes + " 分钟";
       if (c.travel_minutes) line += "，预计接驳 " + c.travel_minutes + " 分钟（地面费用另计）";
       panel.append(node("p", line));
     }
@@ -188,10 +188,10 @@ function draw() {
   const hour = field(form, "节省 1 小时愿意多付（元）", input("number", w.hour_value ?? 40));
   hour.min = 0;
   hour.max = 10000;
-  const via = field(form, "中转城市", input("text", cityName(prefs.via)));
+  const via = field(form, "指定中转城市", input("text", cityName(prefs.via)));
   via.setAttribute("list", "city-catalog");
   via.placeholder = "自动选择";
-  const transfer = field(form, "接受换乘", input("checkbox"));
+  const transfer = field(form, "允许中转", input("checkbox"));
   transfer.parentNode.className = "check";
   transfer.checked = !!prefs.transfer;
   let freeArea = prefs.area || [];
@@ -203,7 +203,7 @@ function draw() {
     boundary.onchange = () => updateBoundaries();
     return boundary;
   });
-  const chooseBoundary = action("选择四边形换乘范围", () => {
+  const chooseBoundary = action("选择中转城市范围", () => {
     transfer.checked = true;
     showBoundaries = true;
     updateBoundaries();
@@ -257,8 +257,8 @@ function draw() {
     const polygon = boundaryPolygon(ids);
     mapArea = transfer.checked ? (showBoundaries ? polygon : freeArea) : [];
     areaStatus.textContent = showBoundaries
-      ? (polygon.length ? "" : "在起终点连线两侧各选一座城市。")
-      : freeArea.length ? "已应用自由选区" : "";
+      ? (polygon.length ? "中转城市须在选区内。" : "在起终点连线两侧各选一座城市。")
+      : freeArea.length ? "中转城市须在选区内。" : "";
     areaStatus.hidden ||= !areaStatus.textContent;
     updateMap();
     if (mapArea.length) focusJourneyMap([...path, ...mapArea]);

@@ -14,7 +14,7 @@ func JourneyCities() {}
 
 // JourneySearch documents the provider-backed planner.
 // @Summary Compare direct, transfer, or multi-city journeys
-// @Description Queries available rail and flight MCP sources. Returns ranked offers, query time and partial-source warnings.
+// @Description Queries available rail and flight MCP sources. Returns ranked offers, query time and partial-source warnings. The transfer polygon filters connection cities by their centers.
 // @Tags journeys
 // @Accept json
 // @Produce json

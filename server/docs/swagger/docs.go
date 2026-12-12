@@ -383,7 +383,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Queries available rail and flight MCP sources. Returns ranked offers, query time and partial-source warnings.",
+                "description": "Queries available rail and flight MCP sources. Returns ranked offers, query time and partial-source warnings. The transfer polygon filters connection cities by their centers.",
                 "consumes": [
                     "application/json"
                 ],

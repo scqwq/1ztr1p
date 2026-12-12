@@ -130,7 +130,7 @@ func validate(req Request, draft bool) (route, error) {
 		return route{}, errors.New("中途旅游城市适用于多城行程")
 	}
 	if req.Mode != ModeTransfer && (len(req.Boundaries) != 0 || req.Via != "") {
-		return route{}, errors.New("换乘城市和边界适用于换乘查询")
+		return route{}, errors.New("中转城市和边界适用于中转查询")
 	}
 
 	path := append([]string{req.Origin}, req.Stopovers...)
@@ -175,7 +175,7 @@ func validate(req Request, draft bool) (route, error) {
 	}
 	if len(req.Area) > 0 {
 		if req.Mode != ModeTransfer || len(req.Boundaries) > 0 || !model.ValidTransferArea(req.Area) {
-			return route{}, errors.New("换乘选区无效")
+			return route{}, errors.New("中转选区无效")
 		}
 		resolved.area = req.Area
 	}

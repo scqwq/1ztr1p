@@ -121,9 +121,14 @@ func (q legSearch) quotes(ctx context.Context, from, to City, day time.Time) ([]
 func (q legSearch) transfers(ctx context.Context, resolved route, result *Result) error {
 	first, last, day := resolved.stops[0], resolved.stops[1], resolved.days[0]
 	hubs := shortlist(first, last, resolved)
+	if len(hubs) == 0 && resolved.via.ID != "" {
+		if state, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
+			state.warn("指定中转城市" + resolved.via.Name + "不在选区内")
+		}
+	}
 	for index, via := range hubs {
 		result.CheckedCities = append(result.CheckedCities, via.Name)
-		connections, err := q.viaCity(ctx, first, via, last, day, resolved.area)
+		connections, err := q.viaCity(ctx, first, via, last, day)
 		if err != nil {
 			return err
 		}
@@ -141,6 +146,9 @@ func (q legSearch) transfers(ctx context.Context, resolved route, result *Result
 
 func shortlist(first, last City, resolved route) []City {
 	if resolved.via.ID != "" {
+		if len(resolved.area) != 0 && !model.PointInTransferArea(resolved.area, resolved.via.point()) {
+			return nil
+		}
 		return []City{resolved.via}
 	}
 	direct := distance(first.point(), last.point())
@@ -188,7 +196,7 @@ func hasAirRail(options []Option) bool {
 	return false
 }
 
-func (q legSearch) viaCity(ctx context.Context, first, via, last City, day time.Time, area []model.GeoPoint) ([]Option, error) {
+func (q legSearch) viaCity(ctx context.Context, first, via, last City, day time.Time) ([]Option, error) {
 	inbound, err := q.quotes(ctx, first, via, day)
 	if err != nil {
 		return nil, err
@@ -203,22 +211,6 @@ func (q legSearch) viaCity(ctx context.Context, first, via, last City, day time.
 				return nil, err
 			}
 			for _, b := range outbound {
-				if len(area) != 0 {
-					if locator, ok := q.connector.(interface {
-						Locate(context.Context, Terminal, Transport) Terminal
-					}); ok {
-						a.To = locator.Locate(ctx, a.To, a.Mode)
-						b.From = locator.Locate(ctx, b.From, b.Mode)
-						if a.To.Point == nil || b.From.Point == nil {
-							if s, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
-								s.warn("部分站点坐标无法核实，已从选区结果中排除")
-							}
-						}
-					}
-				}
-				if len(area) != 0 && (!insideTerminal(area, a.To) || !insideTerminal(area, b.From)) {
-					continue
-				}
 				conn, ok, err := q.connection(ctx, a, b, maxTransferWait)
 				if err != nil {
 					return nil, err
@@ -241,10 +233,6 @@ func (q legSearch) viaCity(ctx context.Context, first, via, last City, day time.
 func startOfDay(t time.Time) time.Time {
 	year, month, day := t.In(localTime).Date()
 	return time.Date(year, month, day, 0, 0, 0, 0, localTime)
-}
-
-func insideTerminal(area []model.GeoPoint, terminal Terminal) bool {
-	return terminal.Point != nil && terminal.Point.Valid() && model.PointInTransferArea(area, *terminal.Point)
 }
 
 func (q legSearch) connection(ctx context.Context, a, b Leg, maximum time.Duration) (Connection, bool, error) {
