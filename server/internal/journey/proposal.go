@@ -112,9 +112,16 @@ func (p *Proposals) Cancel(owner uint, id, token uuid.UUID) error {
 }
 
 // Scoped run state is only supplied by the authenticated Web itinerary handler.
+type TransferChoice struct {
+	Index int    `json:"index" jsonschema_description:"One-based index of the destination visit after this connection"`
+	City  string `json:"city" jsonschema_description:"Required transfer city name or catalog ID"`
+}
 type DraftTurn struct {
+	Transfers []TransferChoice
 	sync.Mutex
-	Next *Workspace
+	Next  *Workspace
+	City  *CityContext
+	Visit *Visit
 }
 type draftKey struct{}
 

@@ -383,7 +383,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Queries available rail and flight MCP sources. Returns ranked offers, query time and partial-source warnings. The transfer polygon filters connection cities by their centers.",
+                "description": "Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked validated offers, checks and partial-source warnings.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1149,6 +1149,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Use chat for an itinerary proposal, city with visit_id for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. Only confirm applies a proposal.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1158,7 +1159,7 @@ const docTemplate = `{
                 "tags": [
                     "journeys"
                 ],
-                "summary": "Discuss the selected itinerary and preview changes",
+                "summary": "Discuss an itinerary, plan one visit, search a segment with AI or aggregate all segments",
                 "parameters": [
                     {
                         "type": "string",
@@ -3189,22 +3190,11 @@ const docTemplate = `{
                 }
             }
         },
-        "apidoc.WorkspaceMessage": {
-            "type": "object",
-            "properties": {
-                "message": {
-                    "type": "string"
-                },
-                "proposal": {
-                    "$ref": "#/definitions/journey.Proposal"
-                }
-            }
-        },
         "apidoc.WorkspaceMessageResponse": {
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/apidoc.WorkspaceMessage"
+                    "$ref": "#/definitions/handler.PlanningReply"
                 },
                 "errcode": {
                     "$ref": "#/definitions/constants.ErrCode"
@@ -4017,11 +4007,17 @@ const docTemplate = `{
         "handler.AssistInput": {
             "type": "object",
             "properties": {
+                "door": {
+                    "type": "boolean"
+                },
                 "history": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handler.TurnMessage"
                     }
+                },
+                "hour_value": {
+                    "type": "integer"
                 },
                 "message": {
                     "type": "string"
@@ -4031,8 +4027,21 @@ const docTemplate = `{
                     "enum": [
                         "chat",
                         "city",
-                        "route"
+                        "route",
+                        "all"
                     ]
+                },
+                "preferences": {
+                    "$ref": "#/definitions/journey.SegmentPrefs"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "segment_id": {
+                    "type": "string"
+                },
+                "visit": {
+                    "$ref": "#/definitions/journey.Visit"
                 },
                 "visit_id": {
                     "type": "string"
@@ -4044,6 +4053,29 @@ const docTemplate = `{
             "properties": {
                 "token": {
                     "type": "string"
+                }
+            }
+        },
+        "handler.PlanningReply": {
+            "type": "object",
+            "properties": {
+                "itinerary": {
+                    "$ref": "#/definitions/journey.ItineraryResult"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "proposal": {
+                    "$ref": "#/definitions/journey.Proposal"
+                },
+                "replanned": {
+                    "type": "boolean"
+                },
+                "review": {
+                    "$ref": "#/definitions/journey.VisitReview"
+                },
+                "search": {
+                    "$ref": "#/definitions/journey.Result"
                 }
             }
         },
@@ -4066,6 +4098,26 @@ const docTemplate = `{
                 },
                 "workspace": {
                     "$ref": "#/definitions/journey.Workspace"
+                }
+            }
+        },
+        "journey.Check": {
+            "type": "object",
+            "properties": {
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Issue"
+                    }
+                },
+                "valid": {
+                    "type": "boolean"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -4123,6 +4175,49 @@ const docTemplate = `{
                 }
             }
         },
+        "journey.Issue": {
+            "type": "object",
+            "properties": {
+                "available_minutes": {
+                    "type": "integer"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "leg": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "required_minutes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "journey.ItineraryResult": {
+            "type": "object",
+            "properties": {
+                "complete": {
+                    "type": "boolean"
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.SegmentResult"
+                    }
+                },
+                "total_fen": {
+                    "type": "integer"
+                },
+                "travel_minutes": {
+                    "type": "integer"
+                }
+            }
+        },
         "journey.Leg": {
             "type": "object",
             "properties": {
@@ -4177,6 +4272,9 @@ const docTemplate = `{
                         "$ref": "#/definitions/journey.Connection"
                     }
                 },
+                "cost_fen": {
+                    "type": "integer"
+                },
                 "elapsed_minutes": {
                     "type": "integer"
                 },
@@ -4192,14 +4290,38 @@ const docTemplate = `{
                         "$ref": "#/definitions/journey.Leg"
                     }
                 },
+                "pareto": {
+                    "type": "boolean"
+                },
                 "queried_at": {
                     "type": "string"
+                },
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "risk_minutes": {
+                    "type": "integer"
                 }
             }
         },
         "journey.Place": {
             "type": "object",
             "properties": {
+                "close": {
+                    "type": "string"
+                },
+                "closed": {
+                    "type": "boolean"
+                },
+                "cost": {
+                    "type": "integer"
+                },
+                "end": {
+                    "type": "string"
+                },
                 "lat": {
                     "type": "number"
                 },
@@ -4207,6 +4329,12 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "open": {
+                    "type": "string"
+                },
+                "start": {
                     "type": "string"
                 }
             }
@@ -4251,11 +4379,17 @@ const docTemplate = `{
                         "$ref": "#/definitions/model.GeoPoint"
                     }
                 },
+                "avoid_early": {
+                    "type": "boolean"
+                },
                 "boundaries": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
+                },
+                "budget_fen": {
+                    "type": "integer"
                 },
                 "dates": {
                     "type": "array",
@@ -4275,6 +4409,18 @@ const docTemplate = `{
                 },
                 "latest": {
                     "type": "string"
+                },
+                "luggage": {
+                    "type": "boolean"
+                },
+                "max_transfers": {
+                    "type": "integer"
+                },
+                "max_wait": {
+                    "type": "integer"
+                },
+                "min_wait": {
+                    "type": "integer"
                 },
                 "mode": {
                     "enum": [
@@ -4300,6 +4446,15 @@ const docTemplate = `{
                     "type": "string",
                     "example": "beijing"
                 },
+                "prefer_direct": {
+                    "type": "boolean"
+                },
+                "seats": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "stopovers": {
                     "type": "array",
                     "items": {
@@ -4318,6 +4473,12 @@ const docTemplate = `{
         "journey.Result": {
             "type": "object",
             "properties": {
+                "applied": {
+                    "$ref": "#/definitions/journey.Request"
+                },
+                "check": {
+                    "$ref": "#/definitions/journey.Check"
+                },
                 "checked_cities": {
                     "type": "array",
                     "items": {
@@ -4344,6 +4505,9 @@ const docTemplate = `{
                 },
                 "queried_at": {
                     "type": "string"
+                },
+                "replanned": {
+                    "type": "boolean"
                 },
                 "simulated": {
                     "type": "boolean"
@@ -4400,20 +4564,47 @@ const docTemplate = `{
                         "$ref": "#/definitions/model.GeoPoint"
                     }
                 },
+                "avoid_early": {
+                    "type": "boolean"
+                },
                 "boundaries": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
+                "budget_fen": {
+                    "type": "integer"
+                },
                 "date": {
                     "type": "string"
+                },
+                "luggage": {
+                    "type": "boolean"
+                },
+                "max_transfers": {
+                    "type": "integer"
+                },
+                "max_wait": {
+                    "type": "integer"
+                },
+                "min_wait": {
+                    "type": "integer"
                 },
                 "notes": {
                     "type": "string"
                 },
                 "order": {
                     "type": "string"
+                },
+                "prefer_direct": {
+                    "type": "boolean"
+                },
+                "seats": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "transfer": {
                     "type": "boolean"
@@ -4423,6 +4614,20 @@ const docTemplate = `{
                 },
                 "via": {
                     "type": "string"
+                }
+            }
+        },
+        "journey.SegmentResult": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "result": {
+                    "$ref": "#/definitions/journey.Result"
                 }
             }
         },
@@ -4457,10 +4662,28 @@ const docTemplate = `{
         "journey.Visit": {
             "type": "object",
             "properties": {
+                "access_minutes": {
+                    "type": "integer"
+                },
+                "arrival_minutes": {
+                    "type": "integer"
+                },
                 "arrive": {
                     "type": "string"
                 },
+                "boarding_minutes": {
+                    "type": "integer"
+                },
                 "budget": {
+                    "type": "integer"
+                },
+                "check_in": {
+                    "type": "string"
+                },
+                "check_out": {
+                    "type": "string"
+                },
+                "checkout_minutes": {
                     "type": "integer"
                 },
                 "city": {
@@ -4472,8 +4695,17 @@ const docTemplate = `{
                         "$ref": "#/definitions/journey.Day"
                     }
                 },
+                "earliest_out": {
+                    "type": "string"
+                },
                 "hotel": {
                     "type": "string"
+                },
+                "hotel_cost": {
+                    "type": "integer"
+                },
+                "hotel_point": {
+                    "$ref": "#/definitions/model.GeoPoint"
                 },
                 "id": {
                     "type": "string"
@@ -4481,8 +4713,49 @@ const docTemplate = `{
                 "interests": {
                     "type": "string"
                 },
+                "late_start": {
+                    "type": "boolean"
+                },
                 "leave": {
                     "type": "string"
+                },
+                "local_cost": {
+                    "type": "integer"
+                },
+                "pace": {
+                    "type": "string"
+                }
+            }
+        },
+        "journey.VisitReview": {
+            "type": "object",
+            "properties": {
+                "access_minutes": {
+                    "type": "integer"
+                },
+                "estimated": {
+                    "type": "boolean"
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Issue"
+                    }
+                },
+                "known_cost": {
+                    "type": "integer"
+                },
+                "latest_checkout": {
+                    "type": "string"
+                },
+                "valid": {
+                    "type": "boolean"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

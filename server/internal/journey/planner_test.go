@@ -125,12 +125,19 @@ func TestConnectionRejectsAFareThatLeavesBeforeTheGroundTransferFinishes(t *test
 	base, _ := time.ParseInLocation(time.DateOnly, "2027-01-10", localTime)
 	inbound := Leg{Mode: Flight, From: demoTerminal(first, Flight), To: demoTerminal(via, Flight), Arrives: base.Add(10 * time.Hour)}
 	outbound := Leg{Mode: Rail, From: demoTerminal(via, Rail), To: demoTerminal(last, Rail), Departs: inbound.Arrives.Add(30 * time.Minute)}
-	q := legSearch{connector: DemoConnector{}}
-	if _, ok, err := q.connection(context.Background(), inbound, outbound, maxTransferWait); err != nil || ok {
-		t.Fatalf("too-short connection: allowed=%t err=%v", ok, err)
+	planner := NewPlanner(nil, DemoConnector{})
+	req := Request{Origin: first.ID, Destination: last.ID, Dates: []string{"2027-01-10"}, Mode: ModeTransfer}
+	inbound.ID = "flight"
+	inbound.Departs = base.Add(8 * time.Hour)
+	inbound.FareFen = 40000
+	outbound.ID = "train"
+	outbound.Arrives = base.Add(17 * time.Hour)
+	outbound.FareFen = 15000
+	if _, check := planner.CheckOption(context.Background(), req, []Leg{inbound, outbound}); check.Valid {
+		t.Fatal("too-short connection passed")
 	}
 	outbound.Departs = inbound.Arrives.Add(3 * time.Hour)
-	if _, ok, err := q.connection(context.Background(), inbound, outbound, maxTransferWait); err != nil || !ok {
-		t.Fatalf("feasible air–rail connection: allowed=%t err=%v", ok, err)
+	if _, check := planner.CheckOption(context.Background(), req, []Leg{inbound, outbound}); !check.Valid {
+		t.Fatal(check)
 	}
 }

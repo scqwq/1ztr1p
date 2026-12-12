@@ -35,7 +35,9 @@
 
 已落地：
 
-- Eino ChatService 与 streaming 流程。
+- Eino ReAct 按对话、城市内、路线三种职责装配，专精入口有服务端工具和技能白名单。
+- 城市内使用 `propose_visit_changes` 和 `estimate_local_travel`，校验分时活动、住宿接驳、最早出门和已知费用。硬冲突最多局部修正一次，开放时间或费用不全时提示待核实。
+- 路线入口可在搜索前补充限制，使用同一 Go 规划器与直接查票共享校验，支持两次中转、设置旅行停留、分段汇总。工具和数据权限见 [Agent 配置](../AGENTS.md#web-agent-workflows)。
 - Prompt profile 选择：默认旅行助手、轻量回答、便宜车票规划。
 - 城市搜索、实时天气、天气预报工具。
 - 车票规划本地工具：`write_plan`、`search_direct_tickets`、`find_split_ticket_plans`、`validate_ticket_plan`。

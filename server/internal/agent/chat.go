@@ -57,6 +57,9 @@ type ChatService interface {
 }
 
 type EinoChatService struct {
+	specialists  map[string]*EinoChatService
+	role         string
+	planner      *journey.Planner
 	liveTools    []tool.BaseTool
 	agent        *adk.ChatModelAgent
 	cleanup      func()
@@ -91,20 +94,48 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 		logger.Warn("dynamic_skill_loader_unavailable_falling_back_to_llm", slog.Any("error", dynamicErr))
 	}
 
-	// 创建Agent
-	chatAgent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
-		Name:        "travel_chat_demo",
-		Description: "A minimal 1zTrip assistant demo that can chat and understand image inputs.",
-		Instruction: strings.TrimSpace(baseAgentInstruction),
-		Model:       chatModel,
-		ToolsConfig: adk.ToolsConfig{
-			ToolsNodeConfig: compose.ToolsNodeConfig{
-				Tools: toolsCatalog,
-			},
-		},
-	})
+	router := agentskill.NewRouter(chatModel, logger, dynamicRouter)
+	specialists := make(map[string]*EinoChatService)
+	defer func() {
+		if err != nil {
+			cleanup()
+			if dynamicRouter != nil {
+				_ = dynamicRouter.Close()
+			}
+		}
+	}()
+	makeRuntime := func(name, instruction string) (*adk.ChatModelAgent, error) {
+		selected, e := tools.ForRole(name, toolsCatalog)
+		if e != nil {
+			return nil, e
+		}
+		return adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
+			Name: "travel_" + name, Description: instruction, Instruction: instruction,
+			Model: chatModel, ToolsConfig: adk.ToolsConfig{ToolsNodeConfig: compose.ToolsNodeConfig{Tools: selected}},
+		})
+	}
+	chatAgent, err := makeRuntime("chat", strings.TrimSpace(baseAgentInstruction))
 	if err != nil {
-		return nil, fmt.Errorf("create chat model agent: %w", err)
+		return nil, err
+	}
+	for _, spec := range []struct{ role, primary, secondary, instruction string }{
+		{"workspace", "", "", strings.TrimSpace(baseAgentInstruction)},
+		{"json", "", "", strings.TrimSpace(baseAgentInstruction)},
+		{"city", agentskill.TripPlanningSkill, agentskill.HotelSelectionSkill, "只规划当前停留。已有交通是不可修改的约束。按需查询天气、酒店和地图。请调用 propose_visit_changes 提交结构化日程。"},
+		{"route", agentskill.TransportCompareSkill, agentskill.TicketQuerySkill, "只处理当前交通段。先用 write_plan 提取补充限制，然后调用票务工具。仅比较本轮已核实的候选，不编造余票或报价。"},
+	} {
+		var runtime *adk.ChatModelAgent
+		runtime, err = makeRuntime(spec.role, spec.instruction)
+		if err != nil {
+			return nil, err
+		}
+		scopedRouter := router
+		if spec.primary != "" {
+			scopedRouter = router.Restricted(spec.primary, spec.secondary)
+		}
+		specialists[spec.role] = &EinoChatService{
+			role: spec.role, agent: runtime, router: scopedRouter, executor: agentskill.NewExecutor(), logger: logger,
+		}
 	}
 	// conver...是store实例，实现对话管理
 	conversationHistoryCache := database.NewRedisConversationHistoryCache(redisClient, time.Duration(databaseCfg.RedisConversationCacheTTLMinutes)*time.Minute)
@@ -126,16 +157,62 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 	}
 	return &EinoChatService{
 		agent:        chatAgent,
+		role:         "chat",
+		specialists:  specialists,
+		planner:      journey.NewPlanner(journey.NewMCPProvider(toolsCatalog), journey.LiveConnector{}),
 		liveTools:    toolsCatalog,
 		cleanup:      cleanupAll,
 		logger:       logger,
 		conversation: conversationMemory,
-		router:       agentskill.NewRouter(chatModel, logger, dynamicRouter),
+		router:       router,
 		executor:     agentskill.NewExecutor(),
 		webModels:    configuredModels(openAICfg),
 		jevAvailable: dynamicRouter != nil,
 	}, nil
 }
+
+type roleKey struct{}
+
+func WithRole(ctx context.Context, role string) context.Context {
+	return context.WithValue(ctx, roleKey{}, role)
+}
+func (s *EinoChatService) configured(ctx context.Context) (*EinoChatService, context.Context, error) {
+	role, _ := ctx.Value(roleKey{}).(string)
+	if role == "" && journey.DraftFrom(ctx) != nil {
+		role = "workspace"
+	}
+	if role == "" && config.ChatPreferencesFrom(ctx).JSONOutput {
+		role = "json"
+	}
+	if role != "" && role != "chat" {
+		child := s.specialists[role]
+		if child == nil {
+			return nil, ctx, errors.New("unavailable planning role")
+		}
+		if role == "json" {
+			runner := *s
+			runner.agent = child.agent
+			if journey.Tickets(ctx) == nil {
+				ctx = journey.WithTickets(ctx, &journey.TicketSession{Planner: s.planner})
+			}
+			return &runner, ctx, nil
+		}
+		if role == "city" && (journey.DraftFrom(ctx) == nil || journey.DraftFrom(ctx).City == nil) {
+			return nil, ctx, errors.New("missing city scope")
+		}
+		if role == "route" && (journey.Tickets(ctx) == nil || journey.Tickets(ctx).Bound == nil) {
+			return nil, ctx, errors.New("missing route scope")
+		}
+		return child, ctx, nil
+	}
+	if s.planner != nil && journey.Tickets(ctx) == nil {
+		ctx = journey.WithTickets(ctx, &journey.TicketSession{Planner: s.planner})
+	}
+	return s, ctx, nil
+}
+
+// SetJourneyPlanner is called once during router construction, before serving requests.
+func (s *EinoChatService) SetJourneyPlanner(p *journey.Planner) { s.planner = p }
 
 func (s *EinoChatService) JourneyProvider() journey.Provider {
 	return journey.NewMCPProvider(s.liveTools)
@@ -176,6 +253,10 @@ func (s *EinoChatService) Prepare(ctx context.Context, messages []*schema.Messag
 }
 
 func (s *EinoChatService) Chat(ctx context.Context, messages []*schema.Message) (ChatResult, error) {
+	s, ctx, err := s.configured(ctx)
+	if err != nil {
+		return ChatResult{}, err
+	}
 	// 为了middleware 加载之前拿到占位符，放置在离信息最近的位置，让加载/等待时间最少
 	ctx = agentskill.WithRuntimeSkillTemplateData(ctx, messages)
 	// chat.go中串行，故加载之前一定能拿到占位符
@@ -260,6 +341,11 @@ func (s *EinoChatService) Stream(ctx context.Context, messages []*schema.Message
 }
 
 func (s *EinoChatService) runStream(ctx context.Context, messages []*schema.Message, chunks chan ChatChunk, errs chan error) {
+	s, ctx, err := s.configured(ctx)
+	if err != nil {
+		sendError(ctx, errs, err)
+		return
+	}
 	// prepareMessages处理对话历史
 	runtimeMessages, session, route, preparedCtx, err := s.prepareMessages(ctx, messages)
 	if err != nil {
@@ -496,7 +582,10 @@ func (s *EinoChatService) prepareMessages(ctx context.Context, messages []*schem
 
 // 接入skill
 func (s *EinoChatService) prepareSkillPromptMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, agentskill.RouteResult, error) {
-	profiledMessages := buildPromptMessages(messages)
+	profiledMessages := messages
+	if s.role != "city" && s.role != "route" {
+		profiledMessages = buildPromptMessages(messages)
+	}
 	if s.executor == nil {
 		return profiledMessages, agentskill.RouteResult{}, nil
 	}

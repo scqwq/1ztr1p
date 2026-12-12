@@ -98,12 +98,24 @@ func ToolsCatalog(cache database.ToolResultCache, agentCfg config.AgentConfig, e
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, baseTools, logger)
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, mcpTools, logger)
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, externalTools, logger)
+	sources := make([]string, len(toolsCatalog))
+	for i, t := range toolsCatalog {
+		if provider, ok := t.(*providerTool); ok {
+			sources[i] = provider.source
+		}
+	}
 	toolsCatalog = database.WrapToolResultCachedTools(toolsCatalog, cache, logger, conversationIDFromContext, database.ToolRuntimePolicy{
 		MaxAttempts:    agentCfg.ToolMaxAttempts,
 		TimeoutPerCall: time.Duration(agentCfg.ToolTimeoutSeconds) * time.Second,
 	})
 	toolsCatalog = wrapPanicSafeTools(toolsCatalog, logger)
-	return wrapToolErrorRecordTools(toolsCatalog, logger), cleanupAll, nil
+	toolsCatalog = wrapToolErrorRecordTools(toolsCatalog, logger)
+	for i, source := range sources {
+		if source != "" {
+			toolsCatalog[i] = &providerTool{InvokableTool: toolsCatalog[i].(tool.InvokableTool), source: source}
+		}
+	}
+	return toolsCatalog, cleanupAll, nil
 }
 
 func appendUniqueTools(ctx context.Context, dst []tool.BaseTool, candidates []tool.BaseTool, logger *slog.Logger) []tool.BaseTool {

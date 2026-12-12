@@ -598,17 +598,10 @@ definitions:
       errmsg:
         type: string
     type: object
-  apidoc.WorkspaceMessage:
-    properties:
-      message:
-        type: string
-      proposal:
-        $ref: '#/definitions/journey.Proposal'
-    type: object
   apidoc.WorkspaceMessageResponse:
     properties:
       data:
-        $ref: '#/definitions/apidoc.WorkspaceMessage'
+        $ref: '#/definitions/handler.PlanningReply'
       errcode:
         $ref: '#/definitions/constants.ErrCode'
       errmsg:
@@ -1170,10 +1163,14 @@ definitions:
     type: object
   handler.AssistInput:
     properties:
+      door:
+        type: boolean
       history:
         items:
           $ref: '#/definitions/handler.TurnMessage'
         type: array
+      hour_value:
+        type: integer
       message:
         type: string
       mode:
@@ -1181,7 +1178,16 @@ definitions:
         - chat
         - city
         - route
+        - all
         type: string
+      preferences:
+        $ref: '#/definitions/journey.SegmentPrefs'
+      revision:
+        type: integer
+      segment_id:
+        type: string
+      visit:
+        $ref: '#/definitions/journey.Visit'
       visit_id:
         type: string
     type: object
@@ -1189,6 +1195,21 @@ definitions:
     properties:
       token:
         type: string
+    type: object
+  handler.PlanningReply:
+    properties:
+      itinerary:
+        $ref: '#/definitions/journey.ItineraryResult'
+      message:
+        type: string
+      proposal:
+        $ref: '#/definitions/journey.Proposal'
+      replanned:
+        type: boolean
+      review:
+        $ref: '#/definitions/journey.VisitReview'
+      search:
+        $ref: '#/definitions/journey.Result'
     type: object
   handler.TurnMessage:
     properties:
@@ -1203,6 +1224,19 @@ definitions:
         type: integer
       workspace:
         $ref: '#/definitions/journey.Workspace'
+    type: object
+  journey.Check:
+    properties:
+      issues:
+        items:
+          $ref: '#/definitions/journey.Issue'
+        type: array
+      valid:
+        type: boolean
+      warnings:
+        items:
+          type: string
+        type: array
     type: object
   journey.City:
     properties:
@@ -1238,6 +1272,34 @@ definitions:
         items:
           $ref: '#/definitions/journey.Place'
         type: array
+    type: object
+  journey.Issue:
+    properties:
+      available_minutes:
+        type: integer
+      code:
+        type: string
+      date:
+        type: string
+      leg:
+        type: integer
+      message:
+        type: string
+      required_minutes:
+        type: integer
+    type: object
+  journey.ItineraryResult:
+    properties:
+      complete:
+        type: boolean
+      segments:
+        items:
+          $ref: '#/definitions/journey.SegmentResult'
+        type: array
+      total_fen:
+        type: integer
+      travel_minutes:
+        type: integer
     type: object
   journey.Leg:
     properties:
@@ -1276,6 +1338,8 @@ definitions:
         items:
           $ref: '#/definitions/journey.Connection'
         type: array
+      cost_fen:
+        type: integer
       elapsed_minutes:
         type: integer
       fare_fen:
@@ -1286,16 +1350,36 @@ definitions:
         items:
           $ref: '#/definitions/journey.Leg'
         type: array
+      pareto:
+        type: boolean
       queried_at:
         type: string
+      reasons:
+        items:
+          type: string
+        type: array
+      risk_minutes:
+        type: integer
     type: object
   journey.Place:
     properties:
+      close:
+        type: string
+      closed:
+        type: boolean
+      cost:
+        type: integer
+      end:
+        type: string
       lat:
         type: number
       lng:
         type: number
       name:
+        type: string
+      open:
+        type: string
+      start:
         type: string
     type: object
   journey.Proposal:
@@ -1324,10 +1408,14 @@ definitions:
         items:
           $ref: '#/definitions/model.GeoPoint'
         type: array
+      avoid_early:
+        type: boolean
       boundaries:
         items:
           type: string
         type: array
+      budget_fen:
+        type: integer
       dates:
         items:
           type: string
@@ -1341,6 +1429,14 @@ definitions:
         type: integer
       latest:
         type: string
+      luggage:
+        type: boolean
+      max_transfers:
+        type: integer
+      max_wait:
+        type: integer
+      min_wait:
+        type: integer
       mode:
         allOf:
         - $ref: '#/definitions/journey.Mode'
@@ -1357,6 +1453,12 @@ definitions:
       origin:
         example: beijing
         type: string
+      prefer_direct:
+        type: boolean
+      seats:
+        items:
+          type: string
+        type: array
       stopovers:
         items:
           type: string
@@ -1369,6 +1471,10 @@ definitions:
     type: object
   journey.Result:
     properties:
+      applied:
+        $ref: '#/definitions/journey.Request'
+      check:
+        $ref: '#/definitions/journey.Check'
       checked_cities:
         items:
           type: string
@@ -1387,6 +1493,8 @@ definitions:
         type: array
       queried_at:
         type: string
+      replanned:
+        type: boolean
       simulated:
         type: boolean
       tour:
@@ -1423,22 +1531,49 @@ definitions:
         items:
           $ref: '#/definitions/model.GeoPoint'
         type: array
+      avoid_early:
+        type: boolean
       boundaries:
         items:
           type: string
         type: array
+      budget_fen:
+        type: integer
       date:
         type: string
+      luggage:
+        type: boolean
+      max_transfers:
+        type: integer
+      max_wait:
+        type: integer
+      min_wait:
+        type: integer
       notes:
         type: string
       order:
         type: string
+      prefer_direct:
+        type: boolean
+      seats:
+        items:
+          type: string
+        type: array
       transfer:
         type: boolean
       transport:
         $ref: '#/definitions/journey.Transport'
       via:
         type: string
+    type: object
+  journey.SegmentResult:
+    properties:
+      error:
+        type: string
+      id:
+        type: string
+      result:
+        $ref: '#/definitions/journey.Result'
     type: object
   journey.Terminal:
     properties:
@@ -1461,9 +1596,21 @@ definitions:
     - Flight
   journey.Visit:
     properties:
+      access_minutes:
+        type: integer
+      arrival_minutes:
+        type: integer
       arrive:
         type: string
+      boarding_minutes:
+        type: integer
       budget:
+        type: integer
+      check_in:
+        type: string
+      check_out:
+        type: string
+      checkout_minutes:
         type: integer
       city:
         type: string
@@ -1471,14 +1618,47 @@ definitions:
         items:
           $ref: '#/definitions/journey.Day'
         type: array
+      earliest_out:
+        type: string
       hotel:
         type: string
+      hotel_cost:
+        type: integer
+      hotel_point:
+        $ref: '#/definitions/model.GeoPoint'
       id:
         type: string
       interests:
         type: string
+      late_start:
+        type: boolean
       leave:
         type: string
+      local_cost:
+        type: integer
+      pace:
+        type: string
+    type: object
+  journey.VisitReview:
+    properties:
+      access_minutes:
+        type: integer
+      estimated:
+        type: boolean
+      issues:
+        items:
+          $ref: '#/definitions/journey.Issue'
+        type: array
+      known_cost:
+        type: integer
+      latest_checkout:
+        type: string
+      valid:
+        type: boolean
+      warnings:
+        items:
+          type: string
+        type: array
     type: object
   journey.Workspace:
     properties:
@@ -2033,9 +2213,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Queries available rail and flight MCP sources. Returns ranked offers,
-        query time and partial-source warnings. The transfer polygon filters connection
-        cities by their centers.
+      description: Deterministic search with no LLM. Applies seat and fare constraints,
+        up to two connections and a city-center polygon. Returns ranked validated
+        offers, checks and partial-source warnings.
       parameters:
       - description: Route and travel dates
         in: body
@@ -2498,6 +2678,9 @@ paths:
     post:
       consumes:
       - application/json
+      description: Use chat for an itinerary proposal, city with visit_id for a scoped
+        review, route with segment_id and preferences for pre-search refinement, or
+        all to query saved segments without a model. Only confirm applies a proposal.
       parameters:
       - description: Owned itinerary UUID or new
         in: path
@@ -2539,7 +2722,8 @@ paths:
             $ref: '#/definitions/apidoc.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Discuss the selected itinerary and preview changes
+      summary: Discuss an itinerary, plan one visit, search a segment with AI or aggregate
+        all segments
       tags:
       - journeys
   /agent/workspaces/{id}/cancel:

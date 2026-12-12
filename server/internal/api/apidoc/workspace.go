@@ -12,10 +12,6 @@ type WorkspaceView struct {
 	Record   journey.Record    `json:"record"`
 	Proposal *journey.Proposal `json:"proposal,omitempty"`
 }
-type WorkspaceMessage struct {
-	Message  string            `json:"message"`
-	Proposal *journey.Proposal `json:"proposal,omitempty"`
-}
 type WorkspaceRecordResponse struct {
 	ErrCode constants.ErrCode `json:"errcode"`
 	ErrMsg  string            `json:"errmsg"`
@@ -27,9 +23,9 @@ type WorkspaceViewResponse struct {
 	Data    WorkspaceView     `json:"data"`
 }
 type WorkspaceMessageResponse struct {
-	ErrCode constants.ErrCode `json:"errcode"`
-	ErrMsg  string            `json:"errmsg"`
-	Data    WorkspaceMessage  `json:"data"`
+	ErrCode constants.ErrCode     `json:"errcode"`
+	ErrMsg  string                `json:"errmsg"`
+	Data    handler.PlanningReply `json:"data"`
 }
 
 // @Summary Load the selected itinerary and pending proposal
@@ -55,7 +51,8 @@ func WorkspaceRead() {}
 // @Router /agent/workspaces/{id} [put]
 func WorkspaceSave() {}
 
-// @Summary Discuss the selected itinerary and preview changes
+// @Summary Discuss an itinerary, plan one visit, search a segment with AI or aggregate all segments
+// @Description Use chat for an itinerary proposal, city with visit_id for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. Only confirm applies a proposal.
 // @Tags journeys
 // @Security BearerAuth
 // @Accept json

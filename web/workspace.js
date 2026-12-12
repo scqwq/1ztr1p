@@ -333,7 +333,7 @@ byId("trip-form").onsubmit = async (e) => {
     submit.disabled = false;
   }
 };
-export async function assist(mode, message, visitID = "") {
+export async function assist(mode, message, visitID = "", fields = {}, isCurrent = () => true) {
   if (!requireUser()) return;
   if (busy) throw new Error("助手正在处理上一条请求。");
   const seq = work.version,
@@ -342,13 +342,13 @@ export async function assist(mode, message, visitID = "") {
     history = mode === "chat" ? thread.slice(-8) : [];
   busy = true;
   byId("scoped-form").querySelector("button").disabled = true;
-  notice("助手正在规划…");
+  notice(mode === "all" ? "正在查询各段票源…" : "助手正在规划…");
   try {
     const data = await api(endpoint() + "/assist", {
       method: "POST",
-      body: { mode, message, visit_id: visitID, history },
+      body: { ...fields, mode, message, visit_id: visitID, history, revision: work.record?.revision },
     });
-    if (seq !== work.version) return;
+    if (seq !== work.version || !isCurrent()) return;
     if (mode === "chat") {
       thread.push({ role: "user", content: message }, { role: "assistant", content: data.message });
       threads.set(id, thread);
@@ -417,12 +417,47 @@ function summary(w) {
       ["预算", v.budget],
       ["偏好", v.interests],
       ["住宿名称或区域", v.hotel],
+      ["游玩节奏", { normal: "适中", slow: "轻松", fast: "紧凑" }[v.pace]],
+      ["最早出门", v.earliest_out],
+      ["偏好晚起", v.late_start ? "是" : ""],
+      ["入住时间", v.check_in],
+      ["退房截止", v.check_out],
+      ["住宿总费（元）", v.hotel_cost],
+      ["市内交通费（元）", v.local_cost],
+      ["到站至住宿（分钟）", v.arrival_minutes],
+      ["住宿至离站（分钟）", v.access_minutes],
+      ["退房取行李（分钟）", v.checkout_minutes],
+      ["候车或安检（分钟）", v.boarding_minutes],
+      ["住宿位置", v.hotel_point ? [v.hotel_point.lng, v.hotel_point.lat].join(", ") : ""],
     ])
       fields.set(prefix + label, value);
     for (const d of v.days || [])
       fields.set(
         prefix + d.date,
-        [d.plan, ...(d.stops || []).map((p) => p.name + " (" + p.lng + ", " + p.lat + ")")].join("\n"),
+        [
+          d.plan,
+          ...(d.stops || []).map((p) =>
+            [
+              p.start,
+              p.end,
+              p.name,
+              p.cost ? "¥" + p.cost : "",
+              p.closed ? "闭馆" : "",
+              p.open,
+              p.close,
+              p.lng && p.lat ? "(" + p.lng + ", " + p.lat + ")" : "",
+            ]
+              .filter(Boolean)
+              .join(" "),
+          ),
+        ].join("\n"),
+      );
+  }
+  for (const [key, route] of Object.entries(w.routes || {})) {
+    if (route.via)
+      fields.set(
+        "指定中转 · " + (key === "return" ? "返程" : cityName(w.visits?.find((v) => v.id === key)?.city)),
+        cityName(route.via),
       );
   }
   for (const [key, o] of Object.entries(w.tickets || {}))

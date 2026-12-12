@@ -29,6 +29,7 @@ type Workspace struct {
 	Tickets   map[string]Option       `json:"tickets,omitempty"`
 }
 type SegmentPrefs struct {
+	Preferences
 	Date       string           `json:"date,omitempty"`
 	Transport  Transport        `json:"transport,omitempty"`
 	Order      string           `json:"order,omitempty"`
@@ -39,14 +40,26 @@ type SegmentPrefs struct {
 	Notes      string           `json:"notes,omitempty"`
 }
 type Visit struct {
-	ID        string `json:"id"`
-	City      string `json:"city"`
-	Arrive    string `json:"arrive,omitempty" jsonschema_description:"YYYY-MM-DDTHH:MM in Beijing time"`
-	Leave     string `json:"leave,omitempty" jsonschema_description:"YYYY-MM-DDTHH:MM in Beijing time"`
-	Budget    int    `json:"budget,omitempty"`
-	Interests string `json:"interests,omitempty"`
-	Hotel     string `json:"hotel,omitempty"`
-	Days      []Day  `json:"days,omitempty"`
+	Pace            string          `json:"pace,omitempty"`
+	EarliestOut     string          `json:"earliest_out,omitempty"`
+	LateStart       bool            `json:"late_start,omitempty"`
+	CheckIn         string          `json:"check_in,omitempty"`
+	CheckOut        string          `json:"check_out,omitempty"`
+	BoardingMinutes int             `json:"boarding_minutes,omitempty"`
+	CheckoutMinutes int             `json:"checkout_minutes,omitempty"`
+	AccessMinutes   int             `json:"access_minutes,omitempty"`
+	ArrivalMinutes  int             `json:"arrival_minutes,omitempty"`
+	HotelCost       int             `json:"hotel_cost,omitempty"`
+	LocalCost       int             `json:"local_cost,omitempty"`
+	HotelPoint      *model.GeoPoint `json:"hotel_point,omitempty"`
+	ID              string          `json:"id"`
+	City            string          `json:"city"`
+	Arrive          string          `json:"arrive,omitempty" jsonschema_description:"YYYY-MM-DDTHH:MM in Beijing time"`
+	Leave           string          `json:"leave,omitempty" jsonschema_description:"YYYY-MM-DDTHH:MM in Beijing time"`
+	Budget          int             `json:"budget,omitempty"`
+	Interests       string          `json:"interests,omitempty"`
+	Hotel           string          `json:"hotel,omitempty"`
+	Days            []Day           `json:"days,omitempty"`
 }
 type Day struct {
 	Date  string  `json:"date"`
@@ -54,9 +67,15 @@ type Day struct {
 	Stops []Place `json:"stops,omitempty"`
 }
 type Place struct {
-	Name string  `json:"name"`
-	Lng  float64 `json:"lng"`
-	Lat  float64 `json:"lat"`
+	Start  string  `json:"start,omitempty"`
+	End    string  `json:"end,omitempty"`
+	Open   string  `json:"open,omitempty"`
+	Close  string  `json:"close,omitempty"`
+	Closed bool    `json:"closed,omitempty"`
+	Cost   int     `json:"cost,omitempty"`
+	Name   string  `json:"name"`
+	Lng    float64 `json:"lng"`
+	Lat    float64 `json:"lat"`
 }
 type Record struct {
 	NextAgentWriteAt *time.Time `json:"next_agent_write_at,omitempty"`
@@ -133,6 +152,9 @@ func (w *Workspace) Normalize() error {
 		if v.ID == "return" || len(v.ID) > 64 || strings.Contains(v.ID, "/") || seen[v.ID] || v.Budget < 0 || len(v.Days) > 366 {
 			return errors.New("停留城市或预算无效")
 		}
+		if err := (CityContext{Visit: *v}).validateInputs(); err != nil {
+			return err
+		}
 		seen[v.ID] = true
 		if err := checkTime(v.Arrive); err != nil {
 			return err
@@ -148,7 +170,7 @@ func (w *Workspace) Normalize() error {
 			}
 			dates[d.Date] = true
 			for _, p := range d.Stops {
-				if p.Name == "" || math.Abs(p.Lat) > 90 || math.Abs(p.Lng) > 180 {
+				if p.Name == "" || p.Cost < 0 || p.Cost > 10000000 || math.Abs(p.Lat) > 90 || math.Abs(p.Lng) > 180 {
 					return errors.New("地点坐标无效")
 				}
 			}
@@ -189,6 +211,9 @@ func (w *Workspace) Normalize() error {
 			p.Area = nil
 			w.Routes[id] = p
 		}
+		if err := p.Preferences.Validate(); err != nil {
+			return err
+		}
 		if p.Date != "" {
 			if _, err := time.Parse(time.DateOnly, p.Date); err != nil {
 				return errors.New("路段日期无效")
@@ -221,7 +246,7 @@ func legacyWorkspace(req Request) Workspace {
 		}
 		key := fmt.Sprintf("visit-%d", i+1)
 		w.Visits = append(w.Visits, Visit{ID: key, City: id})
-		pref := SegmentPrefs{Via: req.Via, Order: req.Order, Transfer: req.Mode == ModeTransfer, Boundaries: req.Boundaries, Area: req.Area}
+		pref := SegmentPrefs{Preferences: req.Preferences, Via: req.Via, Order: req.Order, Transfer: req.Mode == ModeTransfer, Boundaries: req.Boundaries, Area: req.Area}
 		if i < len(req.Dates) {
 			pref.Date = req.Dates[i]
 		}
@@ -252,6 +277,7 @@ func (w Workspace) routeRequest() Request {
 			req.Stopovers = append(req.Stopovers, v.City)
 		}
 		if i == 0 {
+			req.Preferences = pref.Preferences
 			if pref.Order != "" {
 				req.Order = pref.Order
 			}

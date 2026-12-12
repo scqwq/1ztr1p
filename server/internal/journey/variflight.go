@@ -138,10 +138,11 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 		if e1 != nil || e2 != nil || tax < 0 || oil < 0 {
 			continue
 		}
+		state, _ := ctx.Value(sourceKey{}).(*sourceState)
 		best := 0.
 		seat := ""
 		for _, c := range f.Cabins {
-			if c.Seatnum > 0 && c.Price > 0 && (best == 0 || c.Price < best) {
+			if (state == nil || seatAllowed(state.seats, c.Classname)) && c.Seatnum > 0 && c.Price > 0 && (best == 0 || c.Price < best) {
 				best = c.Price
 				seat = c.Classname
 			}

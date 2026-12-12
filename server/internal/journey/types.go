@@ -17,7 +17,18 @@ const (
 	ModeTour     Mode = "tour"
 )
 
+type Preferences struct {
+	BudgetFen    int      `json:"budget_fen,omitempty"`
+	Seats        []string `json:"seats,omitempty"`
+	MaxTransfers int      `json:"max_transfers,omitempty"`
+	MinWait      int      `json:"min_wait,omitempty"`
+	MaxWait      int      `json:"max_wait,omitempty"`
+	Luggage      bool     `json:"luggage,omitempty"`
+	PreferDirect bool     `json:"prefer_direct,omitempty"`
+	AvoidEarly   bool     `json:"avoid_early,omitempty"`
+}
 type Request struct {
+	Preferences
 	Earliest    string           `json:"earliest,omitempty"`
 	Latest      string           `json:"latest,omitempty"`
 	HourValue   int              `json:"hour_value,omitempty"`
@@ -84,6 +95,10 @@ type Connector interface {
 }
 
 type Option struct {
+	RiskMinutes    int          `json:"risk_minutes,omitempty"`
+	Reasons        []string     `json:"reasons,omitempty"`
+	Pareto         bool         `json:"pareto,omitempty"`
+	CostFen        int          `json:"cost_fen,omitempty"`
 	QueriedAt      *time.Time   `json:"queried_at,omitempty"`
 	Kind           string       `json:"kind"`
 	Legs           []Leg        `json:"legs"`
@@ -93,6 +108,9 @@ type Option struct {
 }
 
 type Result struct {
+	Check           Check     `json:"check"`
+	Replanned       bool      `json:"replanned,omitempty"`
+	Applied         *Request  `json:"applied,omitempty"`
 	Options         []Option  `json:"options,omitempty"`
 	Warnings        []string  `json:"warnings,omitempty"`
 	QueriedAt       time.Time `json:"queried_at"`
@@ -116,6 +134,9 @@ type route struct {
 }
 
 func validate(req Request, draft bool) (route, error) {
+	if err := req.Preferences.Validate(); err != nil {
+		return route{}, err
+	}
 	if req.Mode != ModeDirect && req.Mode != ModeTransfer && req.Mode != ModeTour {
 		return route{}, errors.New("请选择查票方式")
 	}

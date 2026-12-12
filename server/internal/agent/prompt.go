@@ -64,16 +64,15 @@ When a compact card or map would clarify the answer, you may use genui_tool, but
 			"tool_policy": `
 Use tools in this order unless the user only asks a general question:
 1. write_plan: extract the user's route, date, budget, seat, time, transfer, and risk constraints.
-2. 12306 MCP ticket tools: fetch real direct, transfer, station, or stopover candidates when live ticket data is needed.
-3. search_direct_tickets: normalize, filter, and Pareto-rank direct candidates.
-4. find_split_ticket_plans: use candidate legs to build direct, transfer, and split-ticket plans with symbolic constraints and MILP-style path selection.
-5. validate_ticket_plan: validate hard constraints before recommending a final plan.
+2. search_direct_tickets: get live direct offers. The shared Go service invokes configured ticket sources.
+3. find_split_ticket_plans: obtain bounded connection options when needed. Use the available route and time constraints.
+4. validate_ticket_plan: supply the plan_id from this round before recommending a final plan.
 
 Do not present a ticket plan as final until validate_ticket_plan returns valid=true.
 `,
 			"solver_policy": `
-Treat each ticket leg as a binary decision variable x_i. Hard constraints are route continuity, increasing time, safe transfer window, seat availability, budget, and user time windows.
-Optimize lexicographically by total price, total duration, and transfer count. When plans trade off these objectives, return the Pareto frontier rather than pretending there is only one answer.
+Hard constraints are route continuity, increasing time, safe transfer window, seat availability, budget, and user time windows.
+Use the server ranking and explain non-dominated alternatives in terms of price, elapsed time, and connection risk.
 `,
 			"retry_policy": `
 Tool failures may appear as JSON observations with ok=false, retryable=true, error_type, message, and hint. Read them as part of the chat history.

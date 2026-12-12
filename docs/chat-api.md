@@ -310,6 +310,19 @@ Use an owned itinerary UUID or `new` for the workspace ID. All routes below requ
 | POST | `/agent/workspaces/{id}/confirm` | Apply exactly the reviewed token and return the updated itinerary. |
 | POST | `/agent/workspaces/{id}/cancel` | Discard the specified review token. |
 
+The `/assist` request accepts `revision`. A mismatched saved version returns 409. The server uses the authenticated owner and itinerary ID for each lookup. A specialist never loads ordinary conversation history.
+
+| Mode | Input | Server workflow and output |
+| --- | --- | --- |
+| `chat` | `message`, optional recent `history` | ReAct with the selected itinerary or `new`. `propose_journey` stages a preview. Use `visits` for sightseeing stays and `transfer_cities` for required connections by one-based destination visit index. |
+| `city` | `visit_id` and optional matching `visit` form | Only that stay and adjacent departure/arrival details are supplied. Returns `review`, `replanned` and a proposal when checks pass. A failed second check leaves the previous preview untouched. |
+| `route` | `segment_id`, optional `preferences`, `hour_value`, `door` and `message` | The user may opt into providing adjacent lodging via `door`. The Agent can refine conditions before the shared live search. The server returns `search` with checked offers, applied constraints, warnings and diagnostic issues. |
+| `all` | Saved itinerary ID | No LLM. `itinerary.segments` contains the independent search results. Only a complete set has a usable overall total. |
+
+For city planning, amounts are whole CNY and time allowances are minutes. The optional `earliest_out` is a hard HH:MM limit. `late_start` is a soft preference. The visit tool can change accommodation, local costs and the supplied days. It has no access to ticket changes. Hotel-to-terminal time uses a supplied duration or a coordinate estimate. Missing data produces a warning. The city workflow can retry once to repair a failed day or lodging choice.
+
+For ticket queries, `budget_fen` is in fen, `seats` lists allowed seat classes, `max_transfers` is one or two when connections are enabled, and `min_wait` and `max_wait` are minutes. `luggage`, `prefer_direct` and `avoid_early` affect generalized cost. The independent pricing rule and bounds are described in [ticket planning](agent-ticket-planning.md).
+
 A review lives on the serving process for up to one hour. Changing a proposal invalidates its earlier token. A stale saved revision returns HTTP 409. Confirming a sixth change in a rolling 120-second window returns HTTP 429 and `Retry-After`. PostgreSQL enforces the quota across all the user's itineraries. Manual saves and no-op confirmations do not consume it.
 
 An itinerary stores ordered city visits, minute-precision Beijing-time constraints, per-city budget, lodging and daily plans, per-segment search preferences, and selected ticket quotes. The `return_by` values `depart` and `arrive` represent earliest return departure and latest arrival home. Multi-city and return segments can be saved independently. Each segment can save two boundary city IDs that form a quadrilateral with its endpoints. Connection cities must have their centers inside or on the polygon. Terminal coordinates are used for ground-transfer estimates. Older coordinate-only areas are still accepted.

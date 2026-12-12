@@ -36,6 +36,7 @@ type llmReferencePayload struct {
 }
 
 type Router struct {
+	fallback string
 	model    model.BaseChatModel
 	registry Registry
 	logger   *slog.Logger
@@ -51,6 +52,25 @@ func NewRouter(chatModel model.BaseChatModel, logger *slog.Logger, dynamic Dynam
 	}
 }
 
+// Restricted returns a separate registry for both routing and fallbacks.
+func (r *Router) Restricted(primary string, others ...string) *Router {
+	out := *r
+	out.fallback = primary
+	out.registry = Registry{definitions: map[string]Definition{}}
+	for _, name := range append([]string{primary}, others...) {
+		if def, ok := r.registry.Definition(name); ok {
+			out.registry.definitions[name] = def
+		}
+	}
+	return &out
+}
+func (r *Router) fallbackSkill() string {
+	if r.fallback != "" {
+		return r.fallback
+	}
+	return NormalChatSkill
+}
+
 func (r *Router) Route(ctx context.Context, messages []*schema.Message) (RouteResult, error) {
 	text := latestUserText(messages)
 	if text == "" {
@@ -60,7 +80,21 @@ func (r *Router) Route(ctx context.Context, messages []*schema.Message) (RouteRe
 	if r.dynamic != nil && (jev == nil || *jev) {
 		result, err := r.dynamic.Route(ctx, text)
 		if err == nil {
-			return result, nil
+			result.Skills = r.normalizeSkills(result.Skills)
+			if len(result.Skills) > 0 {
+				filtered := map[string][]string{}
+				for _, name := range result.Skills {
+					if refs := r.normalizeReferences(name, result.References[name]); len(refs) > 0 {
+						filtered[name] = refs
+					}
+				}
+				result.References = filtered
+				if r.fallback != "" {
+					result.Reason = "Selected within the active planning scope"
+				}
+				return result, nil
+			}
+			err = fmt.Errorf("no allowed skill returned")
 		}
 		if r.logger != nil {
 			r.logger.WarnContext(ctx, "dynamic_skill_router_failed_falling_back_to_llm", slog.Any("error", err))
@@ -88,7 +122,7 @@ func (r *Router) routeByLLM(ctx context.Context, content string) (RouteResult, e
 
 	selectedSkills := r.normalizeSkills(skillPayload.Skills)
 	if len(selectedSkills) == 0 {
-		selectedSkills = []string{NormalChatSkill}
+		selectedSkills = []string{r.fallbackSkill()}
 	}
 	if skillPayload.Confidence < 0 || skillPayload.Confidence > 1 {
 		skillPayload.Confidence = 0
@@ -216,7 +250,7 @@ func (r *Router) skillRouterPrompt() string {
 	b.WriteString("Choose one or more top-level skills for the user message.\n")
 	b.WriteString("The order matters: put the lead skill first, then any supporting skill.\n")
 	b.WriteString("Use multiple skills only when the user clearly has multiple coupled travel tasks, such as transport plus hotel.\n")
-	b.WriteString("If no specialized skill is necessary, return only normal_chat_skill.\n")
+	fmt.Fprintf(&b, "If unsure, return only %s.\n", r.fallbackSkill())
 	b.WriteString("Return JSON only with fields skills, confidence, need_followup, reason.\n")
 	b.WriteString("Allowed skills:\n")
 	for _, def := range r.registry.RoutableDefinitions() {
@@ -226,7 +260,9 @@ func (r *Router) skillRouterPrompt() string {
 		b.WriteString(def.Description)
 		b.WriteString("\n")
 	}
-	b.WriteString(`Example JSON: {"skills":["transport_compare_skill","hotel_selection_skill"],"confidence":0.88,"need_followup":false,"reason":"the user wants both transport comparison and hotel advice for the same trip"}`)
+	if r.fallback == "" {
+		b.WriteString(`Example JSON: {"skills":["transport_compare_skill","hotel_selection_skill"],"confidence":0.88,"need_followup":false,"reason":"the user wants both transport comparison and hotel advice for the same trip"}`)
+	}
 	return b.String()
 }
 
@@ -248,13 +284,15 @@ func (r *Router) referenceRouterPrompt(def Definition) string {
 		b.WriteString(reference.Description)
 		b.WriteString("\n")
 	}
-	b.WriteString(`Example JSON: {"references":["detailed-trip-planning","value-trip-planning"],"confidence":0.81,"reason":"the user wants a concrete itinerary with cost-efficiency"}`)
+	if r.fallback == "" {
+		b.WriteString(`Example JSON: {"references":["detailed-trip-planning","value-trip-planning"],"confidence":0.81,"reason":"the user wants a concrete itinerary with cost-efficiency"}`)
+	}
 	return b.String()
 }
 
 func (r *Router) defaultRoute(reason string) RouteResult {
 	return RouteResult{
-		Skills:     []string{NormalChatSkill},
+		Skills:     []string{r.fallbackSkill()},
 		References: nil,
 		Confidence: 1,
 		Reason:     reason,

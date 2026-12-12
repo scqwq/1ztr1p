@@ -17,6 +17,10 @@ The loader process is started once with the server and reused. `DYNAMIC_SKILL_LO
 
 If the loader cannot start, the API key is absent, its MCP call times out, or its payload is malformed, 1zTrip logs the reason and uses the existing LLM skill/reference router. A dynamic-routing failure never fails the user request by itself.
 
+## Role boundaries
+
+The chat registry includes all five business skills. City planning accepts only `travel-trip-planning` and `travel-hotel-selection`. Route planning accepts only `travel-transport-compare` and `travel-ticket-query`. Each specialist filters dynamic results and references, restricts the LLM selection prompt and validates its output. Empty or low-confidence results use the role's primary skill. The effective tool list is enforced separately when Eino constructs each runner.
+
 ## Configuration
 
 Set the following values in the repository `.env`; the full template is in `.env.example`.

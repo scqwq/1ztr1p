@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
@@ -38,9 +39,18 @@ type sourceState struct {
 	points    map[string]*model.GeoPoint
 	warnings  []string
 	codes     map[string]string
+	seats     []string
 	transport Transport
 }
 type sourceKey struct{}
+type callBudgetKey struct{}
+
+func withCallBudget(ctx context.Context) context.Context {
+	if ctx.Value(callBudgetKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, callBudgetKey{}, new(atomic.Int32))
+}
 
 func (s *sourceState) warn(message string) {
 	if !slices.Contains(s.warnings, message) {
@@ -56,7 +66,8 @@ func (p *MCPProvider) texts(ctx context.Context, name string, args any) ([]mcpTe
 		return nil, errors.New("未连接")
 	}
 	if s, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
-		if s.calls >= maxProviderCalls {
+		budget, _ := ctx.Value(callBudgetKey{}).(*atomic.Int32)
+		if s.calls >= maxProviderCalls || budget != nil && budget.Add(1) > maxProviderCalls {
 			return nil, errors.New("已达到本次票源查询上限")
 		}
 		s.calls++
@@ -141,7 +152,7 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 			n := fmt.Sprint(price.Num)
 			qty, _ := strconv.Atoi(n)
 			fen := int(math.Round(price.Price * 100))
-			if (n == "有" || qty > 0) && fen > 0 && (fare == 0 || fen < fare) {
+			if seatAllowed(s.seats, price.SeatName) && (n == "有" || qty > 0) && fen > 0 && (fare == 0 || fen < fare) {
 				fare = fen
 				seat = price.SeatName
 			}
@@ -150,7 +161,7 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 		hours, mins, ok := strings.Cut(r.Duration, ":")
 		h, e1 := strconv.Atoi(hours)
 		m, e2 := strconv.Atoi(mins)
-		if fare == 0 || err != nil || !ok || e1 != nil || e2 != nil || h < 0 || m < 0 || m >= 60 {
+		if fare == 0 || err != nil || !ok || e1 != nil || e2 != nil || h < 0 || h > 168 || m < 0 || m >= 60 {
 			continue
 		}
 		arr := dep.Add(time.Duration(h*60+m) * time.Minute)
@@ -231,7 +242,7 @@ func (p *MCPProvider) flight(ctx context.Context, q QuoteQuery, s *sourceState) 
 		if seg.StopCities != "" {
 			continue
 		}
-		legs = append(legs, Leg{ID: seg.FlightNumber, Source: "RollingGo", Mode: Flight, From: Terminal{ID: seg.DepAirport, Name: seg.DepAirport, Point: airportPoints[seg.DepAirport], City: q.Origin.ID}, To: Terminal{ID: seg.ArrAirport, Name: seg.ArrAirport, Point: airportPoints[seg.ArrAirport], City: q.Destination.ID}, Departs: localStamp(seg.DepTime), Arrives: localStamp(seg.ArrTime), FareFen: int(math.Round(r.TotalAdultPrice * 100))})
+		legs = append(legs, Leg{ID: seg.FlightNumber, Source: "RollingGo", Seat: "经济舱", Mode: Flight, From: Terminal{ID: seg.DepAirport, Name: seg.DepAirport, Point: airportPoints[seg.DepAirport], City: q.Origin.ID}, To: Terminal{ID: seg.ArrAirport, Name: seg.ArrAirport, Point: airportPoints[seg.ArrAirport], City: q.Destination.ID}, Departs: localStamp(seg.DepTime), Arrives: localStamp(seg.ArrTime), FareFen: int(math.Round(r.TotalAdultPrice * 100))})
 	}
 	return legs, nil
 }
@@ -267,6 +278,13 @@ func (p *MCPProvider) Search(ctx context.Context, q QuoteQuery) ([]Leg, error) {
 type LiveConnector struct{ Places *mapsearch.Service }
 
 // Resolve railway terminals by exact station name to estimate ground transfers.
+func (c LiveConnector) Resolve(ctx context.Context, t Terminal, mode Transport) Terminal {
+	if mode == Flight && t.Point == nil {
+		t.Point = airportPoints[t.ID]
+		return t
+	}
+	return c.Locate(context.WithValue(ctx, sourceKey{}, &sourceState{}), t, mode)
+}
 func (c LiveConnector) Locate(ctx context.Context, t Terminal, mode Transport) Terminal {
 	if t.Point != nil || mode != Rail || c.Places == nil {
 		return t
@@ -319,8 +337,11 @@ func (c LiveConnector) Connect(ctx context.Context, a, b Leg) (Connection, error
 	if b.Departs.Sub(a.Arrives) < time.Duration(buffer+30)*time.Minute {
 		return Connection{TravelMinutes: -1}, nil
 	}
+	if ctx.Value(sourceKey{}) == nil {
+		ctx = context.WithValue(ctx, sourceKey{}, &sourceState{})
+	}
 	from, to := c.Locate(ctx, a.To, a.Mode), c.Locate(ctx, b.From, b.Mode)
-	if from.Point == nil || to.Point == nil {
+	if !pointKnown(from.Point) || !pointKnown(to.Point) {
 		if s, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
 			s.warn("部分站点位置未核实，无法估算接驳时间")
 		}

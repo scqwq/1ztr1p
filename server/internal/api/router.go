@@ -81,9 +81,12 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 		provider = service.JourneyProvider()
 	}
 	journeyStore := journey.NewStore(db)
-	workspace := &handler.WorkspaceHandler{Store: journeyStore, Chat: chatService}
-	journeyHandler := handler.NewJourneyHandler(
-		journey.NewPlanner(provider, journey.LiveConnector{Places: mapService}), journeyStore)
+	planner := journey.NewPlanner(provider, journey.LiveConnector{Places: mapService})
+	if configured, ok := chatService.(interface{ SetJourneyPlanner(*journey.Planner) }); ok {
+		configured.SetJourneyPlanner(planner)
+	}
+	workspace := &handler.WorkspaceHandler{Store: journeyStore, Chat: chatService, Planner: planner, Places: mapService}
+	journeyHandler := handler.NewJourneyHandler(planner, journeyStore)
 	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 20, time.Minute, logger)
 
 	// 保留OpenAI Compatible接口

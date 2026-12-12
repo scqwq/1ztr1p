@@ -100,7 +100,11 @@ func NewExternalMCPTools(ctx context.Context, cfg config.ExternalMCPConfig, logg
 			}
 			continue
 		}
-		allTools = append(allTools, mcpTools...)
+		for _, base := range mcpTools {
+			if invokable, ok := base.(tool.InvokableTool); ok {
+				allTools = append(allTools, &providerTool{InvokableTool: invokable, source: server.name})
+			}
+		}
 		if logger != nil {
 			logger.InfoContext(ctx, "mcp_ready", slog.String("source", server.name), slog.Int("tools", len(mcpTools)))
 		}

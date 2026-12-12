@@ -81,7 +81,7 @@ go run .
 
 The server reads `.env` from the repository root or current directory. Required values include `OPENAI_API_KEY`, `POSTGRES_DSN`, and `JWT_SECRET`. `REDIS_URL` is optional for cache and rate limiting. `SERVER_PORT` defaults from configuration and can also be overridden with `go run . -port 18080`.
 
-Install 12306 MCP with `npm ci --prefix mcp/12306` from `server/`. The MCP project's `.npmrc` stores the install cache in `server/.npm-cache/` when run from there. Use Node.js 24 to match the Docker runtime. Keep its package lock in Git. Start the backend from `server/` so it can find the installed entry point. The Docker build installs the same dependencies.
+Install 12306 MCP with `npm ci --prefix mcp/12306` from `server/`. The MCP project's `.npmrc` stores the install cache in `server/.npm-cache/` when run from there. Use Node.js 24 to match the Docker runtime. Keep its package lock in Git. The MCP entry point resolves from the repository root or `server/`. The Docker build installs the same dependencies.
 
 For the Flutter client:
 
@@ -133,29 +133,32 @@ cd server
 
 ## Journey Planning Rules
 
-- Keep ticket-provider adapters separate from route assembly, connection validation, and ranking. Label simulated fares and schedules wherever they are displayed.
+- Keep ticket-provider adapters separate from route assembly, connection validation, and ranking. Use live sources only in production. Keep simulated fares and schedules confined to tests.
 - Treat a selected transfer city as required for connecting results and show direct results separately. For Web journey planning, every connection city must have its city center within or on the selected polygon. Terminal locations are used independently to estimate ground transfers. Use major hubs to shortlist candidates and rank viable results by actual quoted cost and elapsed time.
 - Include local ground travel and boarding buffers in air–rail connections. Preserve the selected order and departure date for each sightseeing leg. Store saved itineraries independently from ticket searches and booking availability.
 
 ## Web Agent Workflows
 
-### Current implementation
+The server builds independent Eino ReAct configurations in `server/internal/agent/chat.go`. Enforce permissions in the tool catalog and skill registry, and select task data in Go. The three modes share model clients, the itinerary store, and the Go journey planner. See [Web planning contracts](docs/chat-api.md#web-itinerary-workspaces) and [ticket rules](docs/agent-ticket-planning.md).
 
-- Ordinary chat streams through `POST /agent/v1/chat/completions` and uses conversation history. The itinerary chat, city planner, and route comparison call `POST /agent/workspaces/{id}/assist` with different instructions on a shared Eino ADK ReAct agent and tool catalog.
-- City planning sends the selected stop and its form values. The server applies a proposed change to that stop in the review. Manual edits use the workspace save endpoint.
-- Route search runs through `POST /agent/journeys/search`. Go queries the actual ticket providers, filters connection cities and times, validates connections, and ranks the offers. The optional Agent compares the returned candidates after the search. The historical async planning endpoints are a separate flow.
-- The itinerary assistant receives the selected user-owned workspace and stages proposals for review. The confirmation endpoint checks the reviewed token and saved revision, then applies the rolling limit of five effective Agent writes per user per two minutes in PostgreSQL.
+Tool numbers follow the Web planning contract. 1–3 are `city-search`, `get-weather` and `weather-forecast`. 4–7 are `write_plan`, `search_direct_tickets`, `find_split_ticket_plans` and `validate_ticket_plan`. 8–10 are `propose_journey`, `genui_tool` and `json-output`. Groups 11–15 are 12306, VariFlight, RollingGo flight, RollingGo hotel and AMap. City tools 16–17 are `propose_visit_changes` and `estimate_local_travel`.
 
-### Direction for future changes
+Skills 1–5 are `travel-general-chat`, `travel-trip-planning`, `travel-hotel-selection`, `travel-transport-compare` and `travel-ticket-query`, respectively.
 
-- Keep ReAct for open-ended conversation. Give each entry point a scoped skill set and a tool allowlist. Enforce which itinerary fields a proposal can change on the server.
-- For city planning, start with a structured workflow that links arrival and departure terminals, lodging candidates, daily activities, and local travel times. Compare feasible combinations and validate check-in, time windows, budget, and boarding buffers in Go.
-- Use bounded Plan-and-Execute when a result changes what needs to be searched or planned next. Examples include a sold-out hotel requiring a different lodging area and day order, or an earlier train requiring a different final day. Run replanning on the affected steps and return the draft for review.
-- Keep route candidate generation and hard constraints in Go. Give the optional comparison Agent access to the verified offers and the user's preferences.
+| Entry | Runtime tools and skills | Context and effects |
+| --- | --- | --- |
+| Chat | Skills 1–5. Tools 1–7 and connected MCP groups 11–15. Workspace chat adds 8. Ordinary chat supports 9 and the JSON endpoint uses 10. | Stream ordinary conversations with conversation memory. Workspace chat receives the selected itinerary or a new draft and up to eight recent Web messages. Use `propose_journey` to stage a preview. |
+| City | Skills 2–3. Tools 1–3, selected hotel and map queries (14–15), `propose_visit_changes` and `estimate_local_travel`. | Only the selected visit and its adjacent terminal and time constraints. Validate the draft in Go and retry once on conflict. Preserve unaffected days and travel bookings. |
+| Route | Skills 4–5. Tools 1–7 and selected AMap queries (15). The planner owns normal provider calls to 11–13. | Bind to one segment and its selected quote. Include adjacent lodging only on request. Refine constraints before searching. Only the user selects and saves a quote. |
+
+- For workspace calls, filter by authenticated owner and itinerary ID before constructing prompts. Never grant a model a generic database or confirmation tool. Never inject the other visits, conversation history, or raw ticket inventory into a specialist request.
+- Pending proposals are process-local for one hour. Use the reviewed token, base revision and account transaction for confirmation. Keep the five effective Agent writes per rolling two minutes across all journeys. Reject stale writes and keep pending proposals on rate limits.
+- Keep `POST /agent/journeys/search` and the multi-segment `all` mode model-free. Share Go constraints and ranking with tools 5–7. Distinguish travel stays from ordinary connections. Limit ordinary connections to two and broaden the city shortlist at most once without relaxing hard constraints.
+- The initial release uses rule-based checks and bounded local repair. A separate Plan-and-Execute coordinator remains optional for future complex tasks. The older async task endpoints are separate from these Web flows.
 
 ## Dynamic Skill Routing
 
-- When enabled, try the reusable MCP loader first, then fall back to the LLM router and finally to normal chat. Keep keyword matching out of this path.
+- When enabled, try the reusable MCP loader first, then fall back to the scoped LLM router and finally to the active role’s default skill (general chat, trip planning or transport comparison). Keep keyword matching out of this path.
 - Accept only registered Eino skill names and load their embedded content. Keep the TypeSafe API key on the server and out of logs.
 - When changing routing, test skill mapping, prompt loading, and fallback behavior.
 

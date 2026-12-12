@@ -108,3 +108,12 @@ dialog::backdrop { background: #12332db3; }
 
 .route-boundaries { margin-bottom: .65rem; }
 .route-boundaries p { margin-top: .5rem; }
+
+#route-work .actions, #city-work .actions { row-gap: .55rem; }
+#city-work details > .fields, #route-work details > .fields { margin-top: .4rem; }
+#city-work form > .answer { margin-top: 1rem; }
+#route-work section { margin-top: 1.2rem; }
+@media (max-width: 560px) {
+  #city-work .fields:has(input[type="datetime-local"]), #trip-editor .fields { grid-template-columns: minmax(0,1fr); }
+  #city-work .fields label:has(input[type="datetime-local"]) { margin-top: 0; }
+}

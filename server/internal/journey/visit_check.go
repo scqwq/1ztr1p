@@ -1,0 +1,206 @@
+package journey
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
+)
+
+type VisitReview struct {
+	Check
+	LatestCheckout string `json:"latest_checkout,omitempty"`
+	AccessMinutes  int    `json:"access_minutes,omitempty"`
+	Estimated      bool   `json:"estimated,omitempty"`
+	KnownCost      int    `json:"known_cost"`
+}
+
+func pointKnown(p *model.GeoPoint) bool { return p != nil && p.Valid() && (p.Lat != 0 || p.Lng != 0) }
+func TravelEstimate(a, b *model.GeoPoint) int {
+	if !pointKnown(a) || !pointKnown(b) {
+		return 0
+	}
+	km := distance(*a, *b)
+	if km < 0.1 {
+		return 1
+	}
+	if km < 1 {
+		return int(math.Ceil(km / 4.0 * 60))
+	}
+	return 10 + int(math.Ceil(km/20*60))
+}
+func parseClock(date, value string) time.Time {
+	if value == "" {
+		return time.Time{}
+	}
+	t, _ := time.ParseInLocation(wallTimeLayout, date+"T"+value, localTime)
+	return t
+}
+func (c CityContext) Review() VisitReview {
+	v := c.Visit
+	r := VisitReview{Check: Check{Valid: true}, KnownCost: v.HotelCost + v.LocalCost}
+	reject := func(code, msg, date string) { r.reject(Issue{Code: code, Message: msg, Date: date}) }
+	start, _ := time.ParseInLocation(wallTimeLayout, v.Arrive, localTime)
+	end, _ := time.ParseInLocation(wallTimeLayout, v.Leave, localTime)
+	if c.Arrival != nil && c.Arrival.Time.After(start) {
+		start = c.Arrival.Time.In(localTime)
+	}
+	if c.Departure != nil && (end.IsZero() || c.Departure.Time.Before(end)) {
+		end = c.Departure.Time.In(localTime)
+	}
+	if !start.IsZero() && !end.IsZero() && !start.Before(end) {
+		reject("stay_window", "抵达和离开时间没有可用间隔", "")
+	}
+	if v.Hotel != "" && v.HotelCost == 0 {
+		r.warn("住宿费用待核实")
+	}
+	if v.LocalCost == 0 {
+		r.warn("市内交通费待核实")
+	}
+	if c.Arrival != nil && v.Hotel != "" {
+		minutes := v.ArrivalMinutes
+		if minutes == 0 {
+			minutes = TravelEstimate(c.Arrival.Terminal.Point, v.HotelPoint)
+			if minutes > 0 {
+				r.warn("到站至住宿用时为估算")
+			}
+		}
+		if minutes == 0 {
+			r.warn("到站至住宿用时待核实")
+		} else {
+			ready := c.Arrival.Time.In(localTime).Add(time.Duration(minutes+20) * time.Minute)
+			if ready.After(start) {
+				start = ready
+			}
+			if ready.Before(parseClock(ready.Format(time.DateOnly), v.CheckIn)) {
+				r.warn("早于入住时间，请核实能否寄存行李")
+			}
+		}
+	}
+	var latest time.Time
+	if c.Departure != nil {
+		departure := c.Departure.Time.In(localTime)
+		buffer := v.BoardingMinutes
+		if buffer == 0 {
+			buffer = 45
+			if c.Departure.Mode == Flight {
+				buffer = 120
+			}
+		}
+		deadline := departure.Add(-time.Duration(buffer) * time.Minute)
+		if end.IsZero() || deadline.Before(end) {
+			end = deadline
+		}
+		if v.Hotel != "" {
+			r.AccessMinutes = v.AccessMinutes
+			if r.AccessMinutes == 0 {
+				r.AccessMinutes = TravelEstimate(v.HotelPoint, c.Departure.Terminal.Point)
+				r.Estimated = r.AccessMinutes > 0
+				if r.Estimated {
+					r.warn("住宿至车站或机场用时按位置估算，出发前请复核")
+				}
+			}
+			if r.AccessMinutes == 0 {
+				r.warn("住宿至车站或机场的接驳待核实，无法确认赶车时间")
+				if earliest := parseClock(departure.Format(time.DateOnly), v.EarliestOut); !earliest.IsZero() && !deadline.After(earliest) {
+					reject("early_checkout", "候车或安检时间与最早出门要求冲突，请到路线规划调整班次", departure.Format(time.DateOnly))
+				}
+			} else {
+				checkout := v.CheckoutMinutes
+				if checkout == 0 {
+					checkout = 20
+				}
+				latest = deadline.Add(-time.Duration(r.AccessMinutes+checkout) * time.Minute)
+				date := departure.Format(time.DateOnly)
+				r.LatestCheckout = latest.Format(wallTimeLayout)
+				if t := parseClock(date, v.EarliestOut); !t.IsZero() && latest.Before(t) {
+					r.reject(Issue{Code: "early_checkout", Message: "需在 " + latest.Format("01-02 15:04") + " 前开始退房，早于允许出门时间。可调整住宿或在路线规划更换班次。", RequiredMinutes: buffer + checkout + r.AccessMinutes, AvailableMinutes: int(departure.Sub(t).Minutes()), Date: date})
+				} else if v.LateStart && latest.Before(parseClock(date, "08:00")) {
+					r.warn("此住宿需要早起，建议优先比较离站更近的住宿")
+				}
+				if limit := parseClock(date, v.CheckOut); !limit.IsZero() && limit.Before(latest) {
+					r.warn("请在退房截止时间前退房，并核实行李寄存")
+				}
+			}
+		}
+	}
+	if !start.IsZero() && !end.IsZero() && !start.Before(end) {
+		reject("insufficient_time", "寄存、接驳和候车后时间不足", "")
+	}
+	for _, d := range v.Days {
+		if !start.IsZero() && d.Date < start.Format(time.DateOnly) || !end.IsZero() && d.Date > end.Format(time.DateOnly) {
+			reject("outside_visit", "每日安排超出停留日期", d.Date)
+		}
+		if len(d.Stops) == 0 {
+			r.warn("部分每日安排缺少分时地点，需核实行程衔接")
+		}
+		previous := v.HotelPoint
+		var previousEnd time.Time
+		for _, place := range d.Stops {
+			r.KnownCost += place.Cost
+			begin, finish := parseClock(d.Date, place.Start), parseClock(d.Date, place.End)
+			open, closeAt := parseClock(d.Date, place.Open), parseClock(d.Date, place.Close)
+			if place.Closed {
+				reject("closed", place.Name+" 当天闭馆", d.Date)
+			}
+			if open.IsZero() || closeAt.IsZero() {
+				r.warn("部分地点开放时间待核实")
+			}
+			if begin.IsZero() || finish.IsZero() {
+				if place.Start != "" || place.End != "" {
+					reject("invalid_time", place.Name+" 的起止时间无效", d.Date)
+				} else {
+					r.warn("部分活动时间待核实")
+				}
+				continue
+			}
+			if !finish.After(begin) || begin.Before(start) || !end.IsZero() && finish.After(end) {
+				reject("outside_visit", place.Name+" 与到离时间冲突", d.Date)
+			}
+			if !open.IsZero() && begin.Before(open) || !closeAt.IsZero() && finish.After(closeAt) {
+				reject("opening_hours", place.Name+" 超出开放时间", d.Date)
+			}
+			point := &model.GeoPoint{Lng: place.Lng, Lat: place.Lat}
+			minutes := TravelEstimate(previous, point)
+			if minutes == 0 {
+				if previous != nil || !previousEnd.IsZero() {
+					r.warn("部分地点之间的交通耗时待核实")
+				}
+			} else {
+				r.warn("地点间通勤按坐标估算")
+			}
+			if previousEnd.IsZero() {
+				previousEnd = parseClock(d.Date, v.EarliestOut)
+				if start.After(previousEnd) {
+					previousEnd = start
+				}
+			}
+			if !previousEnd.IsZero() && begin.Before(previousEnd.Add(time.Duration(minutes)*time.Minute)) {
+				r.reject(Issue{Code: "activity_transfer", Date: d.Date, Message: fmt.Sprintf("%s 前需约 %d 分钟通勤，最早 %s 开始", place.Name, minutes, previousEnd.Add(time.Duration(minutes)*time.Minute).Format("15:04")), RequiredMinutes: minutes, AvailableMinutes: int(begin.Sub(previousEnd).Minutes())})
+			}
+			previous, previousEnd = point, finish
+		}
+		if !previousEnd.IsZero() && !latest.IsZero() && d.Date == latest.Format(time.DateOnly) {
+			minutes := TravelEstimate(previous, v.HotelPoint)
+			if previousEnd.Add(time.Duration(minutes) * time.Minute).After(latest) {
+				reject("last_day", "最后一天游玩后返回住宿取行李，再到车站或机场的时间不足", d.Date)
+			}
+		}
+	}
+	if v.Budget > 0 && r.KnownCost > v.Budget {
+		reject("budget_exceeded", fmt.Sprintf("已知费用 %d 元超过本城预算 %d 元", r.KnownCost, v.Budget), "")
+	}
+	return r
+}
+func (r VisitReview) Summary() string {
+	parts := []string{fmt.Sprintf("已知费用 ¥%d", r.KnownCost)}
+	if r.LatestCheckout != "" {
+		parts = append(parts, "最晚开始退房 "+strings.ReplaceAll(r.LatestCheckout, "T", " "))
+	}
+	for _, i := range r.Issues {
+		parts = append(parts, i.Message)
+	}
+	return strings.Join(append(parts, r.Warnings...), "。")
+}

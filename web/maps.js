@@ -275,12 +275,12 @@ byId("nearby").onclick = readable(async () => {
 export async function renderRouteMap(container, days) {
   const maplibre = await loadLibrary();
   if (!container.isConnected) return;
-  const points = days.flatMap(day => day.stops ?? []).filter(p => Number.isFinite(p.lng) && Number.isFinite(p.lat));
+  const points = days.flatMap(day => day.stops ?? []).filter(p => Number.isFinite(p.lng) && Number.isFinite(p.lat) && (p.lng !== 0 || p.lat !== 0));
   if (!points.length) { container.remove(); return; }
   const preview = new maplibre.Map({ container, style, center: pointArray(points[0]), zoom: 10 });
   preview.on("load", () => {
     const paths = days.flatMap(day => {
-      const stops = (day.stops ?? []).filter(p => Number.isFinite(p.lng) && Number.isFinite(p.lat));
+      const stops = (day.stops ?? []).filter(p => Number.isFinite(p.lng) && Number.isFinite(p.lat) && (p.lng !== 0 || p.lat !== 0));
       return stops.length > 1 ? [feature("LineString", stops.map(pointArray))] : [];
     });
     preview.addSource("itinerary", { type: "geojson", data: { type: "FeatureCollection", features: paths } });

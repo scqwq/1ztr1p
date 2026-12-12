@@ -49,6 +49,60 @@ function draw() {
   hotel.placeholder = "如西湖附近或酒店名";
   const interests = field(form, "游玩偏好", input("text", v.interests));
   interests.placeholder = "例如美食、博物馆、少走路";
+  const pace = node("select");
+  for (const [value, text] of [
+    ["", "按偏好安排"],
+    ["slow", "轻松"],
+    ["normal", "适中"],
+    ["fast", "紧凑"],
+  ])
+    pace.add(new Option(text, value));
+  pace.value = v.pace || "";
+  const rhythm = node("div", null, "fields");
+  form.append(rhythm);
+  field(rhythm, "游玩节奏", pace);
+  const earliest = field(rhythm, "最早出门（硬限制）", input("time", v.earliest_out));
+  const late = field(form, "偏好晚起", input("checkbox"));
+  late.checked = !!v.late_start;
+  late.parentNode.className = "check";
+  const extra = node("details"),
+    fields = node("div", null, "fields");
+  extra.append(node("summary", "住宿、接驳与费用"), fields);
+  form.append(extra);
+  const timing = {};
+  for (const [key, label, defaultValue] of [
+    ["check_in", "入住时间"],
+    ["check_out", "退房截止"],
+    ["hotel_cost", "住宿总费（元）"],
+    ["local_cost", "市内交通费（元）"],
+    ["arrival_minutes", "到站至住宿（分钟）"],
+    ["access_minutes", "住宿至离站（分钟）"],
+    ["checkout_minutes", "退房取行李（分钟）", "20"],
+    ["boarding_minutes", "候车或安检（分钟）", "火车 45，飞机 120"],
+  ]) {
+    const control = input(key.startsWith("check_") ? "time" : "number", v[key] || "");
+    if (control.type === "number") {
+      control.min = 0;
+      control.placeholder = defaultValue || "待核实";
+    }
+    timing[key] = field(fields, label, control);
+  }
+  const index = w.visits.indexOf(v);
+  const inbound = w.tickets?.[v.id]?.legs?.at(-1);
+  const outbound = w.tickets?.[w.visits[index + 1]?.id || "return"]?.legs?.[0];
+  const format = (t) => new Date(t).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+  if (inbound || outbound)
+    form.prepend(
+      node(
+        "p",
+        [
+          inbound && "抵达 " + inbound.to.name + " " + format(inbound.arrives),
+          outbound && "离开 " + outbound.from.name + " " + format(outbound.departs),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    );
   form.append(node("h2", "每日安排"));
   const days = node("div");
   form.append(days);
@@ -73,6 +127,13 @@ function draw() {
     budget: Number(budget.value),
     hotel: hotel.value.trim(),
     interests: interests.value.trim(),
+    pace: pace.value,
+    earliest_out: earliest.value,
+    late_start: late.checked,
+    hotel_point: hotel.value.trim() === v.hotel ? v.hotel_point : undefined,
+    ...Object.fromEntries(
+      Object.entries(timing).map(([key, el]) => [key, el.type === "number" ? Number(el.value) : el.value]),
+    ),
     days: [...days.children].map((row) => row.readDay()),
   });
   const submit = node("button", "保存", "primary");
@@ -86,11 +147,25 @@ function draw() {
       if (!form.reportValidity()) return;
       const result = await assist(
         "city",
-        "请按这个城市的时间、预算、偏好和现有安排规划每日路线，给出待确认修改。当前表单：" +
-          JSON.stringify(collect()),
+        "按当前停留的约束规划每日路线。核对住宿、退房取行李和到离站时间，必要时只调整冲突部分。",
         v.id,
+        { visit: collect() },
+        () => seq === generation && selected === v.id,
       );
-      if (result) response.textContent = result.message;
+      if (!result || seq !== generation) return;
+      const review = result.review;
+      response.textContent = [
+        result.replanned ? "已局部重规划一次。" : "",
+        result.message,
+        review?.latest_checkout
+          ? "最晚开始退房 " + review.latest_checkout.replace("T", " ") + (review.estimated ? "（估算）" : "")
+          : "",
+        review?.known_cost ? "已知费用 ¥" + review.known_cost : "",
+        ...(review?.issues || []).map((i) => [i.date, i.message].filter(Boolean).join(" ")),
+        ...(review?.warnings || []),
+      ]
+        .filter(Boolean)
+        .join("\n");
     }),
   );
   form.append(response);

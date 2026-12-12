@@ -3,6 +3,7 @@ package config
 import "context"
 
 type ChatPreferences struct {
+	JSONOutput       bool
 	Model            string
 	Jev              *bool
 	SkipHistoryWrite bool

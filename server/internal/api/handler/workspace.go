@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
+	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -19,6 +21,8 @@ import (
 )
 
 type WorkspaceHandler struct {
+	Planner *journey.Planner
+	Places  *mapsearch.Service
 	Store   *journey.Store
 	Chat    agent.ChatService
 	Pending journey.Proposals
@@ -28,10 +32,16 @@ type WorkspaceInput struct {
 	Workspace journey.Workspace `json:"workspace"`
 }
 type AssistInput struct {
-	Message string        `json:"message"`
-	Mode    string        `json:"mode" enums:"chat,city,route"`
-	VisitID string        `json:"visit_id,omitempty"`
-	History []TurnMessage `json:"history,omitempty"`
+	SegmentID   string                `json:"segment_id,omitempty"`
+	Preferences *journey.SegmentPrefs `json:"preferences,omitempty"`
+	HourValue   *int                  `json:"hour_value,omitempty"`
+	Door        bool                  `json:"door,omitempty"`
+	Revision    *int64                `json:"revision,omitempty"`
+	Visit       *journey.Visit        `json:"visit,omitempty"`
+	Message     string                `json:"message"`
+	Mode        string                `json:"mode" enums:"chat,city,route,all"`
+	VisitID     string                `json:"visit_id,omitempty"`
+	History     []TurnMessage         `json:"history,omitempty"`
 }
 type TurnMessage struct {
 	Role    string `json:"role"`
@@ -164,12 +174,35 @@ func (h *WorkspaceHandler) Assist(c *gin.Context) {
 	if !bindWorkspace(c, &in) {
 		return
 	}
-	if strings.TrimSpace(in.Message) == "" || len(in.Message) > 16000 || len(in.History) > 12 {
+	if (in.Mode == "chat" && strings.TrimSpace(in.Message) == "") || len(in.Message) > 16000 || len(in.History) > 12 {
 		writeCodeError(c, constants.CodeInvalidRequestParameter)
 		return
 	}
 	r, ok := h.base(c, owner, id)
 	if !ok {
+		return
+	}
+	if in.Revision != nil && *in.Revision != r.Revision {
+		workspaceError(c, journey.ErrStale)
+		return
+	}
+	if in.Mode != "chat" && id == uuid.Nil {
+		writeCodeError(c, constants.CodeInvalidRequestParameter)
+		return
+	}
+	switch in.Mode {
+	case "all":
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+		defer cancel()
+		summary := h.Planner.SearchItinerary(ctx, r.Workspace)
+		writeSuccess(c, 200, PlanningReply{Itinerary: &summary})
+		return
+	case "route":
+		h.assistRoute(c, r, in)
+		return
+	case "city", "chat":
+	default:
+		writeCodeError(c, constants.CodeInvalidRequestParameter)
 		return
 	}
 	current := r.Workspace.Clone()
@@ -178,28 +211,11 @@ func (h *WorkspaceHandler) Assist(c *gin.Context) {
 		current = p.After.Clone()
 		previous = p.Token
 	}
-	focus := "可自由对话、分析酒店与票务。"
-	switch in.Mode {
-	case "city":
-		found := false
-		for _, v := range current.Visits {
-			if v.ID == in.VisitID {
-				found = true
-				break
-			}
-		}
-		if !found {
-			writeCodeError(c, constants.CodeInvalidRequestParameter)
-			return
-		}
-		focus = "只完善停留 " + in.VisitID + " 的城市内安排。依可用时间、预算和偏好按日安排住宿、美食和路线。仅使用已核实的地点坐标。"
-	case "route":
-		focus = "比较用户提供的真实候选的票价、总耗时、接驳风险及每小时的时间估值。不可虚构新报价。"
-	case "chat":
-	default:
-		writeCodeError(c, constants.CodeInvalidRequestParameter)
+	if in.Mode == "city" {
+		h.assistCity(c, owner, r, current, previous, in)
 		return
 	}
+	focus := "中转用 transfer_cities（目标停留序号和中转城市名称）；普通中转不要创建 Visit。用户要在中途游玩、住一晚或逗留时，建立独立 Visit 并保留到离时间。只换乘时用路线查询的 via，不新增停留。角色有歧义时先询问。使用当前行程的票务和酒店信息，勿虚构实时库存。"
 	// Supply city names as well as stable IDs without exposing any other journey.
 	names := map[string]string{}
 	for _, v := range current.Visits {
@@ -223,6 +239,7 @@ func (h *WorkspaceHandler) Assist(c *gin.Context) {
 	messages = append(messages, schema.UserMessage(in.Message))
 	turn := &journey.DraftTurn{}
 	ctx := journey.WithDraftTurn(c.Request.Context(), turn)
+	ctx = journey.WithTickets(ctx, &journey.TicketSession{Planner: h.Planner})
 	ctx = config.WithChatPreferences(ctx, config.ChatPreferences{SkipHistoryWrite: true})
 	reply, err := h.Chat.Chat(ctx, messages)
 	if err != nil {
@@ -233,16 +250,24 @@ func (h *WorkspaceHandler) Assist(c *gin.Context) {
 	if turn.Next != nil {
 		turn.Next.Tickets = current.Tickets
 		turn.Next.Routes = current.Routes
-		if in.Mode == "city" {
-			visit, found := turn.Next.Visit(in.VisitID)
-			if !found {
-				writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, "建议缺少当前城市，请重新规划。")
+		for _, transfer := range turn.Transfers {
+			if transfer.Index < 1 || transfer.Index > len(turn.Next.Visits) {
+				writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, "请确认中转对应的交通段")
 				return
 			}
-			target, _ := current.Visit(in.VisitID)
-			visit.City = target.City
-			*target = *visit
-			turn.Next = &current
+			city, ok := journey.CityByName(transfer.City)
+			segment := turn.Next.Segments()[transfer.Index-1]
+			if !ok || city.ID == segment.From || city.ID == segment.To {
+				writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, "请确认中转城市")
+				return
+			}
+			if turn.Next.Routes == nil {
+				turn.Next.Routes = map[string]journey.SegmentPrefs{}
+			}
+			pref := turn.Next.Routes[segment.ID]
+			pref.Via = city.ID
+			pref.Transfer = true
+			turn.Next.Routes[segment.ID] = pref
 		}
 		proposal, err = h.Pending.Stage(owner, r, previous, *turn.Next)
 		if err != nil {

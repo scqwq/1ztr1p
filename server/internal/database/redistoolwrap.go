@@ -70,7 +70,7 @@ func (t *cachedInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON 
 	}
 
 	toolName := t.toolName(ctx)
-	if toolName == "" {
+	if toolName == "" || toolName == "write_plan" || toolName == "validate_ticket_plan" || toolName == "search_direct_tickets" || toolName == "find_split_ticket_plans" {
 		return t.tool.InvokableRun(ctx, argumentsInJSON, opts...)
 	}
 
