@@ -135,12 +135,12 @@ export async function openMap() {
   }
   map = new maplibre.Map({ container: "map-canvas", style, center: [113.5, 32.4], zoom: 4 });
   map.addControl(new maplibre.NavigationControl());
-  map.on("load", () => {
+  map.once("style.load", () => {
     map.addSource("area", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": "#2c795c", "fill-opacity": 0.20 } });
     map.addLayer({ id: "area-border", type: "line", source: "area", paint: { "line-color": "#17594d", "line-width": 3 } });
     map.addSource("journey", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-    map.addLayer({ id: "journey-fill", type: "fill", source: "journey", paint: { "fill-color": "#17594d", "fill-opacity": .16 } });
+    map.addLayer({ id: "journey-fill", type: "fill", source: "journey", paint: { "fill-color": "#17594d", "fill-opacity": .16, "fill-outline-color": "#17594d" } });
     map.addLayer({ id: "journey-line", type: "line", source: "journey", paint: { "line-color": "#17594d", "line-width": 2, "line-dasharray": [2, 1] } });
     map.addLayer({ id: "journey-cities", type: "circle", source: "journey", filter: ["has", "city"],
       paint: { "circle-radius": 5, "circle-color": "#306b61", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } });
@@ -150,6 +150,12 @@ export async function openMap() {
     updateJourneyLayer();
     focusJourneyMap([...journeyLayer.path, ...journeyLayer.area]);
   });
+  const activeMap = map;
+  setTimeout(() => {
+    if (map !== activeMap || map.getSource("journey")) return;
+    map.setStyle({ version: 8, sources: {}, layers: [] }, { diff: false });
+    status("底图暂不可用，仍可选择城市。");
+  }, 4000);
   map.on("click", event => {
     if (drawing) {
       addPoint({ lng: event.lngLat.lng, lat: event.lngLat.lat });
