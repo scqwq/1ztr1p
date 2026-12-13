@@ -104,6 +104,14 @@ cd server
 go test ./...
 ```
 
+For Web Agent changes, run the focused regression suite from `server/`:
+
+```powershell
+go test -count=1 ./internal/agent/skills ./internal/agent/tools ./internal/journey ./internal/api/handler
+```
+
+Set `TEST_POSTGRES_DSN` to an isolated PostgreSQL database for ownership, proposal confirmation and write-limit tests. The test helper falls back to `POSTGRES_DSN` and skips database tests if both are empty. Live checks are opt-in. `LIVE_JOURNEY_INTEGRATION=1` enables `TestLiveJourneySources` and `LIVE_WORKSPACE_AGENTS=1` enables `TestLiveWorkspaceAgents`. These checks call configured external services.
+
 ```bash
 cd app
 flutter analyze
@@ -155,6 +163,13 @@ Skills 1–5 are `travel-general-chat`, `travel-trip-planning`, `travel-hotel-se
 - Pending proposals are process-local for one hour. Use the reviewed token, base revision and account transaction for confirmation. Keep the five effective Agent writes per rolling two minutes across all journeys. Reject stale writes and keep pending proposals on rate limits.
 - Keep `POST /agent/journeys/search` and the multi-segment `all` mode model-free. Share Go constraints and ranking with tools 5–7. Distinguish travel stays from ordinary connections. Limit ordinary connections to two and broaden the city shortlist at most once without relaxing hard constraints.
 - The initial release uses rule-based checks and bounded local repair. A separate Plan-and-Execute coordinator remains optional for future complex tasks. The older async task endpoints are separate from these Web flows.
+
+### Where to change Agent behavior
+
+- **Permissions** — Update [tool selection](server/internal/agent/tools/scopes.go) and [skill routing](server/internal/agent/skills/router.go) together. Check the provider and tool name for each remote capability. A single MCP server may expose both hotel and ticket tools. Cover the effective lists and fallback paths in `TestRuntimeToolPermissions` and `TestRestrictedDynamicAndFallback`.
+- **Context** — Build specialist inputs in [context.go](server/internal/journey/context.go). Use the visit ID for each stay, including repeat visits to the same city. An inbound segment uses the destination visit ID, and the final return uses `return`. Keep times in Beijing time at minute precision.
+- **City planning** — [planning.go](server/internal/api/handler/planning.go) runs the workflow and [visit_check.go](server/internal/journey/visit_check.go) checks the proposed schedule. Keep unresolved hard conflicts out of the confirmation flow. Surface estimated travel times and missing cost or opening-hour data to the user.
+- **Route planning** — [session.go](server/internal/journey/session.go) binds model calls to one search. [planner.go](server/internal/journey/planner.go) generates candidates and [rules.go](server/internal/journey/rules.go) validates them. Recheck tool and Web parity in `TestWebAndAgentSharePlanner` when changing constraints or ranking.
 
 ## Dynamic Skill Routing
 
