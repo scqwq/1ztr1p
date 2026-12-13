@@ -1,4 +1,4 @@
-import { api, byId, node, notice, readable, state } from "./state.js";
+import { ask, api, byId, node, press, readable, state } from "./state.js";
 import {
   action,
   assist,
@@ -36,11 +36,11 @@ function label(o) {
     " · " +
     duration(o.elapsed_minutes) +
     " · " +
-    o.legs.map((l) => l.id).join(" → ")
+    (o.legs.length > 1 ? "中转 " + (o.legs.length - 1) + " 次" : "直达")
   );
 }
 function details(o) {
-  const panel = node("details");
+  const panel = node("details", null, "offer");
   panel.append(node("summary", label(o)));
   for (const [i, l] of o.legs.entries()) {
     panel.append(
@@ -76,11 +76,20 @@ function choices(pairs, value) {
   select.value = value;
   return select;
 }
+let drawn = -1;
+document.addEventListener("trip:focus", ({ detail }) => {
+  if (detail.page === "map" && detail.id && detail.id !== selected) {
+    selected = detail.id;
+    drawn = -1;
+  }
+});
 function draw() {
+  drawn = work.version;
   let serial = ++generation;
   const root = byId("route-work"),
     w = content();
   root.replaceChildren();
+  root.parentElement.scrollTop = 0;
   pickCity = applyArea = null;
   for (const option of byId("journey-pick").options) {
     if (option.value.startsWith("boundary")) option.hidden = true;
@@ -100,8 +109,9 @@ function draw() {
   byId("journey-pick").onchange = updateMap;
   if (!stops.length || !w.origin || work.id === "new") {
     root.append(
-      node("p", "添加出发城市和停留城市后，即可分段查询车票和机票。"),
-      action("编辑行程", editTrip),
+      node("h2", "交通方案"),
+      node("p", "添加出发城市和停留城市后，即可分段查询车票和机票。", "muted"),
+      action(work.id === "new" ? "创建行程" : "编辑行程", editTrip, true),
     );
     return;
   }
@@ -149,7 +159,7 @@ function draw() {
           latest ? "最晚抵达 " + latest.replace("T", " ") : "",
         ]
           .filter(Boolean)
-          .join(" · "),
+          .join("\n"),
       ),
     );
   const day = field(
@@ -164,18 +174,24 @@ function draw() {
   day.required = true;
   const grid = node("div", null, "fields");
   form.append(grid);
-  const transport = field(
-    grid,
-    "交通方式",
-    choices(
-      [
-        ["", "火车和飞机"],
-        ["rail", "火车"],
-        ["flight", "飞机"],
-      ],
-      prefs.transport || "",
-    ),
-  );
+  let transport = prefs.transport || "";
+  const modes = node("div", null, "switch");
+  modes.setAttribute("role", "group");
+  modes.setAttribute("aria-label", "交通方式");
+  for (const [value, title] of [
+    ["", "火车和飞机"],
+    ["rail", "火车"],
+    ["flight", "飞机"],
+  ]) {
+    const b = action(title, () => {
+      transport = value;
+      for (const button of modes.children) press(button, button === b);
+      invalidate();
+    });
+    press(b, transport === value);
+    modes.append(b);
+  }
+  grid.before(modes);
   const order = field(
     grid,
     "排序",
@@ -211,7 +227,9 @@ function draw() {
     showBoundaries = true;
     updateBoundaries();
     selectBoundary(0);
-    boundaryInputs[0].focus();
+    invalidate();
+    if (matchMedia("(max-width:767px)").matches) byId("view-map").click();
+    else boundaryInputs[0].focus();
   });
   const removeBoundary = action("移除选区", () => {
     showBoundaries = false;
@@ -280,6 +298,7 @@ function draw() {
   transfer.onchange = updateBoundaries;
   updateBoundaries();
   pickCity = (id, role) => {
+    changeGroup.open = true;
     const index = boundaryRoles.indexOf(role);
     if (index !== -1) {
       boundaryInputs[index].value = cityName(id);
@@ -293,6 +312,7 @@ function draw() {
     invalidate();
   };
   applyArea = () => {
+    changeGroup.open = true;
     freeArea = structuredClone(state.area);
     showBoundaries = false;
     boundaryInputs.forEach((input) => {
@@ -302,10 +322,7 @@ function draw() {
     updateBoundaries();
     invalidate();
   };
-  const extra = node("details"),
-    conditions = node("div", null, "fields");
-  extra.append(node("summary", "预算、席别和中转偏好"), conditions);
-  form.append(extra);
+  const conditions = document.createDocumentFragment();
   const budget = field(
     conditions,
     "总票价上限（元）",
@@ -354,8 +371,46 @@ function draw() {
   enable.onchange = () => {
     notes.parentNode.hidden = door.parentNode.hidden = !enable.checked;
   };
-  const controls = node("div", null, "actions"),
-    submit = node("button", "查询方案", "primary");
+  const tags = node("div", null, "tags");
+  grid.before(tags);
+  function group(title, ...elements) {
+    const section = node("details");
+    section.append(node("summary", title), ...elements);
+    form.append(section);
+    return section;
+  }
+  const changeGroup = group(
+    "中转设置",
+    transfer.parentNode,
+    via.parentNode,
+    areaControls,
+    maxChanges.parentNode,
+    minWait.parentNode,
+    maxWait.parentNode,
+  );
+  group("时间与预算", budget.parentNode, hour.parentNode, flags.avoid_early.parentNode);
+  group("席别与行李", seats.parentNode, flags.luggage.parentNode);
+  group("更多偏好", flags.prefer_direct.parentNode, enable.parentNode, notes.parentNode, door.parentNode);
+
+  grid.className = "order";
+  function summarize() {
+    const labels = [
+      transfer.checked ? (via.value ? "经 " + via.value : "最多中转 " + maxChanges.value + " 次") : "仅直达",
+      transfer.checked && mapArea.length && "限定选区",
+      budget.value && "≤ ¥" + budget.value,
+      seats.value,
+      flags.luggage.checked && "大件行李",
+      flags.avoid_early.checked && "避开早班",
+      flags.prefer_direct.checked && "偏好直达",
+      enable.checked && "AI 分析",
+    ];
+    tags.replaceChildren(...labels.filter(Boolean).map((t) => node("span", t, "tag")));
+    for (const el of [via, maxChanges, minWait, maxWait]) el.parentNode.hidden = !transfer.checked;
+  }
+  summarize();
+  form.addEventListener("change", summarize);
+  const controls = node("div", null, "actions route-actions"),
+    submit = node("button", "查询交通方案", "primary");
   form.append(controls);
   const readPrefs = () => {
     const boundaries = selectedBoundaries();
@@ -363,7 +418,7 @@ function draw() {
       throw new Error("请在起终点连线两侧各选一座边界城市。");
     return {
       date: day.value,
-      transport: transport.value,
+      transport,
       order: order.value,
       transfer: transfer.checked,
       via: transfer.checked ? cityID(via.value) : "",
@@ -398,7 +453,10 @@ function draw() {
       action("查询已保存的全部交通段", async () => {
         invalidate();
         const version = serial;
-        const response = await assist("all", "", "", {}, () => version === generation);
+        status.textContent = "正在查询各段票源…";
+        const response = await assist("all", "", "", {}, () => version === generation).finally(() => {
+          if (version === generation) status.textContent = "";
+        });
         if (!response || version !== generation) return;
         const summary = response.itinerary;
         results.append(
@@ -438,7 +496,9 @@ function draw() {
     if (!city || city === leg.a || city === leg.b) throw new Error("请先指定不同于起终点的中转城市。");
     const index = leg.key === "return" ? stops.length : stops.findIndex((v) => v.id === leg.key);
     if (
-      !confirm("将 " + cityName(city) + " 加为独立停留，并拆分本段。原段的选票和中转限制会清除，需重新查票。")
+      !(await ask(
+        "将 " + cityName(city) + " 加为独立停留，并拆分本段。原段的选票和中转限制会清除，需重新查票。",
+      ))
     )
       return;
     const next = structuredClone(w),
@@ -461,13 +521,13 @@ function draw() {
         if (destination === leg.a || stop.city === leg.a || stop.city === destination)
           throw new Error("合并后的起点、终点和中转城市需不同。");
         if (
-          !confirm(
+          !(await ask(
             "将 " +
               cityName(stop.city) +
               " 改为普通中转？将移除该次停留的住宿、" +
               (stop.days?.length || 0) +
               " 天安排及到离时间，并清除相邻两段的选票和查询偏好。",
-          )
+          ))
         )
           return;
         const next = structuredClone(w);
@@ -483,12 +543,13 @@ function draw() {
   }
   const convert = node("details");
   convert.append(node("summary", "调整旅行停留与中转"), roleActions);
-  root.append(convert);
+  changeGroup.append(convert);
   const status = node("p");
   status.setAttribute("role", "status");
-  const results = node("div");
+  const results = node("div", null, "offers");
   root.append(status, results);
   function invalidate() {
+    summarize();
     serial = ++generation;
     results.replaceChildren();
     status.textContent = "";
@@ -502,6 +563,7 @@ function draw() {
       prefs = readPrefs();
     submit.disabled = true;
     status.textContent = "正在查询票源…";
+    status.scrollIntoView({ block: "nearest" });
     try {
       let answer;
       if (enable.checked) {
@@ -584,7 +646,17 @@ function draw() {
     }
   });
 }
-document.addEventListener("trip:workspace", draw);
+document.addEventListener("trip:workspace", () => {
+  if (work.version !== drawn) {
+    if (state.page === "map") draw();
+    else {
+      generation++;
+      pickCity = applyArea = null;
+      byId("route-work").replaceChildren();
+      setJourneyMap({ cities: [], path: [], area: [], role: "" });
+    }
+  }
+});
 document.addEventListener(
   "trip:journey-city",
   readable(async (e) => {

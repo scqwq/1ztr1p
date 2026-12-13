@@ -1,148 +1,506 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#164d48">
-  <title>简旅 · 旅行规划</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="app.js" type="module"></script>
-</head>
-<body>
-  <header class="top"><div class="bar wrap">
-    <a class="brand" href="#home">简旅</a>
-    <nav aria-label="主导航">
-      <a href="#home">首页</a><a href="#chat">对话</a><a href="#plans">城市内规划</a><a href="#map">路线规划</a>
-    </nav>
-    <button id="account" type="button">登录</button>
-  </div></header>
-  <main class="wrap">
-    <p id="notice" role="status" hidden></p>
-    <section data-page="home">
-      <div class="hero"><div><h1>我的行程</h1>
-        <div class="actions"><button id="create-trip" class="primary">创建行程</button><a class="button" id="start-chat" href="#chat">开始对话</a></div></div>
-        <img src="images/west_lake_hangzhou.jpg" alt="西湖湖畔"></div>
-      <div id="saved-list" class="trip-list"></div><p id="empty-trips">登录后可查看已保存的行程。</p>
-      <button id="more-journeys" hidden>加载更多行程</button>
-    </section>
-    <section data-page="chat" class="chat-layout" hidden>
-      <div class="workspace-select"><label for="chat-trip">载入行程</label><select data-trip id="chat-trip"></select></div>
-      <aside class="history" id="general-history">
-        <div class="row"><h2>历史对话</h2><button id="new-chat">新对话</button></div>
-        <ul id="history" class="plain-list"></ul>
-        <button id="more-history" hidden>加载更多</button>
-      </aside>
-      <div class="chat-main" id="general-chat">
-        <div class="row"><h1 id="chat-title">旅行助手</h1><div class="actions"><button id="rename-chat" hidden>重命名</button><button id="delete-chat" hidden>删除</button></div></div>
-        <div id="messages" role="log" aria-label="旅行对话"></div>
-        <button id="more-messages" hidden>加载更多消息</button>
-        <form id="chat-form">
-          <label for="question">出行需求</label>
-          <textarea id="question" rows="2" required placeholder="周末想去杭州，帮我安排两天。"></textarea>
-          <div class="row"><p id="stream-status" role="status"></p><div class="actions"><button type="button" id="stop" hidden>停止</button><button id="send" class="primary">发送</button></div></div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>简旅 · 旅行规划</title>
+    <link rel="icon" href="data:," />
+    <script>
+      try {
+        if (localStorage.getItem("1ztrip:theme") === "dark") document.documentElement.dataset.theme = "dark";
+      } catch {}
+    </script>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <aside id="sidebar" aria-label="简旅导航">
+      <div class="brand">
+        <a href="#home" aria-label="简旅首页">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#compass" /></svg>
+          <span>简旅</span>
+          <small>1zTrip</small>
+        </a>
+        <button type="button" class="icon-btn" id="close-nav" title="关闭导航" aria-label="关闭导航">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#close" /></svg>
+        </button>
+      </div>
+      <nav aria-label="主导航">
+        <a href="#home" title="首页" aria-label="首页">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#home" /></svg>
+          <span>首页</span>
+        </a>
+        <a href="#chat" title="AI 对话" aria-label="AI 对话">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#chat-message" /></svg>
+          <span>AI 对话</span>
+        </a>
+        <h3>行程规划</h3>
+        <a href="#overview" title="行程总览" aria-label="行程总览">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#calendar" /></svg>
+          <span>行程总览</span>
+        </a>
+        <a href="#map" title="路线规划" aria-label="路线规划">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#map-distance" /></svg>
+          <span>路线规划</span>
+        </a>
+        <a href="#plans" title="城市内规划" aria-label="城市内规划">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#city" /></svg>
+          <span>城市内规划</span>
+        </a>
+      </nav>
+      <section id="recent" hidden>
+        <h3>最近行程</h3>
+        <ul class="plain-list" id="recent-list"></ul>
+      </section>
+      <nav aria-label="账号">
+        <a href="#profile" title="个人中心" aria-label="个人中心">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#user" /></svg>
+          <span>个人中心</span>
+        </a>
+        <a href="#settings" title="设置" aria-label="设置">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#setting" /></svg>
+          <span>设置</span>
+        </a>
+      </nav>
+    </aside>
+    <div id="shade" hidden></div>
+    <header class="top">
+      <button type="button" class="icon-btn" id="toggle-nav" title="折叠导航" aria-label="折叠导航">
+        <svg class="icon" aria-hidden="true"><use href="images/icons.svg#menu-fold" /></svg>
+      </button>
+      <h1 id="page-title">首页</h1>
+      <select data-trip id="current-trip" aria-label="当前行程" hidden></select>
+      <button type="button" id="bell" class="icon-btn" title="消息通知" aria-label="消息通知">
+        <svg class="icon" aria-hidden="true"><use href="images/icons.svg#notification" /></svg>
+      </button>
+      <button type="button" class="icon-btn" id="theme" title="切换深色主题" aria-label="切换深色主题">
+        <svg class="icon" aria-hidden="true"><use href="images/icons.svg#moon" /></svg>
+      </button>
+      <button id="account">登录</button>
+      <div class="menu" id="account-menu" hidden>
+        <a href="#profile">个人中心</a>
+        <a href="#settings">设置</a>
+        <button id="sign-out" class="danger">退出登录</button>
+      </div>
+    </header>
+    <main>
+      <div id="notice" role="status" hidden>
+        <span></span>
+        <button type="button" class="icon-btn" id="dismiss" title="关闭提示" aria-label="关闭提示">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#close" /></svg>
+        </button>
+      </div>
+      <section data-page="home">
+        <div class="hero">
+          <img src="images/west_lake_hangzhou.jpg" alt="杭州西湖" />
+          <div>
+            <h2>下一站，想去哪里？</h2>
+            <button id="start-chat">
+              <svg class="icon" aria-hidden="true"><use href="images/icons.svg#chat-message" /></svg>
+              开始 AI 规划
+            </button>
+          </div>
+          <small>
+            <svg class="icon" aria-hidden="true"><use href="images/icons.svg#location" /></svg>
+            杭州 · 西湖
+          </small>
+        </div>
+        <div class="row">
+          <h2>我的行程</h2>
+          <button id="create-trip" class="primary">
+            <svg class="icon" aria-hidden="true"><use href="images/icons.svg#add" /></svg>
+            创建行程
+          </button>
+        </div>
+        <div class="row filters">
+          <div class="tabs" id="filters">
+            <button aria-pressed="true">全部行程</button>
+            <button aria-pressed="false">规划中</button>
+            <button aria-pressed="false">即将出发</button>
+            <button aria-pressed="false">已结束</button>
+          </div>
+          <label class="search">
+            <svg class="icon" aria-hidden="true"><use href="images/icons.svg#search" /></svg>
+            <input type="search" aria-label="搜索行程或城市" placeholder="搜索行程或城市" id="filter-query" />
+          </label>
+        </div>
+        <div id="saved-list"></div>
+        <div id="empty-trips" class="empty">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#map" /></svg>
+          <p>登录后可查看已保存的行程</p>
+          <button id="empty-action">登录</button>
+        </div>
+        <button id="more-journeys" hidden>加载更多行程</button>
+      </section>
+      <section data-page="chat" hidden>
+        <aside id="general-history" hidden>
+          <button id="new-chat">
+            <svg class="icon" aria-hidden="true"><use href="images/icons.svg#add" /></svg>
+            新建对话
+          </button>
+          <ul id="history" class="plain-list"></ul>
+          <button id="more-history" hidden>加载更多</button>
+        </aside>
+        <div class="chat-pane">
+          <div class="chat-head">
+            <button type="button" class="icon-btn" id="toggle-history" title="历史对话" aria-label="历史对话">
+              <svg class="icon" aria-hidden="true"><use href="images/icons.svg#history" /></svg>
+            </button>
+            <div class="switch">
+              <button id="general-mode">旅行助手</button>
+              <button id="trip-mode">行程助手</button>
+            </div>
+            <button id="new-thread" class="text">新行程</button>
+          </div>
+          <div id="general-chat" class="conversation" hidden>
+            <div class="row" id="thread-tools" hidden>
+              <h3 id="chat-title"></h3>
+              <div class="actions">
+                <button id="rename-chat" class="text">重命名</button>
+                <button id="delete-chat" class="danger text">删除</button>
+              </div>
+            </div>
+            <div id="messages" role="log" aria-label="旅行对话"></div>
+            <button id="more-messages" hidden>加载更多消息</button>
+            <form id="chat-form" class="composer">
+              <textarea
+                id="question"
+                aria-label="旅行问题"
+                rows="1"
+                required
+                placeholder="询问目的地、交通或住宿"
+              ></textarea>
+              <div class="actions">
+                <span id="stream-status" role="status"></span>
+                <button type="button" id="stop" hidden>停止</button>
+                <button id="send" class="primary">
+                  <svg class="icon" aria-hidden="true"><use href="images/icons.svg#send" /></svg>
+                  发送
+                </button>
+              </div>
+            </form>
+          </div>
+          <div id="scoped-chat" class="conversation">
+            <div class="scroll">
+              <div id="scoped-messages" role="log" aria-label="行程对话"></div>
+              <div id="chat-review"></div>
+            </div>
+            <form id="scoped-form" class="composer">
+              <textarea
+                id="scoped-question"
+                aria-label="行程需求"
+                rows="1"
+                required
+                placeholder="告诉我想去哪里、出发时间和旅行偏好"
+              ></textarea>
+              <div class="actions">
+                <span id="assist-status" role="status"></span>
+                <button class="primary">
+                  <svg class="icon" aria-hidden="true"><use href="images/icons.svg#send" /></svg>
+                  发送
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+      <section data-page="overview" hidden><div id="overview-work"></div></section>
+      <section data-page="plans" hidden>
+        <div class="row">
+          <div id="city-choice"></div>
+          <button id="show-tasks">
+            <svg class="icon" aria-hidden="true"><use href="images/icons.svg#history" /></svg>
+            任务记录
+          </button>
+        </div>
+        <div id="city-work" class="split"></div>
+      </section>
+      <section data-page="map" hidden>
+        <div id="map-view" class="switch">
+          <button id="view-config" aria-pressed="true">交通配置</button>
+          <button id="view-map" aria-pressed="false">地图选点</button>
+        </div>
+        <div class="map-workspace">
+          <div class="route-pane">
+            <div id="route-work"></div>
+            <div id="map-review"></div>
+          </div>
+          <div class="journey-map-panel">
+            <div id="map-canvas" aria-label="旅行地图"></div>
+            <div class="map-tools">
+              <div class="tool-row">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  id="toggle-route"
+                  title="收起配置"
+                  aria-label="收起配置"
+                >
+                  <svg class="icon" aria-hidden="true"><use href="images/icons.svg#menu-fold" /></svg>
+                </button>
+                <form id="map-search">
+                  <input id="map-query" required aria-label="地点搜索" placeholder="城市、景点或车站" />
+                  <button class="icon-btn" title="搜索" aria-label="搜索">
+                    <svg class="icon" aria-hidden="true"><use href="images/icons.svg#search" /></svg>
+                  </button>
+                </form>
+                <button type="button" class="icon-btn" id="locate" title="定位" aria-label="定位">
+                  <svg class="icon" aria-hidden="true"><use href="images/icons.svg#gps" /></svg>
+                </button>
+              </div>
+              <div class="tool-row">
+                <select id="journey-pick" aria-label="地图选点">
+                  <option value="">地图浏览</option>
+                  <option value="origin">设置起点</option>
+                  <option value="visit">添加停留城市</option>
+                  <option value="via">中转城市</option>
+                  <option value="boundary-one" hidden>第一侧边界</option>
+                  <option value="boundary-two" hidden>另一侧边界</option>
+                </select>
+                <details id="map-extra">
+                  <summary>地图工具</summary>
+                  <div class="menu">
+                    <button id="nearby">搜索附近</button>
+                    <button id="draw">画自由选区</button>
+                    <button id="clear-map">清除</button>
+                  </div>
+                </details>
+              </div>
+              <div class="tool-row">
+                <button id="use-area" hidden>用于中转查询</button>
+                <button id="legacy-area" hidden>用于铁路任务</button>
+              </div>
+              <p id="map-status" role="status"></p>
+              <ul id="map-results" class="plain-list"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section data-page="profile" class="preferences panel" hidden>
+        <div class="row">
+          <h2>个人资料</h2>
+          <strong id="profile-name"></strong>
+        </div>
+        <div class="row">
+          <h3>账号与安全</h3>
+          <button class="danger" id="logout">退出登录</button>
+        </div>
+        <div class="row">
+          <h2>
+            消息通知
+            <span id="unread"></span>
+          </h2>
+          <button class="text" id="read-all">全部已读</button>
+        </div>
+        <ul id="notifications" class="plain-list"></ul>
+      </section>
+      <section data-page="settings" class="preferences panel" hidden>
+        <div class="row">
+          <h2>外观</h2>
+          <div class="switch">
+            <button id="light">浅色</button>
+            <button id="dark">深色</button>
+          </div>
+        </div>
+        <form id="settings">
+          <label>
+            对话模型
+            <select id="model">
+              <option value="">服务器默认</option>
+            </select>
+          </label>
+          <label class="check">
+            启用 Jev
+            <input type="checkbox" id="jev" checked />
+          </label>
+          <p id="jev-status" hidden>服务器暂未启用 Jev。</p>
+          <label>
+            高德搜索 Key
+            <input type="password" id="map-key" autocomplete="off" placeholder="可选，仅用于本次浏览" />
+          </label>
+          <label class="check">
+            接收站内任务通知
+            <input type="checkbox" id="notify" checked />
+          </label>
+          <div class="footer"><button class="primary">保存设置</button></div>
         </form>
+      </section>
+      <section id="review" hidden aria-labelledby="review-title">
+        <h2 id="review-title">核对行程</h2>
+        <div id="changes"></div>
+        <div class="actions">
+          <button id="approve" class="primary">确认保存</button>
+          <button id="discard">放弃建议</button>
+        </div>
+        <p id="review-status" role="status"></p>
+      </section>
+      <datalist id="city-catalog"></datalist>
+    </main>
+    <dialog id="legacy-plans" aria-labelledby="task-heading">
+      <div class="row">
+        <h2 id="task-heading">任务记录</h2>
+        <div class="actions">
+          <button id="refresh-plans">刷新</button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="close-tasks"
+            title="关闭任务记录"
+            aria-label="关闭任务记录"
+          >
+            <svg class="icon" aria-hidden="true"><use href="images/icons.svg#close" /></svg>
+          </button>
+        </div>
       </div>
-      <div id="scoped-chat" hidden><h1>行程助手</h1><div id="scoped-messages" role="log"></div>
-        <form id="scoped-form"><label for="scoped-question">出行需求</label><textarea id="scoped-question" rows="3" required placeholder="帮我建一个杭州和苏州的周末行程"></textarea><button class="primary">发送</button></form>
-      </div>
-    </section>
-    <section data-page="plans" hidden>
-      <h1>城市内规划</h1>
-      <label for="plans-trip">载入行程</label><select data-trip id="plans-trip"></select>
-      <div id="city-work"></div>
-      <details id="legacy-plans"><summary>历史规划任务</summary>
-      <div class="row"><h2>任务记录</h2><button id="refresh-plans">刷新</button></div>
       <div class="plan-layout">
-        <aside><h2>任务</h2><ul id="tasks" class="plain-list"></ul><button id="more-tasks" hidden>加载更多</button></aside>
+        <aside>
+          <ul id="tasks" class="plain-list"></ul>
+          <button id="more-tasks" hidden>加载更多</button>
+        </aside>
         <div>
           <h2 id="task-title">创建计划</h2>
           <article id="task-detail" hidden></article>
           <button id="new-plan" hidden>新建计划</button>
           <form id="plan-form">
-            <label for="plan-type">类型</label><select id="plan-type"><option value="trip">旅行行程</option><option value="ticket">铁路车票</option></select>
-            <div id="origin-fields" hidden><label for="origin">出发站</label><input id="origin" placeholder="北京南"></div>
-            <label for="destination">目的地</label><input id="destination" required placeholder="杭州">
-            <div class="fields">
-              <div><label for="start-date">出发日期</label><input type="date" id="start-date"></div>
-              <div id="end-field"><label for="end-date">结束日期</label><input type="date" id="end-date"></div>
+            <label for="plan-type">类型</label>
+            <select id="plan-type">
+              <option value="trip">旅行行程</option>
+              <option value="ticket">铁路车票</option>
+            </select>
+            <div id="origin-fields" hidden>
+              <label for="origin">出发站</label>
+              <input id="origin" placeholder="北京南" />
             </div>
-            <div id="trip-fields"><label for="preferences">旅行偏好</label><input id="preferences" placeholder="美食、轻松"></div>
+            <label for="destination">目的地</label>
+            <input id="destination" required placeholder="杭州" />
+            <div class="fields">
+              <div>
+                <label for="start-date">出发日期</label>
+                <input type="date" id="start-date" />
+              </div>
+              <div id="end-field">
+                <label for="end-date">结束日期</label>
+                <input type="date" id="end-date" />
+              </div>
+            </div>
+            <div id="trip-fields">
+              <label for="preferences">旅行偏好</label>
+              <input id="preferences" placeholder="美食、轻松" />
+            </div>
             <div id="ticket-fields" hidden>
               <div class="fields">
-                <div><label for="budget">预算（元）</label><input type="number" id="budget" min="0" step="0.01"></div>
-                <div><label for="seat">座席</label><input id="seat" placeholder="二等座"></div>
-                <div><label for="latest-arrival">最晚到达</label><input id="latest-arrival" type="time"></div>
-                <div><label for="ticket-preference">排序偏好</label><select id="ticket-preference"><option>综合最优</option><option>价格优先</option><option>时间优先</option></select></div>
+                <div>
+                  <label for="budget">预算（元）</label>
+                  <input type="number" id="budget" min="0" step="0.01" />
+                </div>
+                <div>
+                  <label for="seat">座席</label>
+                  <input id="seat" placeholder="二等座" />
+                </div>
+                <div>
+                  <label for="latest-arrival">最晚到达</label>
+                  <input id="latest-arrival" type="time" />
+                </div>
+                <div>
+                  <label for="ticket-preference">排序偏好</label>
+                  <select id="ticket-preference">
+                    <option>综合最优</option>
+                    <option>价格优先</option>
+                    <option>时间优先</option>
+                  </select>
+                </div>
               </div>
-              <label class="check"><input type="checkbox" id="transfer" checked>接受换乘</label>
-              <div class="actions"><a class="button" href="#map">在地图上选择换乘范围</a><button id="clear-plan-area" type="button" hidden>移除选区</button></div>
+              <label class="check">
+                <input type="checkbox" id="transfer" checked />
+                接受换乘
+              </label>
+              <div class="actions">
+                <a class="button" id="pick-legacy" href="#map">在地图上选择换乘范围</a>
+                <button id="clear-plan-area" type="button" hidden>移除选区</button>
+              </div>
             </div>
-            <label for="plan-notes">备注</label><textarea id="plan-notes" rows="2"></textarea>
+            <label for="plan-notes">备注</label>
+            <textarea id="plan-notes" rows="2"></textarea>
             <button class="primary">提交计划</button>
           </form>
         </div>
       </div>
-      </details>
-    </section>
-    <section data-page="map" hidden>
-      <h1>路线规划</h1><label for="route-trip">载入行程</label><select data-trip id="route-trip"></select>
-      <div class="map-workspace"><div id="route-work"></div>
-        <div class="journey-map-panel">
-          <div class="row">
-            <div class="actions"><label for="journey-pick">地图选点</label><select id="journey-pick"><option value="">浏览</option><option value="origin">设置起点</option><option value="visit">添加停留城市</option><option value="via">中转城市</option><option value="boundary-one" hidden>第一侧边界</option><option value="boundary-two" hidden>另一侧边界</option></select></div>
-            <button id="locate" type="button">定位</button>
-          </div>
-          <div id="map-canvas" aria-label="旅行地图"></div>
-          <p id="map-status" role="status"></p>
-          <details id="map-extra">
-            <summary>地点搜索与自由选区</summary>
-            <form id="map-search" class="actions"><label for="map-query">地点</label><input id="map-query" required placeholder="城市、景点或车站"><button>搜索</button></form>
-            <div class="actions"><button id="nearby" type="button">搜索附近</button><button id="draw" type="button">画自由选区</button><button id="clear-map" type="button">清除</button><button id="use-area" type="button" hidden>用于中转查询</button></div>
-            <ul id="map-results" class="plain-list"></ul>
-          </details>
+    </dialog>
+    <dialog id="trip-editor" aria-labelledby="editor-title">
+      <form id="trip-form">
+        <div class="row">
+          <h2 id="editor-title">创建行程</h2>
+          <button type="button" id="close-editor">关闭</button>
         </div>
+        <div class="editor-fields">
+          <label for="trip-name">行程名称</label>
+          <input id="trip-name" maxlength="80" placeholder="周末旅行" />
+          <div class="fields">
+            <div>
+              <label for="trip-origin">出发城市</label>
+              <input list="city-catalog" id="trip-origin" />
+            </div>
+            <div>
+              <label for="trip-depart">最早出发</label>
+              <input type="datetime-local" step="60" id="trip-depart" />
+            </div>
+          </div>
+          <h3>依次停留的城市</h3>
+          <div id="edit-visits"></div>
+          <button type="button" id="add-visit">添加城市</button>
+          <label class="check">
+            <input id="trip-return" type="checkbox" />
+            返回出发城市
+          </label>
+          <div id="return-fields" class="fields" hidden>
+            <div>
+              <label for="return-type">返程要求</label>
+              <select id="return-type">
+                <option value="depart">最早启程</option>
+                <option value="arrive">最晚到家</option>
+              </select>
+            </div>
+            <div>
+              <label for="return-time">返程时间</label>
+              <input type="datetime-local" step="60" id="return-time" />
+            </div>
+          </div>
+        </div>
+        <p id="editor-error" role="status"></p>
+        <div class="footer"><button class="primary">保存行程</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="connection" aria-labelledby="connection-title">
+      <div class="row">
+        <h2 id="connection-title">登录简旅</h2>
+        <button type="button" class="icon-btn" id="close" title="关闭" aria-label="关闭">
+          <svg class="icon" aria-hidden="true"><use href="images/icons.svg#close" /></svg>
+        </button>
       </div>
-    </section>
-    <section data-page="profile" hidden>
-      <div class="row"><h1>个人中心</h1><button id="logout">退出登录</button></div>
-      <p id="profile-name"></p>
-      <div class="profile-layout">
-        <section><div class="row"><h2>消息 <span id="unread"></span></h2><button id="read-all">全部已读</button></div><ul id="notifications" class="plain-list"></ul></section>
-        <form id="settings">
-          <h2>设置</h2>
-          <label class="check"><input type="checkbox" id="jev" checked>启用 Jev</label>
-          <p id="jev-status" hidden>服务器暂未启用 Jev。</p>
-          <label for="model">对话模型</label><select id="model"><option value="">服务器默认</option></select>
-          <label for="map-key">高德搜索 Key</label><input type="password" id="map-key" autocomplete="off" placeholder="可选，仅用于本次浏览">
-          <label class="check"><input type="checkbox" id="notify" checked>接收站内任务通知</label>
-          <button class="primary">保存设置</button>
-        </form>
+      <div class="tabs" id="auth-tabs">
+        <button value="login" aria-pressed="true">登录</button>
+        <button value="register" aria-pressed="false">注册</button>
       </div>
-    </section>
-    <section id="review" hidden aria-labelledby="review-title"><h2 id="review-title">核对行程</h2><div id="changes"></div>
-      <div class="actions"><button id="approve" class="primary">确认保存</button><button id="discard">放弃建议</button></div><p id="review-status" role="status"></p></section>
-    <datalist id="city-catalog"></datalist>
-  </main>
-  <dialog id="trip-editor" aria-labelledby="editor-title"><form id="trip-form">
-    <div class="row"><h2 id="editor-title">创建行程</h2><button type="button" id="close-editor">关闭</button></div>
-    <label for="trip-name">行程名称</label><input id="trip-name" maxlength="80" placeholder="周末旅行">
-    <div class="fields"><div><label for="trip-origin">出发城市</label><input list="city-catalog" id="trip-origin"></div>
-    <div><label for="trip-depart">最早出发</label><input type="datetime-local" step="60" id="trip-depart"></div></div>
-    <h3>依次停留的城市</h3><div id="edit-visits"></div><button type="button" id="add-visit">添加城市</button>
-    <label class="check"><input id="trip-return" type="checkbox">返回出发城市</label>
-    <div id="return-fields" class="fields" hidden><div><label for="return-type">返程要求</label><select id="return-type"><option value="depart">最早启程</option><option value="arrive">最晚到家</option></select></div>
-    <div><label for="return-time">返程时间</label><input type="datetime-local" step="60" id="return-time"></div></div>
-    <p id="editor-error" role="status"></p><button class="primary">保存行程</button>
-  </form></dialog>
-  <dialog id="connection" aria-labelledby="connection-title">
-    <div class="row"><h2 id="connection-title">登录简旅</h2><button type="button" id="close">关闭</button></div>
-    <form id="auth">
-      <div id="base-field"><label for="base">Go 后端地址</label><input id="base" type="url" value="http://localhost:18080" required></div>
-      <label for="username">用户名</label><input id="username" autocomplete="username" required>
-      <label for="password">密码</label><input id="password" type="password" autocomplete="current-password" required>
-      <p id="auth-status" role="status"></p>
-      <div class="actions"><button class="primary" value="login">登录</button><button value="register">注册</button></div>
-    </form>
-  </dialog>
-</body>
+      <form id="auth">
+        <label>
+          用户名
+          <input id="username" autocomplete="username" required />
+        </label>
+        <label>
+          密码
+          <input id="password" type="password" autocomplete="current-password" required />
+        </label>
+        <details id="base-field">
+          <summary>高级设置</summary>
+          <label>
+            Go 后端地址
+            <input id="base" type="url" value="http://localhost:18080" required />
+          </label>
+        </details>
+        <p id="auth-status" role="status"></p>
+        <div class="footer"><button class="primary" value="login">登录</button></div>
+      </form>
+    </dialog>
+  </body>
 </html>

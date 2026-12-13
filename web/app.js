@@ -1,36 +1,49 @@
-import { accountStorage, api, byId, integrated, node, notice, readable, state } from "./state.js";
+import { accountStorage, api, byId, integrated, notice, readable, state } from "./state.js";
 import { clearChat, refreshHistory, restoreChat } from "./chat.js";
 import { clearPlans, renderNotifications, refreshPlans } from "./plans.js";
 import { openMap, resetMap } from "./maps.js";
-import { openWorkspace, renderReview, resetWorkspace, work } from "./workspace.js";
+import { openWorkspace, renderReview, resetWorkspace } from "./workspace.js";
 import "./journeys.js";
+import "./overview.js";
+import "./shell.js";
 import "./city-planner.js";
 
 const dialog = byId("connection");
 let taskRefresh;
 
 function setUser(user, token = "") {
+  notice();
   clearChat();
-  if (state.user) {
-    resetMap();
-    state.area = [];
-    byId("plan-form").reset();
-
-  }
+  state.general = false;
+  state.user = null;
+  byId("legacy-plans").close();
+  byId("filter-query").value = "";
+  byId("filters").firstElementChild.click();
+  resetMap();
+  state.area = [];
+  byId("plan-form").reset();
   clearPlans();
   resetWorkspace();
   state.user = user;
   state.token = token;
   state.mapKey = "";
   byId("map-key").value = "";
-  byId("account").textContent = user ? "个人中心" : "登录";
+  const account = byId("account");
+  account.textContent = user ? user.username.slice(0, 1).toUpperCase() : "登录";
+  account.title = user?.username || "登录";
+  account.setAttribute("aria-label", user ? "用户菜单" : "登录");
+  account.classList.toggle("avatar", !!user);
+  byId("account-menu").hidden = true;
+  byId("bell").classList.remove("unread");
   byId("profile-name").textContent = user?.username || "";
   state.settings = { model: "", jev: true, notify: true, ...accountStorage("settings", {}) };
   restoreChat();
+  if (user) renderNotifications();
   clearInterval(taskRefresh);
-  if (user) taskRefresh = setInterval(() => {
-    if (!document.hidden) readable(() => refreshPlans(true))();
-  }, 25000);
+  if (user)
+    taskRefresh = setInterval(() => {
+      if (!document.hidden) readable(() => refreshPlans(true))();
+    }, 25000);
 }
 
 function showLogin() {
@@ -65,26 +78,39 @@ async function loadSettings() {
 
 async function navigate() {
   const requested = location.hash.slice(1);
-  const page = ["home", "chat", "plans", "map", "profile"].includes(requested) ? requested : "home";
+  const page = ["home", "chat", "plans", "map", "overview", "profile", "settings"].includes(requested)
+    ? requested
+    : "home";
+  const main = document.querySelector("main");
+  const old = document.querySelector("[data-page]:not([hidden])");
+  if (old) old.dataset.scroll = main.scrollTop;
   state.page = page;
-  notice();
-  for (const section of document.querySelectorAll("[data-page]")) section.hidden = section.dataset.page !== page;
+  if (page !== "plans") byId("legacy-plans").close();
+  document.dispatchEvent(new Event("trip:navigate"));
+  for (const section of document.querySelectorAll("[data-page]"))
+    section.hidden = section.dataset.page !== page;
   for (const link of document.querySelectorAll("nav a")) {
-    if (link.hash === "#" + page) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
+    if (link.hash === "#" + page) {
+      link.setAttribute("aria-current", "page");
+      byId("page-title").textContent = link.title;
+      document.title = "简旅 · " + link.title;
+    } else link.removeAttribute("aria-current");
   }
+  main.scrollTop = Number(document.querySelector("[data-page]:not([hidden])").dataset.scroll || 0);
   renderReview();
   if (page === "map") void readable(openMap)();
-  if (page !== "profile") await openWorkspace();
+  await openWorkspace();
+  if (state.page !== page) return;
   if (!state.user) {
-    if (page === "profile") showLogin();
+    if (["profile", "settings"].includes(page)) showLogin();
     return;
   }
-  if (page === "chat" && work.id==="general") await refreshHistory();
+  if (page === "chat" && state.general) await refreshHistory();
 
   if (page === "plans") await refreshPlans();
+  if (page === "settings") await loadSettings();
   if (page === "profile") {
-    await loadSettings();
+    renderNotifications();
     await refreshPlans(true);
   }
 }
@@ -92,7 +118,7 @@ async function navigate() {
 byId("base-field").hidden = integrated;
 if (integrated) byId("base").value = location.origin;
 byId("account").onclick = () => {
-  if (state.user) location.hash = "profile";
+  if (state.user) byId("account-menu").hidden = !byId("account-menu").hidden;
   else showLogin();
 };
 document.addEventListener("trip:login", showLogin);
@@ -100,29 +126,47 @@ document.addEventListener("trip:expired", () => {
   setUser(null);
   showLogin();
 });
-byId("close").onclick = () => { if (!byId("close").disabled) dialog.close(); };
-dialog.addEventListener("close", () => { byId("password").value = ""; });
-dialog.addEventListener("cancel", event => { if (byId("close").disabled) event.preventDefault(); });
+byId("close").onclick = () => {
+  if (!byId("close").disabled) dialog.close();
+};
+dialog.addEventListener("close", () => {
+  byId("password").value = "";
+  if (!state.user && ["profile", "settings"].includes(state.page)) location.hash = "home";
+});
+dialog.addEventListener("cancel", (event) => {
+  if (byId("close").disabled) event.preventDefault();
+});
 
-byId("auth").onsubmit = async event => {
+byId("auth").onsubmit = async (event) => {
   event.preventDefault();
   const fields = Array.from(dialog.querySelectorAll("button,input"));
-  fields.forEach(item => { item.disabled = true; });
+  fields.forEach((item) => {
+    item.disabled = true;
+  });
   byId("auth-status").textContent = "正在连接…";
   try {
     if (!integrated) state.base = backendAddress();
-    const action = event.submitter?.value === "register" ? "register" : "login";
+    const action = byId("auth").querySelector("button").value === "register" ? "register" : "login";
     const response = await api("/auth/" + action, {
-      method: "POST", webSession: true,
-      body: { username: byId("username").value.trim(), password: byId("password").value }
+      method: "POST",
+      webSession: true,
+      body: { username: byId("username").value.trim(), password: byId("password").value },
     });
+    const draft = byId("question").value,
+      request = byId("scoped-question").value,
+      general = state.general;
     setUser(response.user, response.token);
+    state.general = general;
     dialog.close();
     await readable(navigate)();
+    byId("question").value = draft;
+    byId("scoped-question").value = request;
   } catch (error) {
     byId("auth-status").textContent = error.message;
   } finally {
-    fields.forEach(item => { item.disabled = false; });
+    fields.forEach((item) => {
+      item.disabled = false;
+    });
   }
 };
 
@@ -132,18 +176,20 @@ byId("logout").onclick = readable(async () => {
   location.hash = "home";
 });
 
-byId("settings").onsubmit = event => {
+byId("settings").onsubmit = (event) => {
   event.preventDefault();
   state.settings = { model: byId("model").value, jev: byId("jev").checked, notify: byId("notify").checked };
   state.mapKey = byId("map-key").value.trim();
   accountStorage("settings", null, state.settings);
-  notice("设置已保存。");
+  notice("设置已保存。", false);
 };
 
-document.addEventListener("trip:open-history",readable(refreshHistory));
 window.addEventListener("hashchange", readable(navigate));
 if (integrated) {
-  try { setUser(await api("/auth/session")); }
-  catch (error) { if (error.status !== 401) notice(error.message); }
+  try {
+    setUser(await api("/auth/session"));
+  } catch (error) {
+    if (error.status !== 401) notice(error.message);
+  }
 }
 await readable(navigate)();

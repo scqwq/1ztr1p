@@ -1,4 +1,19 @@
-import { accountStorage, api, byId, node, notice, readable, requireUser, state } from "./state.js";
+import { renderHome } from "./home.js";
+import { message as chatMessage } from "./markdown.js";
+import { refreshHistory } from "./chat.js";
+
+import {
+  ask,
+  accountStorage,
+  api,
+  byId,
+  press,
+  node,
+  notice,
+  readable,
+  requireUser,
+  state,
+} from "./state.js";
 
 export const work = { id: "new", record: null, proposal: null, cities: [], version: 0 };
 const records = new Map();
@@ -85,10 +100,10 @@ export async function openWorkspace() {
     return;
   }
   const owner = state.user;
-  await Promise.all([catalog(), list()]);
+  await Promise.all([catalog(), !page || state.page === "home" ? list() : undefined]);
   if (state.user !== owner) return;
-  const id = work.record || work.id === "general" ? work.id : accountStorage("active-trip", "new");
-  if (id !== "general" && !work.record) await select(id);
+  const id = accountStorage("active-trip", "new");
+  if (!work.record) await select(id === "general" ? "new" : id);
   else render();
 }
 export async function select(id) {
@@ -99,17 +114,18 @@ export async function select(id) {
     document.dispatchEvent(new Event("trip:clear-map"));
   }
   byId("scoped-question").value = "";
+  byId("assist-status").textContent = "";
   work.version++;
   work.id = id;
   work.record = work.proposal = null;
   busy = false;
   accountStorage("active-trip", "", id);
   render();
-  if (id === "general" && owner) document.dispatchEvent(new Event("trip:open-history"));
-  if (id === "general" || !owner) return;
+  if (!owner) return;
   try {
     const data = await api(endpoint(id));
     if (seq !== loadVersion || owner !== state.user) return;
+    work.version++;
     work.record = data.record;
     work.proposal = data.proposal;
     if (id !== "new") records.set(id, data.record);
@@ -123,85 +139,44 @@ export async function select(id) {
     throw err;
   }
 }
-function render() {
-  for (const el of document.querySelectorAll("[data-trip]")) {
-    const chat = el.id === "chat-trip";
-    const options = [new Option(chat ? "创建新行程" : "请选择行程", "new")];
-    if (chat) options.push(new Option("普通对话", "general"));
-    for (const r of records.values()) options.push(new Option(r.workspace?.title || r.title, r.id));
-    if (more) options.push(new Option("加载更多行程…", "more"));
-    el.replaceChildren(...options);
-    el.value = !chat && work.id === "general" ? "new" : work.id;
-  }
-  const general = work.id === "general";
-  byId("general-history").hidden = byId("general-chat").hidden = !general;
-  byId("scoped-chat").hidden = general;
-  const log = byId("scoped-messages");
-  log.replaceChildren();
-  for (const m of threads.get(work.id) || []) {
-    const item = node("div", null, "message");
-    item.append(node("strong", m.role === "user" ? "你" : "简旅"), node("p", m.content));
-    log.append(item);
-  }
-  byId("scoped-form").querySelector("button").disabled = busy;
-  const list = byId("saved-list");
-  list.replaceChildren();
-  for (const r of records.values()) {
-    const w = r.workspace,
-      row = node("article", null, "saved-row");
-    row.append(
-      node("h2", w.title),
-      node(
-        "p",
-        [cityName(w.origin), ...(w.visits || []).map((v) => cityName(v.city))].filter(Boolean).join(" → ") ||
-          "待添加城市",
-      ),
-    );
-    const firstDate =
-      w.depart_at?.replace("T", " ") || Object.values(w.routes || {}).find((p) => p.date)?.date;
-    const missing = !w.origin
-      ? "待设起点"
-      : !w.visits?.length
-        ? "待添加城市"
-        : w.visits.some((v) => !w.tickets?.[v.id])
-          ? "待选交通"
-          : w.visits.some((v) => !v.days?.length)
-            ? "待安排城市游玩"
-            : w.return && !w.tickets?.return
-              ? "待选返程"
-              : "";
-    if (firstDate || missing) row.append(node("p", [firstDate, missing].filter(Boolean).join(" · ")));
-    const heading = node("div", null, "row");
-    heading.append(
-      row.querySelector("h2"),
-      action("编辑", async () => {
-        await select(r.id);
-        await editTrip();
-      }),
-    );
-    row.prepend(heading);
-    const links = node("div", null, "actions");
-    for (const [label, page] of [
-      ["路线规划", "map"],
-      ["城市内规划", "plans"],
-      ["对话", "chat"],
-    ])
-      links.append(
-        action(label, async () => {
-          await select(r.id);
-          location.hash = page;
-        }),
-      );
 
-    row.append(links);
-    list.append(row);
-  }
-  byId("empty-trips").textContent = state.user
-    ? "还没有行程，可以手动创建，也可以让助手帮你安排。"
-    : "登录后可查看已保存的行程。";
-  byId("empty-trips").hidden = records.size > 0;
-  byId("more-journeys").hidden = !more;
+let historyOpen = !matchMedia("(max-width:767px)").matches;
+function showMode(general) {
+  state.general = general;
+  byId("general-history").hidden = !general || !historyOpen;
+  byId("general-chat").hidden = !general;
+  byId("toggle-history").hidden = !general;
+  byId("scoped-chat").hidden = general;
+  byId("new-thread").hidden = general || work.id === "new";
+  press(byId("general-mode"), general);
+  press(byId("trip-mode"), !general);
   renderReview();
+}
+byId("toggle-history").onclick = () => {
+  historyOpen = byId("general-history").hidden;
+  byId("general-history").hidden = !historyOpen;
+};
+byId("general-mode").onclick = readable(async () => {
+  showMode(true);
+  if (state.user) await refreshHistory();
+});
+byId("trip-mode").onclick = () => showMode(false);
+byId("new-thread").onclick = readable(async () => {
+  if (requireUser()) await select("new");
+});
+function render() {
+  const el = byId("current-trip");
+  const options = [new Option("新行程", "new")];
+  for (const r of records.values()) options.push(new Option(r.workspace?.title || r.title, r.id));
+  if (more) options.push(new Option("加载更多行程…", "more"));
+  el.replaceChildren(...options);
+  el.value = work.id;
+  el.hidden = !state.user;
+  showMode(!!state.general);
+  const log = byId("scoped-messages");
+  log.replaceChildren(...(threads.get(work.id) || []).map((m) => chatMessage(m.role, m.content)));
+  byId("scoped-form").querySelector("button").disabled = busy;
+  renderHome(records, more);
   changed();
 }
 for (const el of document.querySelectorAll("[data-trip]"))
@@ -212,6 +187,12 @@ for (const el of document.querySelectorAll("[data-trip]"))
       render();
       return;
     }
+    if (el.value === "new" && state.page !== "chat") {
+      el.value = work.id;
+      await editTrip(true);
+      return;
+    }
+    if (state.page === "chat") showMode(false);
     await select(el.value);
   });
 byId("more-journeys").onclick = readable(async () => {
@@ -221,19 +202,23 @@ byId("more-journeys").onclick = readable(async () => {
 byId("create-trip").onclick = readable(async () => {
   if (requireUser()) {
     await catalog();
-    await select("new");
-    editTrip();
+    await editTrip(true);
   }
 });
 byId("start-chat").onclick = readable(async () => {
+  showMode(false);
   if (state.user) await select("new");
+  location.hash = "chat";
 });
-export async function saveWorkspace(w) {
-  if (!requireUser() || !work.record) throw new Error("请先载入行程。");
+export async function saveWorkspace(w, target = work) {
+  if (!requireUser() || !target.record) throw new Error("请先载入行程。");
   const version = work.version;
   let r;
   try {
-    r = await api(endpoint(), { method: "PUT", body: { revision: work.record.revision, workspace: w } });
+    r = await api(endpoint(target.id), {
+      method: "PUT",
+      body: { revision: target.record.revision, workspace: w },
+    });
   } catch (err) {
     if (err.status === 409 && version === work.version) {
       await select(work.id);
@@ -247,21 +232,35 @@ export async function saveWorkspace(w) {
 }
 function accept(r) {
   work.version++;
+  busy = false;
+  byId("assist-status").textContent = "";
+  if (work.id !== r.id) {
+    state.area = [];
+    document.dispatchEvent(new Event("trip:clear-map"));
+  }
   work.id = r.id;
   work.record = r;
   work.proposal = null;
   if (r.next_agent_write_at) accountStorage("agent-write-until", 0, Date.parse(r.next_agent_write_at));
+  const previous = [...records];
+  records.clear();
   records.set(r.id, r);
+  for (const [key, row] of previous) if (key !== r.id) records.set(key, row);
   accountStorage("active-trip", "", r.id);
   render();
-  notice(["行程已保存。", ...conflicts(r.workspace)].join(" "));
+  const warnings = conflicts(r.workspace);
+  notice(["行程已保存。", ...warnings].join(" "), !!warnings.length);
 }
-let editing;
-export async function editTrip() {
+let editing, editTarget;
+export async function editTrip(create = false) {
   if (!requireUser()) return;
-  if (!work.record) await select("new");
-  editing = structuredClone(content());
-  byId("editor-title").textContent = work.id === "new" ? "创建行程" : "编辑行程";
+  const version = work.version;
+  const id = create === true ? "new" : work.id;
+  const record = (id === work.id && work.record) || (await api(endpoint(id))).record;
+  if (version !== work.version) return;
+  editTarget = { id, record, version };
+  editing = structuredClone(record.workspace);
+  byId("editor-title").textContent = id === "new" ? "创建行程" : "编辑行程";
   byId("trip-name").value = editing.title;
   byId("trip-origin").value = cityName(editing.origin);
   byId("trip-depart").value = editing.depart_at || "";
@@ -275,57 +274,82 @@ export async function editTrip() {
   for (const v of editing.visits || []) visitRow(v);
   if (!list.children.length) visitRow({});
   byId("trip-editor").showModal();
+  byId("trip-editor").querySelector(".editor-fields").scrollTop = 0;
 }
 export async function pickEndpoint(id, role) {
   if (!requireUser()) return;
   await editTrip();
   if (role === "origin") byId("trip-origin").value = cityName(id);
   if (role === "visit") {
-    const empty = [...byId("edit-visits").querySelectorAll("input")].find((el) => !el.value.trim());
+    const empty = [...byId("edit-visits").querySelectorAll("input[type=text]")].find(
+      (el) => !el.value.trim(),
+    );
     if (empty) empty.value = cityName(id);
     else visitRow({ city: id });
   }
 }
 function visitRow(v) {
-  const row = node("div", null, "actions"),
+  const row = node("div", null, "visit"),
     c = input("text", cityName(v.city));
   c.setAttribute("list", "city-catalog");
   c.setAttribute("aria-label", "停留城市");
   c.placeholder = "搜索城市";
   row.dataset.id = v.id || crypto.randomUUID();
-  row.append(
-    c,
-    action("移除", () => row.remove()),
-  );
+  const remove = action("移除", async () => {
+    if (!v.id || (await ask("移除此城市及其安排？保存行程后生效。"))) row.remove();
+  });
+  remove.className = "danger text";
+
+  const arrive = input("datetime-local", v.arrive),
+    leave = input("datetime-local", v.leave);
+  row.append(c, remove);
+  const times = node("div", null, "fields");
+  field(times, "抵达时间", arrive);
+  field(times, "离开时间", leave);
+  row.append(times);
+  row.read = () => {
+    const city = cityID(c.value);
+    return {
+      ...(v.city === city ? v : {}),
+      id: row.dataset.id,
+      city,
+      arrive: arrive.value,
+      leave: leave.value,
+    };
+  };
   byId("edit-visits").append(row);
 }
-byId("add-visit").onclick = () => visitRow({});
+byId("add-visit").onclick = () => {
+  visitRow({});
+  byId("edit-visits").lastElementChild.querySelector("input").focus();
+};
 byId("close-editor").onclick = () => byId("trip-editor").close();
 byId("trip-return").onchange = (e) => {
   byId("return-fields").hidden = !e.target.checked;
 };
 byId("trip-form").onsubmit = async (e) => {
   e.preventDefault();
-  const submit = e.submitter;
+  const submit = e.submitter || byId("trip-form").querySelector(".primary");
+  if (submit.disabled) return;
   submit.disabled = true;
   try {
     const visits = Array.from(byId("edit-visits").children)
       .filter((row) => row.querySelector("input").value.trim())
-      .map((row) => {
-        const existing = editing.visits?.find((v) => v.id === row.dataset.id);
-        const city = cityID(row.querySelector("input").value);
-        return { ...(existing?.city === city ? existing : {}), id: row.dataset.id, city };
-      });
-    await saveWorkspace({
-      ...editing,
-      title: byId("trip-name").value,
-      origin: cityID(byId("trip-origin").value),
-      depart_at: byId("trip-depart").value,
-      visits,
-      return: byId("trip-return").checked,
-      return_at: byId("return-time").value,
-      return_by: byId("return-type").value,
-    });
+      .map((row) => row.read());
+    if (editTarget.version !== work.version) throw new Error("行程已有变化，请关闭后重新编辑。");
+    await saveWorkspace(
+      {
+        ...editing,
+        title: byId("trip-name").value,
+        origin: cityID(byId("trip-origin").value),
+        depart_at: byId("trip-depart").value,
+        visits,
+        return: byId("trip-return").checked,
+        return_at: byId("return-time").value,
+        return_by: byId("return-type").value,
+      },
+      editTarget,
+    );
     byId("trip-editor").close();
   } catch (err) {
     byId("editor-error").textContent = err.message;
@@ -335,6 +359,7 @@ byId("trip-form").onsubmit = async (e) => {
 };
 export async function assist(mode, message, visitID = "", fields = {}, isCurrent = () => true) {
   if (!requireUser()) return;
+  if (!work.record) throw new Error("行程尚未载入，请稍后重试。");
   if (busy) throw new Error("助手正在处理上一条请求。");
   const seq = work.version,
     id = work.id,
@@ -342,7 +367,13 @@ export async function assist(mode, message, visitID = "", fields = {}, isCurrent
     history = mode === "chat" ? thread.slice(-8) : [];
   busy = true;
   byId("scoped-form").querySelector("button").disabled = true;
-  notice(mode === "all" ? "正在查询各段票源…" : "助手正在规划…");
+  let pending;
+  if (mode === "chat") {
+    byId("assist-status").textContent = "正在规划…";
+    pending = chatMessage("user", message);
+    byId("scoped-messages").append(pending);
+    pending.scrollIntoView({ block: "nearest" });
+  }
   try {
     const data = await api(endpoint() + "/assist", {
       method: "POST",
@@ -354,13 +385,17 @@ export async function assist(mode, message, visitID = "", fields = {}, isCurrent
       threads.set(id, thread);
     }
     if (data.proposal) work.proposal = data.proposal;
-    notice();
-    if (mode === "chat") render();
-    else renderReview();
+    if (mode === "chat") {
+      render();
+      const viewport = byId("scoped-messages").parentElement;
+      viewport.scrollTop = viewport.scrollHeight;
+    } else renderReview();
     return data;
   } finally {
+    pending?.remove();
     if (seq === work.version) {
       busy = false;
+      byId("assist-status").textContent = "";
       byId("scoped-form").querySelector("button").disabled = false;
     }
   }
@@ -369,7 +404,19 @@ byId("scoped-form").onsubmit = readable(async (e) => {
   e.preventDefault();
   const q = byId("scoped-question"),
     value = q.value.trim();
-  if (value && (await assist("chat", value))) q.value = "";
+  if (!value || busy || !requireUser()) return;
+  const version = work.version;
+  q.value = "";
+  q.oninput();
+  try {
+    await assist("chat", value);
+  } catch (error) {
+    if (version === work.version && !q.value) {
+      q.value = value;
+      q.oninput();
+    }
+    throw error;
+  }
 });
 export function conflicts(w) {
   const warnings = [];
@@ -384,6 +431,14 @@ export function conflicts(w) {
   for (const visit of w.visits || []) {
     check(visit.id, visit.arrive);
     earliest = visit.leave;
+    for (const day of visit.days || []) {
+      let end = "";
+      for (const stop of day.stops || []) {
+        if (stop.start && ((stop.end && stop.end <= stop.start) || stop.start < end))
+          warnings.push(day.date + " " + stop.name + " 的时间有冲突，请调整。");
+        if (stop.end) end = stop.end;
+      }
+    }
     for (const d of visit.days || [])
       if (
         (visit.arrive && d.date < visit.arrive.slice(0, 10)) ||
@@ -470,7 +525,9 @@ function summary(w) {
 export function renderReview() {
   clearTimeout(quotaTimer);
   const p = work.proposal,
-    show = p && ["chat", "plans", "map"].includes(state.page);
+    slot = byId(state.page + "-review"),
+    show = p && slot && !(state.page === "chat" && state.general);
+  (slot || document.querySelector("main")).append(byId("review"));
   byId("review").hidden = !show;
   if (!show) return;
   const isNew = p.before.id === noneID,
@@ -484,9 +541,9 @@ export function renderReview() {
       next = String(after.get(key) || "");
     if (old === next) continue;
     const row = node("div", null, "change");
-    row.append(node("strong", key));
+    row.append(node("small", !old ? "新增" : !next ? "移除" : "修改", "tag"), node("strong", key));
     if (old) row.append(node("del", old));
-    row.append(node("span", next || "移除"));
+    if (next) row.append(node("span", next));
     list.append(row);
   }
   byId("approve").disabled = !list.children.length;
@@ -530,8 +587,10 @@ byId("approve").onclick = async () => {
   }
 };
 byId("discard").onclick = readable(async () => {
+  const proposal = work.proposal;
+  if (!proposal || !(await ask("放弃这份未保存的建议？")) || work.proposal !== proposal) return;
   const seq = work.version;
-  await api(endpoint() + "/cancel", { method: "POST", body: { token: work.proposal.token } });
+  await api(endpoint() + "/cancel", { method: "POST", body: { token: proposal.token } });
   if (seq === work.version) {
     work.proposal = null;
     renderReview();

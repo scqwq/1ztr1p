@@ -1,8 +1,14 @@
-export const byId = id => document.getElementById(id);
+export const byId = (id) => document.getElementById(id);
 export const integrated = location.pathname.startsWith("/web/");
 export const state = {
-  user: null, base: integrated ? location.origin : "", token: "", mapKey: "",
-  settings: { model: "", jev: true, notify: true }, area: [], page: "home"
+  user: null,
+  base: integrated ? location.origin : "",
+  token: "",
+  mapKey: "",
+  settings: { model: "", jev: true, notify: true },
+  area: [],
+  general: false,
+  page: "home",
 };
 
 export function node(tag, text, className) {
@@ -23,12 +29,34 @@ export function listButton(list, label, action, selected = false) {
   return button;
 }
 
-export function notice(message = "") {
+let noticeTimer;
+export function notice(message = "", persistent = true) {
+  clearTimeout(noticeTimer);
   const item = byId("notice");
-  item.textContent = message;
+  const container = byId("legacy-plans").open ? byId("legacy-plans") : document.querySelector("main");
+  if (item.parentElement !== container) container.prepend(item);
+  item.querySelector("span").textContent = message;
   item.hidden = !message;
+  if (message && !persistent) noticeTimer = setTimeout(() => notice(), 4500);
 }
-
+byId("dismiss").onclick = () => notice();
+export function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(svg.namespaceURI, "use");
+  use.setAttribute("href", "images/icons.svg#" + name);
+  svg.append(use);
+  return svg;
+}
+export function press(button, value) {
+  button.setAttribute("aria-pressed", String(value));
+}
+export function iconLabel(button, name, title) {
+  button.replaceChildren(icon(name));
+  button.title = title;
+  button.setAttribute("aria-label", title);
+}
 export function accountStorage(key, fallback, value) {
   if (!state.user) return fallback;
   const name = "1ztrip:" + state.base + ":" + state.user.id + ":" + key;
@@ -54,8 +82,12 @@ export function fetchAPI(path, { method = "GET", body, signal, map = false, webS
   if (webSession && integrated) headers["X-1zTrip-Session"] = "cookie";
   if (map && state.mapKey) headers["X-1zTrip-Map-Key"] = state.mapKey;
   return fetch(state.base + path, {
-    method, headers, signal, credentials: "same-origin", redirect: "error",
-    body: body === undefined ? undefined : JSON.stringify(body)
+    method,
+    headers,
+    signal,
+    credentials: "same-origin",
+    redirect: "error",
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
 
@@ -63,7 +95,7 @@ export async function responseError(response) {
   const info = await response.json().catch(() => null);
   const error = new Error(info?.errmsg || "请求失败（" + response.status + "）");
   error.status = response.status;
-  error.retryAfter = Number(response.headers.get('Retry-After')) || 0;
+  error.retryAfter = Number(response.headers.get("Retry-After")) || 0;
   return error;
 }
 
@@ -80,7 +112,55 @@ export async function api(path, options) {
 
 export function readable(action) {
   return async (...args) => {
-    try { await action(...args); }
-    catch (error) { notice(error.status === 401 ? "登录已失效，请重新登录。" : error.message); }
+    const control = args[0]?.currentTarget;
+    const button = control instanceof HTMLButtonElement ? control : null;
+    if (button?.hasAttribute("aria-busy")) return;
+    button?.setAttribute("aria-busy", "true");
+    try {
+      await action(...args);
+    } catch (error) {
+      notice(error.status === 401 ? "登录已失效，请重新登录。" : error.message);
+    } finally {
+      button?.removeAttribute("aria-busy");
+    }
   };
+}
+
+// Resolve only after the dialog closes so Escape and Cancel follow the same path.
+export function ask(text, initial) {
+  const dialog = node("dialog"),
+    form = node("form"),
+    title = node("h2", initial === undefined ? "确认操作" : text);
+  dialog.setAttribute("aria-label", title.textContent);
+  form.method = "dialog";
+  form.append(title);
+  const input = node("input");
+  if (initial === undefined) form.append(node("p", text));
+  else {
+    input.value = initial;
+    input.setAttribute("aria-label", text);
+    form.append(input);
+  }
+  const controls = node("div", null, "footer"),
+    cancel = node("button", "取消"),
+    ok = node(
+      "button",
+      initial === undefined ? "确认" : "保存",
+      initial === undefined ? "danger" : "primary",
+    );
+  cancel.type = "button";
+  cancel.onclick = () => dialog.close();
+  ok.value = "ok";
+  controls.append(cancel, ok);
+  form.append(controls);
+  dialog.append(form);
+  document.body.append(dialog);
+  return new Promise((resolve) => {
+    dialog.onclose = () => {
+      dialog.remove();
+      resolve(dialog.returnValue === "ok" ? (initial === undefined ? true : input.value.trim()) : null);
+    };
+    dialog.showModal();
+    if (initial !== undefined) input.select();
+  });
 }

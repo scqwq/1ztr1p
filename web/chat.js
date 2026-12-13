@@ -1,4 +1,18 @@
-import { accountStorage, api, byId, fetchAPI, listButton, node, notice, readable, requireUser, responseError, state } from "./state.js";
+import { message, markdown } from "./markdown.js";
+import {
+  ask,
+  accountStorage,
+  api,
+  byId,
+  fetchAPI,
+  listButton,
+  node,
+  notice,
+  readable,
+  requireUser,
+  responseError,
+  state,
+} from "./state.js";
 
 let conversation = "";
 let checkpoints = {};
@@ -32,6 +46,7 @@ export function clearChat() {
   checkpoints = {};
   history = [];
   historyPage = 0;
+  byId("more-history").hidden = true;
   viewVersion++;
   byId("messages").replaceChildren();
   byId("history").replaceChildren();
@@ -56,7 +71,9 @@ export function restoreChat() {
 }
 
 function setTitle() {
-  byId("chat-title").textContent = history.find(item => item.conversation_id === conversation)?.title || "旅行助手";
+  byId("chat-title").textContent =
+    history.find((item) => item.conversation_id === conversation)?.title || "旅行助手";
+  byId("thread-tools").hidden = !conversation;
   byId("rename-chat").hidden = !conversation;
   byId("delete-chat").hidden = !conversation;
 }
@@ -71,20 +88,39 @@ export async function refreshHistory(next = false) {
   history = (next ? history : []).concat(data.conversations ?? []);
   const list = byId("history");
   list.replaceChildren();
+  let last;
+  const today = new Date(),
+    yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
   for (const entry of history) {
-    listButton(list, entry.title || "新对话", readable(() => openConversation(entry.conversation_id)), entry.conversation_id === conversation);
+    const date = new Date(entry.updated_at || entry.created_at).toDateString();
+    const group =
+      date === today.toDateString() ? "今天" : date === yesterday.toDateString() ? "昨天" : "更早";
+    if (last !== group) list.append(node("li", group, "group-label"));
+    last = group;
+    listButton(
+      list,
+      entry.title || "新对话",
+      readable(() => openConversation(entry.conversation_id)),
+      entry.conversation_id === conversation,
+    );
   }
-  if (pending?.id && !history.some(entry => entry.conversation_id === pending.id)) {
-    listButton(list, "未完成的对话", readable(() => openConversation(pending.id)), true);
+  if (!history.length && !pending?.id) list.append(node("li", "暂无历史对话", "group-label"));
+  if (pending?.id && !history.some((entry) => entry.conversation_id === pending.id)) {
+    listButton(
+      list,
+      "未完成的对话",
+      readable(() => openConversation(pending.id)),
+      true,
+    );
   }
   byId("more-history").hidden = data.pagination.total_pages <= page;
   setTitle();
 }
 
 function addMessage(role, text = "") {
-  const entry = node("div", null, "message");
-  const content = node("p", text);
-  entry.append(node("strong", role === "user" ? "你" : "简旅"), content);
+  const entry = message(role, text),
+    content = entry.firstChild;
   const log = byId("messages");
   log.append(entry);
   log.scrollTop = log.scrollHeight;
@@ -101,13 +137,15 @@ async function openConversation(id) {
   pendingReply = null;
   accountStorage("chat-view", "", id);
   byId("messages").replaceChildren();
-  const messages = (data.messages ?? []).filter(message => ["user", "assistant"].includes(message.role));
+  const messages = (data.messages ?? []).filter((message) => ["user", "assistant"].includes(message.role));
   for (const message of messages) addMessage(message.role, message.content);
   messagePage = 1;
   byId("more-messages").hidden = (data.pagination?.total_pages ?? 0) <= messagePage;
   if (pending) {
-    if (messages.at(-1)?.content !== pending.prompt && messages.at(-2)?.content !== pending.prompt) addMessage("user", pending.prompt);
-    if (pending.reply && messages.at(-1)?.content !== pending.reply) pendingReply = addMessage("assistant", pending.reply);
+    if (messages.at(-1)?.content !== pending.prompt && messages.at(-2)?.content !== pending.prompt)
+      addMessage("user", pending.prompt);
+    if (pending.reply && messages.at(-1)?.content !== pending.reply)
+      pendingReply = addMessage("assistant", pending.reply);
   }
   updateControls(pending ? "发送「继续」恢复这轮对话。" : "");
   await refreshHistory();
@@ -154,9 +192,12 @@ function requestBody(item, resume) {
     ? "请继续处理原请求。\n原请求：" + item.prompt + "\n上次已生成：" + item.reply
     : item.prompt;
   return {
-    model: "default", stream: true, messages: [{ role: "user", content }],
-    conversation_id: item.id || undefined, web_jev: item.settings.jev,
-    web_model: item.settings.model || undefined
+    model: "default",
+    stream: true,
+    messages: [{ role: "user", content }],
+    conversation_id: item.id || undefined,
+    web_jev: item.settings.jev,
+    web_model: item.settings.model || undefined,
   };
 }
 
@@ -169,7 +210,9 @@ async function streamReply(item, resume = false) {
   let message = "";
   try {
     const response = await fetchAPI("/agent/v1/chat/completions", {
-      method: "POST", signal: run.controller.signal, body: requestBody(item, resume)
+      method: "POST",
+      signal: run.controller.signal,
+      body: requestBody(item, resume),
     });
     if (!response.ok) throw await responseError(response);
     if (active !== run) return;
@@ -181,7 +224,7 @@ async function streamReply(item, resume = false) {
     if (resume) item.reply = "";
     saveCheckpoint();
     updateControls("正在生成…");
-    await readEvents(response, data => {
+    await readEvents(response, (data) => {
       if (active !== run) return true;
       if (data === "[DONE]") return true;
       const payload = JSON.parse(data);
@@ -192,7 +235,10 @@ async function streamReply(item, resume = false) {
       }
       const text = payload.choices?.[0]?.delta?.content;
       if (typeof text === "string") {
-        if (!run.hasText) { item.reply = ""; run.hasText = true; }
+        if (!run.hasText) {
+          item.reply = "";
+          run.hasText = true;
+        }
         item.reply += text;
         reply.textContent = item.reply;
         byId("messages").scrollTop = byId("messages").scrollHeight;
@@ -201,6 +247,8 @@ async function streamReply(item, resume = false) {
       return false;
     });
     if (active !== run) return;
+    markdown(reply, item.reply);
+    byId("messages").scrollTop = byId("messages").scrollHeight;
     removeCheckpoint(item);
     pending = null;
     pendingReply = null;
@@ -210,8 +258,7 @@ async function streamReply(item, resume = false) {
     if (run.stopRequested) {
       item.streamId = "";
       message = "已停止。发送「继续」可接着处理。";
-    }
-    else if (resume && (error.status === 404 || error.streamFailed)) {
+    } else if (resume && (error.status === 404 || error.streamFailed)) {
       item.streamId = "";
       saveCheckpoint();
       reply.parentElement.remove();
@@ -237,7 +284,7 @@ async function streamReply(item, resume = false) {
   }
 }
 
-byId("chat-form").onsubmit = readable(async event => {
+byId("chat-form").onsubmit = readable(async (event) => {
   event.preventDefault();
   if (active || !requireUser()) return;
   const input = byId("question");
@@ -277,9 +324,9 @@ byId("stop").onclick = readable(async () => {
   }
 });
 
-byId("new-chat").onclick = () => {
+byId("new-chat").onclick = async () => {
   if (active) return notice("请先停止当前生成。");
-  if (pending && !pending.id && !confirm("清除这条尚未保存的对话？")) return;
+  if (pending && !pending.id && !(await ask("清除这条尚未保存的对话？"))) return;
   if (pending && !pending.id) removeCheckpoint(pending);
   conversation = "";
   pending = null;
@@ -300,7 +347,9 @@ byId("more-messages").onclick = readable(async () => {
   const button = byId("more-messages");
   button.disabled = true;
   try {
-    const data = await api("/agent/conversations/" + encodeURIComponent(conversation) + "?page_size=100&page=" + page);
+    const data = await api(
+      "/agent/conversations/" + encodeURIComponent(conversation) + "?page_size=100&page=" + page,
+    );
     if (version !== viewVersion) return;
     messagePage = page;
     for (const message of data.messages ?? []) {
@@ -313,13 +362,14 @@ byId("more-messages").onclick = readable(async () => {
 });
 byId("rename-chat").onclick = readable(async () => {
   if (active || !requireUser()) return;
-  const title = prompt("对话名称", byId("chat-title").textContent)?.trim();
-  if (!title) return;
+  const id = conversation;
+  const title = await ask("对话名称", byId("chat-title").textContent);
+  if (!title || id !== conversation) return;
   await api("/agent/conversations/" + encodeURIComponent(conversation), { method: "PATCH", body: { title } });
   await refreshHistory();
 });
 byId("delete-chat").onclick = readable(async () => {
-  if (active || !requireUser() || !confirm("删除这条对话？")) return;
+  if (active || !requireUser() || !(await ask("删除这条对话？"))) return;
   await api("/agent/conversations/" + encodeURIComponent(conversation), { method: "DELETE" });
   if (pending) removeCheckpoint(pending);
   byId("new-chat").click();
