@@ -15,6 +15,7 @@ func JourneyCities() {}
 // JourneySearch documents the provider-backed planner.
 // @Summary Compare direct, transfer, or multi-city journeys
 // @Description Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.
+// @Description Flight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.
 // @Tags journeys
 // @Accept json
 // @Produce json
@@ -29,6 +30,7 @@ func JourneySearch() {}
 
 // JourneyPage reads a previous direct or transfer search without contacting providers.
 // @Summary Read ten ranked offers from one category
+// @Description Flight price components, when available, are included in the quoted total.
 // @Tags journeys
 // @Accept json
 // @Produce json

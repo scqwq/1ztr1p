@@ -1,4 +1,5 @@
 import { ask, api, byId, node, press, readable, state } from "./state.js";
+import { flightCharges, loadOfferPage } from "./ticket-results.js";
 import {
   action,
   assist,
@@ -62,27 +63,48 @@ function showOffers(root, result, save) {
   const pager = node("div", null, "offer-pages");
   pager.setAttribute("aria-live", "polite");
   const counts = { recommended: result.options?.length || 0, ...result.counts };
-  let request = 0;
+  const expiresAt = Date.parse(result.expires_at);
+  let pending,
+    invalidated = false;
+  const expired = () => invalidated || expiresAt <= Date.now();
   const fresh = () => {
-    if (result.expires_at && Date.parse(result.expires_at) <= Date.now())
-      throw new Error("报价已过期，请重新查询。");
+    if (expired()) throw new Error("报价已失效，请重新查询。");
   };
   async function display(key, page = pages.get(key) || 1) {
-    const id = ++request;
-    fresh();
-    const offers =
-      key === "recommended"
-        ? result.options
-        : (
-            await api("/agent/journeys/search/page", {
-              method: "POST",
-              body: { snapshot: result.snapshot, category: key, page },
-            })
-          ).options;
-    if (id !== request || !root.isConnected) return;
-    pages.set(key, page);
+    pending?.abort();
+    const controller = new AbortController();
+    pending = controller;
+    const current = () => !controller.signal.aborted && tabs.isConnected;
     for (const button of tabs.children) press(button, button.value === key);
+    const answer = root.querySelector(".answer");
+    if (answer) answer.hidden = key !== "recommended";
+    pager.replaceChildren();
     list.replaceChildren();
+    let offers;
+    try {
+      fresh();
+      if (key === "recommended") {
+        offers = result.options;
+      } else {
+        pager.textContent = "正在加载" + categories[key] + "…";
+        offers = await loadOfferPage(result, key, page, api, controller.signal);
+      }
+      if (!current()) return;
+      fresh();
+    } catch (err) {
+      if (!current()) return;
+      if (err.status === 400) invalidated = true;
+      const message = expired()
+        ? "报价已失效，请重新查询。"
+        : err.status === 429
+          ? "切换过于频繁，请稍后重试。"
+          : "方案加载失败。";
+      pager.replaceChildren(node("span", message));
+      if (!expired()) pager.append(action("重试", () => display(key, page)));
+      return;
+    }
+    pages.set(key, page);
+    pager.replaceChildren();
     for (const offer of offers) {
       const row = details({ ...offer, queried_at: result.queried_at });
       row.append(
@@ -94,7 +116,6 @@ function showOffers(root, result, save) {
       list.append(row);
     }
     const total = Math.ceil(counts[key] / 10);
-    pager.replaceChildren();
     if (total > 1) {
       const previous = action("上一页", () => display(key, page - 1));
       const next = action("下一页", () => display(key, page + 1));
@@ -108,7 +129,8 @@ function showOffers(root, result, save) {
       number.onchange = readable(() => display(key, Number(number.value)));
       pager.append(previous, number, next);
     }
-    if (id > 1) tabs.scrollIntoView({ block: "start" });
+    if (tabs.getBoundingClientRect().top < root.closest(".route-pane").getBoundingClientRect().top)
+      tabs.scrollIntoView({ block: "start" });
   }
   for (const [key, title] of Object.entries(categories)) {
     if (!counts[key]) continue;
@@ -124,6 +146,16 @@ function showOffers(root, result, save) {
 }
 
 const travelDate = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "long" });
+function appendFlightCharges(panel, leg) {
+  const charges = flightCharges(leg);
+  if (!charges) return;
+  const line = node("p", null, "flight-charges");
+  for (const [label, fen] of charges) {
+    line.append(node("span", label + " ¥" + (fen / 100).toLocaleString("zh-CN")));
+  }
+  panel.append(line);
+}
+
 function details(o) {
   const panel = node("details", null, "offer");
   const first = o.legs[0],
@@ -160,6 +192,7 @@ function details(o) {
         [first.source, travelDate.format(new Date(first.departs)) + "出发"].filter(Boolean).join(" · "),
       ),
     );
+    appendFlightCharges(panel, first);
   } else {
     for (const [i, l] of o.legs.entries()) {
       panel.append(
@@ -176,6 +209,7 @@ function details(o) {
             .join(" · "),
         ),
       );
+      appendFlightCharges(panel, l);
       if (o.connections?.[i]) {
         const c = o.connections[i];
         let line =

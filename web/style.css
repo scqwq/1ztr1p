@@ -986,6 +986,19 @@ td {
 .offer-pages:empty {
   display: none;
 }
+.offer-pages,
+.flight-charges {
+  font-size: 14px;
+}
+.flight-charges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.flight-charges span {
+  white-space: nowrap;
+}
 .offer > summary {
   list-style: none;
   overflow-wrap: anywhere;

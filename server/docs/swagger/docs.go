@@ -383,7 +383,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.",
+                "description": "Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.\nFlight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.",
                 "consumes": [
                     "application/json"
                 ],
@@ -440,6 +440,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Flight price components, when available, are included in the quoted total.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4288,6 +4289,10 @@ const docTemplate = `{
                 "arrives": {
                     "type": "string"
                 },
+                "base_fare_fen": {
+                    "description": "Flight components are already included in FareFen. A quoted zero differs from an unknown fee.",
+                    "type": "integer"
+                },
                 "departs": {
                     "type": "string"
                 },
@@ -4296,6 +4301,9 @@ const docTemplate = `{
                 },
                 "from": {
                     "$ref": "#/definitions/journey.Terminal"
+                },
+                "fuel_fee_fen": {
+                    "type": "integer"
                 },
                 "id": {
                     "type": "string"
@@ -4308,6 +4316,9 @@ const docTemplate = `{
                 },
                 "source": {
                     "type": "string"
+                },
+                "tax_fen": {
+                    "type": "integer"
                 },
                 "to": {
                     "$ref": "#/definitions/journey.Terminal"

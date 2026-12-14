@@ -331,6 +331,8 @@ An itinerary stores ordered city visits, minute-precision Beijing-time constrain
 
 ### Ticket result pages
 
+Flight legs from VariFlight expose `base_fare_fen`, `tax_fen` and `fuel_fee_fen` in CNY fen. Their sum is already included in `fare_fen`. Preserve all three fields when saving an offer. A zero is a quoted amount. Rail legs and older saved flights may omit the breakdown. Show only the total when details are missing.
+
 Search, route assistance (search) and each all-mode segment (result) expose the same fields. The options array contains up to ten recommendations. The direct and transfers arrays are short compatibility previews. When a transfer city or area is required, direct results remain separate alternatives.
 
 - counts contains retained totals by category. Keys are rail, flight, rail_transfer, flight_transfer and air_rail. Absent keys mean zero. All legs determine the category, including three-leg trips.

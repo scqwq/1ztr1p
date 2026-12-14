@@ -68,6 +68,10 @@ type Leg struct {
 	Departs time.Time `json:"departs"`
 	Arrives time.Time `json:"arrives"`
 	FareFen int       `json:"fare_fen"`
+	// Flight components are already included in FareFen. A quoted zero differs from an unknown fee.
+	BaseFareFen *int `json:"base_fare_fen,omitempty"`
+	TaxFen      *int `json:"tax_fen,omitempty"`
+	FuelFeeFen  *int `json:"fuel_fee_fen,omitempty"`
 }
 
 type Connection struct {

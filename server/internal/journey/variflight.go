@@ -191,7 +191,13 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 			}
 			continue
 		}
-		result = append(result, Leg{ID: f.Flightno, Mode: Flight, Source: "飞常准", Seat: seat, FareFen: int(math.Round((best + tax + oil) * 100)),
+		baseFen := int(math.Round(best * 100))
+		taxFen := int(math.Round(tax * 100))
+		fuelFen := int(math.Round(oil * 100))
+		result = append(result, Leg{
+			ID: f.Flightno, Mode: Flight, Source: "飞常准", Seat: seat,
+			BaseFareFen: &baseFen, TaxFen: &taxFen, FuelFeeFen: &fuelFen,
+			FareFen: baseFen + taxFen + fuelFen,
 			From:    Terminal{ID: f.Flightdepcode, Name: f.Depaptcname, City: q.Origin.ID, Point: airportPoints[f.Flightdepcode]},
 			To:      Terminal{ID: f.Flightarrcode, Name: f.Arraptcname, City: q.Destination.ID, Point: airportPoints[f.Flightarrcode]},
 			Departs: flightTime(f.Flightdeptimeplandate), Arrives: flightTime(f.Flightarrtimeplandate)})

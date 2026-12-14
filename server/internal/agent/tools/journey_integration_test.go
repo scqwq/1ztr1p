@@ -56,6 +56,24 @@ func TestLiveJourneySources(t *testing.T) {
 			t.Fatal(err)
 		}
 		planner.Publish(1, &result)
+		for category, total := range result.Counts {
+			for n := 1; (n-1)*10 < total; n++ {
+				page, err := planner.Page(1, journey.PageRequest{Snapshot: result.Snapshot, Category: category, Page: n})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, offer := range page.Options {
+					if len(offer.Legs) != 1 || string(offer.Legs[0].Mode) != category {
+						t.Fatalf("wrong mode on %s page %d", category, n)
+					}
+					leg := offer.Legs[0]
+					if leg.Mode == journey.Flight && (leg.BaseFareFen == nil || leg.TaxFen == nil || leg.FuelFeeFen == nil ||
+						*leg.BaseFareFen+*leg.TaxFen+*leg.FuelFeeFen != offer.FareFen) {
+						t.Fatalf("inconsistent flight breakdown on page %d", n)
+					}
+				}
+			}
+		}
 		t.Logf("%s %v rows=%+v categories=%v recommendations=%d elapsed=%v warnings=%v", date, route, result.Stats, result.Counts, len(result.Options), time.Since(start), result.Warnings)
 		if result.Simulated || route[0] == "beijing" && route[1] == "shanghai" && (result.Counts["rail"] == 0 || result.Counts["flight"] == 0) || route[0] == "dalian" && result.Counts["flight"] == 0 {
 			t.Errorf("missing verified quotes for %v", route)

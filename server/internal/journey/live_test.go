@@ -50,10 +50,54 @@ func TestLiveSearchKeepsFlightWhenRailIsUnavailable(t *testing.T) {
 	if err != nil || r.Simulated || len(r.Warnings) != 1 || len(r.Options) != 1 || r.Options[0].FareFen != 55000 {
 		t.Fatalf("partial results = %+v, err = %v", r, err)
 	}
+	p.Publish(1, &r)
+	page, err := p.Page(1, PageRequest{Snapshot: r.Snapshot, Category: "flight", Page: 1})
+	if err != nil || len(page.Options) != 1 {
+		t.Fatalf("flight page = %+v, err = %v", page, err)
+	}
+	w := Workspace{Tickets: map[string]Option{"visit": page.Options[0]}}
+	for _, o := range []Option{r.Options[0], page.Options[0], w.Clone().Tickets["visit"]} {
+		l := o.Legs[0]
+		if l.BaseFareFen == nil || *l.BaseFareFen != 40000 || l.TaxFen == nil || *l.TaxFen != 5000 ||
+			l.FuelFeeFen == nil || *l.FuelFeeFen != 10000 || l.FareFen != 55000 || o.FareFen != l.FareFen {
+			t.Fatalf("flight price components lost or counted twice: %+v", l)
+		}
+	}
 	req.Latest = "2027-01-10T09:00"
 	r, err = p.Search(context.Background(), req)
 	if err != nil || len(r.Options) != 0 {
 		t.Fatalf("missed arrival cutoff: %+v %v", r, err)
+	}
+}
+
+func TestFlightZeroFeesAndLegacyQuotes(t *testing.T) {
+	day := time.Date(2027, 1, 10, 0, 0, 0, 0, localTime)
+	zero := json.Number("0")
+	f := vfFlight{Flightno: "MU1", Flightdepcode: "DLC", Flightarrcode: "PVG", Tax: &zero, Oilfee: &zero,
+		Flightdeptimeplandate: day.Add(8 * time.Hour).Unix(), Flightarrtimeplandate: day.Add(10 * time.Hour).Unix()}
+	if err := json.Unmarshal([]byte(`[{"price":321.25,"seatnum":2,"classname":"经济舱"}]`), &f.Cabins); err != nil {
+		t.Fatal(err)
+	}
+	missing := f
+	missing.Flightno = "MU2"
+	missing.Oilfee = nil
+	payload, _ := json.Marshal(map[string]any{"code": 200, "data": []vfFlight{f, missing}})
+	p := NewPlanner(NewMCPProvider([]tool.BaseTool{fixtureTool{"getFlightPriceByCities", string(payload)}}), LiveConnector{})
+	r, err := p.Search(t.Context(), Request{Mode: ModeDirect, Transport: Flight, Origin: "dalian", Destination: "shanghai", Dates: []string{"2027-01-10"}})
+	if err != nil || len(r.Options) != 1 || r.Options[0].FareFen != 32125 {
+		t.Fatal(err, r.Options)
+	}
+	data, _ := json.Marshal(r.Options[0].Legs[0])
+	for _, field := range []string{`"base_fare_fen":32125`, `"tax_fen":0`, `"fuel_fee_fen":0`} {
+		if !bytes.Contains(data, []byte(field)) {
+			t.Errorf("missing %s in %s", field, data)
+		}
+	}
+	for _, mode := range []Transport{Rail, Flight} {
+		data, _ := json.Marshal(Leg{Mode: mode, FareFen: 32125})
+		if bytes.Contains(data, []byte("tax_fen")) || bytes.Contains(data, []byte("fuel_fee_fen")) || bytes.Contains(data, []byte("base_fare_fen")) {
+			t.Errorf("unexpected itemization: %s", data)
+		}
 	}
 }
 func TestHostedFareLiteral(t *testing.T) {
