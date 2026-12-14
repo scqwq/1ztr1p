@@ -10,7 +10,7 @@
 - Backend & Server: Go 1.25.5, Gin, GORM, PostgreSQL, Redis in `server/`
 - Agent Framework: CloudWeGo Eino and Eino MCP tooling
 - API Documentation: Swagger generated under `server/docs/swagger/`
-- External tools: QWeather, optional 12306, RollingGo, VariFlight, and AMap MCP services
+- External tools: QWeather, 12306 for rail, VariFlight for flights, RollingGo Hotel for lodging and attraction admissions, and AMap for places and transfers.
 
 ## Project Structure
 
@@ -41,6 +41,8 @@ Read the relevant document when a task calls for it:
 - [Chat API](docs/chat-api.md) — integrate authentication, chat, streaming, conversations, and async tasks.
 - [API error codes](docs/error-codes.md) — look up an error message, its HTTP status, or the expected response envelope.
 - [Ticket planning](docs/agent-ticket-planning.md) — understand route constraints, ticket tools, and live inventory handling.
+- [Ticket result pages](docs/chat-api.md#ticket-result-pages) — check snapshot ownership, category keys, expiry and search statistics.
+- [City and airport data](server/internal/journey/DATA.md) — verify airport assignments, metropolitan codes and data sources.
 - [Dynamic skill routing](docs/dynamic-skill-routing.md) — configure the loader or diagnose skill selection and fallback.
 
 ## Current Product and Engineering State
@@ -110,7 +112,19 @@ For Web Agent changes, run the focused regression suite from `server/`:
 go test -count=1 ./internal/agent/skills ./internal/agent/tools ./internal/journey ./internal/api/handler
 ```
 
-Set `TEST_POSTGRES_DSN` to an isolated PostgreSQL database for ownership, proposal confirmation and write-limit tests. The test helper falls back to `POSTGRES_DSN` and skips database tests if both are empty. Live checks are opt-in. `LIVE_JOURNEY_INTEGRATION=1` enables `TestLiveJourneySources` and `LIVE_WORKSPACE_AGENTS=1` enables `TestLiveWorkspaceAgents`. These checks call configured external services.
+For changes to search concurrency or candidate limits, run the race detector and the simulated transfer benchmark from `server/`. On Windows, if the race binary fails at startup with `0xc0000139`, add `-ldflags=-linkmode=external` to the race command with a working MinGW compiler.
+
+```powershell
+go test -race -count=1 ./internal/journey ./internal/agent/tools ./internal/agent/skills ./internal/api/handler
+go test -run '^$' -bench '^BenchmarkTransferPipeline$' -benchtime=10x -benchmem ./internal/journey
+```
+
+Set `TEST_POSTGRES_DSN` to an isolated PostgreSQL database for ownership, proposal confirmation and write-limit tests. The test helper falls back to `POSTGRES_DSN` and skips database tests if both are empty.
+
+Live checks are opt-in and call configured external services. Report live measurements separately from fixture results.
+
+- `LIVE_JOURNEY_INTEGRATION=1` enables `TestLiveJourneySources`. With it enabled, add `LIVE_JOURNEY_MATRIX=1` for six direct routes or `LIVE_JOURNEY_TRANSFER=1` for Beijing via Changsha to Nanning with station lookup.
+- `LIVE_WORKSPACE_AGENTS=1` enables `TestLiveWorkspaceAgents` for route constraints and city planning.
 
 ```bash
 cd app
@@ -142,10 +156,18 @@ cd server
 ## Journey Planning Rules
 
 - VariFlight is the sole flight source. Legacy RollingGo Flight URL and key never activate a client. RollingGo Hotel shares one client for lodging and admissions. Use dated admission inventory only when relevant.
-- Deduplicate matching quotes by mode, service, terminal codes and timestamps. Preserve the display ID. Publish categories before trimming legacy previews. Pages are owner-bound, process-local and valid for five minutes. Never pass full snapshots to an Agent.
+- Use city codes for VariFlight queries and physical airport codes for terminal checks. Verify ambiguous names by region and position. Keep cities without a verified airport available for rail. Run `TestCatalogCoverage` after editing the embedded catalogs.
+- Filter inventory and seat preferences before choosing the cheapest eligible quote for each ride. Deduplicate by mode, service number, both terminal codes and both timestamps. Preserve the display ID and distinct station pairs for the same train.
 - Keep ticket-provider adapters separate from route assembly, connection validation, and ranking. Use live sources only in production. Keep simulated fares and schedules confined to tests.
 - Treat a selected transfer city as required for connecting results and show direct results separately. For Web journey planning, every connection city must have its city center within or on the selected polygon. Terminal locations are used independently to estimate ground transfers. Use major hubs to shortlist candidates and rank viable results by actual quoted cost and elapsed time.
 - Include local ground travel and boarding buffers in air–rail connections. Preserve the selected order and departure date for each sightseeing leg. Store saved itineraries independently from ticket searches and booking availability.
+
+### Search budgets and result pages
+
+- [planner.go](server/internal/journey/planner.go) starts with six hubs and can expand once to twelve. Reuse quotes by city pair and date. Keep both modes and late departures when sampling. Report partial results through `stats.limited` when resource limits apply. Never relax the user's constraints to fill a page.
+- [live.go](server/internal/journey/live.go) limits ticket MCP concurrency to four calls per request and twelve per process. A single search allows 60 calls. [context.go](server/internal/journey/context.go) divides a 72-call budget across up to twelve itinerary segments. Keep each segment's budget independent.
+- [pages.go](server/internal/journey/pages.go) groups the ranked results by all legs before trimming compatibility previews. Keep `options` to ten recommendations and pass only compact offers to the Agent. Publish snapshots for ordinary search, route assistance and each segment in `all` mode.
+- `POST /agent/journeys/search/page` reads ten offers per page without calling providers or models. Check the authenticated owner and expiry. Snapshots last up to five minutes, with limits of 16 per owner and 96 per process. Cover these paths in [pages_test.go](server/internal/journey/pages_test.go) and [journey_page_test.go](server/internal/api/handler/journey_page_test.go).
 
 ## Web Agent Workflows
 
@@ -184,12 +206,11 @@ Skills 1–5 are `travel-general-chat`, `travel-trip-planning`, `travel-hotel-se
 - The mobile client lives in `app/` and the Web client in `web/`. Preserve the 简旅 travel theme across both.
 - Apply `de-slop` when building or revising Web pages. Check desktop and mobile layouts, remove decorative labels and repeated fine print, and keep essential instructions and status text readable.
 - Keep map planning controls in the order users need them. Use readable labels for city roles, departure dates, and ticket source status.
+- In [journeys.js](web/journeys.js), use `counts` for category totals and keep each category's page independent. Reuse the segment snapshot when expanding the three-offer summary. Clear results when inputs change and prompt for a new search after expiry. Verify that saving one segment keeps the other segments accessible.
 - Keep Flutter UI consistent with the MiSans font and existing route structure.
 - Prefer existing providers, services, route helpers, toast/error helpers, and widgets before adding new patterns.
 - Keep user-facing errors short and understandable; log detailed diagnostics through the existing app error path.
 - Treat current mock travel content and local async-task drawer state as temporary product state unless a backend API exists.
-
-
 
 ## Git Rules
 
