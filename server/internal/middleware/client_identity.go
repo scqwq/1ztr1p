@@ -74,7 +74,7 @@ func isWebClientEndpoint(method, path string) bool {
 		return method == "GET"
 	case "/agent/journeys":
 		return method == "GET" || method == "POST"
-	case "/agent/journeys/search":
+	case "/agent/journeys/search", "/agent/journeys/search/page":
 		return method == "POST"
 	}
 	if rest, ok := strings.CutPrefix(path, "/agent/workspaces/"); ok {

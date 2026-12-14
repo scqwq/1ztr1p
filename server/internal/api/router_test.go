@@ -10,16 +10,19 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/aimmetal-tech/1ztrip/server/internal/testutil"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt"
 )
 
 const routerTestUserAgent = "1zTrip Router Test"
@@ -91,6 +94,9 @@ func TestWebClientCanReachAuthAndChat(t *testing.T) {
 		{http.MethodPost, "/auth/register", http.StatusBadRequest},
 		{http.MethodPost, "/agent/v1/chat/completions", http.StatusUnauthorized},
 		{http.MethodGet, "/agent/conversations", http.StatusUnauthorized},
+		{http.MethodPost, "/agent/journeys/search", http.StatusUnauthorized},
+		{http.MethodPost, "/agent/journeys/search/page", http.StatusUnauthorized},
+		{http.MethodPost, "/agent/journeys/search/unknown", http.StatusForbidden},
 		{http.MethodGet, "/agent/workspaces/new", http.StatusUnauthorized},
 		{http.MethodPut, "/agent/workspaces/new", http.StatusUnauthorized},
 		{http.MethodPost, "/agent/workspaces/new/assist", http.StatusUnauthorized},
@@ -113,6 +119,80 @@ func TestWebClientCanReachAuthAndChat(t *testing.T) {
 				t.Fatal("CORS response does not allow the Web client header")
 			}
 		})
+	}
+}
+
+type webJourneyService struct {
+	routerFakeChatService
+	calls int
+}
+
+func (s *webJourneyService) JourneyProvider() journey.Provider { return s }
+func (*webJourneyService) Simulated() bool                     { return true }
+func (s *webJourneyService) Search(_ context.Context, q journey.QuoteQuery) ([]journey.Leg, error) {
+	s.calls++
+	var legs []journey.Leg
+	for _, mode := range []journey.Transport{journey.Rail, journey.Flight} {
+		legs = append(legs, journey.Leg{
+			ID: string(mode), Mode: mode, FareFen: 100,
+			From: journey.Terminal{ID: "A", City: q.Origin.ID}, To: journey.Terminal{ID: "B", City: q.Destination.ID},
+			Departs: q.Date.Add(time.Hour), Arrives: q.Date.Add(2 * time.Hour),
+		})
+	}
+	return legs, nil
+}
+
+func TestWebJourneyCategorySwitch(t *testing.T) {
+	t.Setenv(middleware.ClientUserAgentTokenEnv, middleware.DefaultClientUserAgentToken)
+	const secret = "test-only-web-journey"
+	svc := &webJourneyService{}
+	router := NewRouter(svc, auth.NewService(nil, config.AuthConfig{JWTSecret: secret}), slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
+	post := func(path, user, origin string, body any, want int) []byte {
+		t.Helper()
+		payload, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "https://example.test"+path, strings.NewReader(string(payload)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "Mozilla/5.0")
+		req.Header.Set(middleware.WebClientHeader, "1zTrip Web")
+		req.Header.Set("Origin", origin)
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.StandardClaims{Subject: user}).SignedString([]byte(secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.AddCookie(&http.Cookie{Name: middleware.WebSessionCookie, Value: token})
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("POST %s returned %d, want %d: %s", path, rec.Code, want, rec.Body)
+		}
+		return rec.Body.Bytes()
+	}
+	const origin = "https://example.test"
+	const search = "/agent/journeys/search"
+	req := journey.Request{Mode: journey.ModeDirect, Origin: "beijing", Destination: "shanghai", Dates: []string{"2027-02-01"}}
+	var result struct{ Data journey.Result }
+	if err := json.Unmarshal(post(search, "7", origin, req, http.StatusOK), &result); err != nil {
+		t.Fatal(err)
+	}
+	page := journey.PageRequest{Snapshot: result.Data.Snapshot, Category: "rail", Page: 1}
+	for _, category := range []string{"rail", "flight", "rail"} {
+		page.Category = category
+		var response struct{ Data journey.Page }
+		if err := json.Unmarshal(post(search+"/page", "7", origin, page, http.StatusOK), &response); err != nil {
+			t.Fatal(err)
+		}
+		p := response.Data
+		if p.Category != category || p.Page != 1 || p.Total != 1 || len(p.Options) != 1 || len(p.Options[0].Legs) != 1 || string(p.Options[0].Legs[0].Mode) != category {
+			t.Fatalf("unexpected %s page: %+v", category, p)
+		}
+	}
+	post(search+"/page", "8", origin, page, http.StatusBadRequest)
+	post(search+"/page", "7", "https://other.test", page, http.StatusForbidden)
+	if svc.calls != 1 {
+		t.Fatalf("switching categories made %d provider calls, want 1", svc.calls)
 	}
 }
 
