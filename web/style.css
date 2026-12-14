@@ -951,8 +951,12 @@ td {
   border: 0;
   color: var(--accent);
 }
+.offers {
+  overflow-anchor: none;
+}
 .offer-tabs,
 .offer-pages,
+.leg-heading,
 .offer-line {
   display: flex;
   align-items: center;
@@ -1012,6 +1016,21 @@ td {
   flex-wrap: wrap;
   font-size: 16px;
   color: var(--em);
+}
+.offer:not([open]) .fare-parts,
+.offer[open] .fare-total {
+  display: none;
+}
+.fare-total,
+.fare-parts,
+.leg-heading strong:last-child {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.leg-heading {
+  flex-wrap: wrap;
+  color: var(--ink);
+  font-size: 14px;
 }
 .offer[open] .offer-line,
 .offer summary:hover .offer-line {

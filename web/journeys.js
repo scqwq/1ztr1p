@@ -1,5 +1,5 @@
 import { ask, api, byId, node, press, readable, state } from "./state.js";
-import { flightCharges, loadOfferPage } from "./ticket-results.js";
+import { fareBreakdown, flightCharges, loadOfferPage, money } from "./ticket-results.js";
 import {
   action,
   assist,
@@ -60,6 +60,9 @@ function showOffers(root, result, save) {
   tabs.setAttribute("role", "group");
   tabs.setAttribute("aria-label", "方案分类");
   const list = node("div");
+  const answer = root.querySelector(".answer");
+  const results = root.closest(".offers");
+  const pane = root.closest(".route-pane");
   const pager = node("div", null, "offer-pages");
   pager.setAttribute("aria-live", "polite");
   const counts = { recommended: result.options?.length || 0, ...result.counts };
@@ -71,12 +74,16 @@ function showOffers(root, result, save) {
     if (expired()) throw new Error("报价已失效，请重新查询。");
   };
   async function display(key, page = pages.get(key) || 1) {
+    // Keep the scroll range while the list is empty and when the next page is shorter.
+    if (pending) {
+      const visibleHeight = pane.getBoundingClientRect().bottom - results.getBoundingClientRect().top;
+      results.style.minHeight = Math.max(0, Math.ceil(visibleHeight)) + "px";
+    }
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
     const current = () => !controller.signal.aborted && tabs.isConnected;
     for (const button of tabs.children) press(button, button.value === key);
-    const answer = root.querySelector(".answer");
     if (answer) answer.hidden = key !== "recommended";
     pager.replaceChildren();
     list.replaceChildren();
@@ -129,8 +136,6 @@ function showOffers(root, result, save) {
       number.onchange = readable(() => display(key, Number(number.value)));
       pager.append(previous, number, next);
     }
-    if (tabs.getBoundingClientRect().top < root.closest(".route-pane").getBoundingClientRect().top)
-      tabs.scrollIntoView({ block: "start" });
   }
   for (const [key, title] of Object.entries(categories)) {
     if (!counts[key]) continue;
@@ -141,6 +146,7 @@ function showOffers(root, result, save) {
   if (!tabs.children.length) return;
   if (tabs.children.length === 4) tabs.classList.add("two-columns");
   root.append(tabs, pager, list);
+  if (answer) tabs.after(answer);
   const first = tabs.firstChild.value;
   return display(first);
 }
@@ -151,7 +157,7 @@ function appendFlightCharges(panel, leg) {
   if (!charges) return;
   const line = node("p", null, "flight-charges");
   for (const [label, fen] of charges) {
-    line.append(node("span", label + " ¥" + (fen / 100).toLocaleString("zh-CN")));
+    line.append(node("span", label + " " + money(fen)));
   }
   panel.append(line);
 }
@@ -165,10 +171,12 @@ function details(o) {
   const time = (t) => clock.format(new Date(t)).slice(-5);
   const extra = day(last.arrives) - day(first.departs);
   const line = node("span", null, "offer-line");
+  const breakdown = fareBreakdown(o);
   line.append(
     node("strong", time(first.departs) + " → " + time(last.arrives) + (extra ? " +" + extra + "天" : "")),
-    node("strong", "¥" + (o.fare_fen / 100).toLocaleString("zh-CN")),
+    node("strong", (o.legs.length > 1 ? "票价 " : "") + money(o.fare_fen), breakdown ? "fare-total" : ""),
   );
+  if (breakdown) line.append(node("strong", breakdown, "fare-parts"));
   summary.append(
     line,
     node("span", (first.from.name || first.from.id) + " → " + (last.to.name || last.to.id)),
@@ -195,20 +203,14 @@ function details(o) {
     appendFlightCharges(panel, first);
   } else {
     for (const [i, l] of o.legs.entries()) {
-      panel.append(
-        node(
-          "p",
-          [
-            l.source,
-            l.id,
-            l.seat,
-            (l.from.name || l.from.id) + " → " + (l.to.name || l.to.id),
-            clock.format(new Date(l.departs)) + " 至 " + clock.format(new Date(l.arrives)),
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        ),
+      const heading = node("div", null, "leg-heading");
+      heading.append(
+        node("strong", [l.id, l.seat, l.source].filter(Boolean).join(" · ")),
+        node("strong", money(l.fare_fen)),
       );
+      const route = node("p", (l.from.name || l.from.id) + " → " + (l.to.name || l.to.id));
+      route.append(node("br"), clock.format(new Date(l.departs)) + " 至 " + clock.format(new Date(l.arrives)));
+      panel.append(heading, route);
       appendFlightCharges(panel, l);
       if (o.connections?.[i]) {
         const c = o.connections[i];
@@ -219,14 +221,17 @@ function details(o) {
           "，预留 " +
           c.buffer_minutes +
           " 分钟";
-        if (c.travel_minutes) line += "，预计接驳 " + c.travel_minutes + " 分钟（地面费用另计）";
-        panel.append(node("p", line));
+        if (c.travel_minutes) line += "，预计接驳 " + c.travel_minutes + " 分钟";
+        if (c.fare_fen > 0) line += "（含接驳费 " + money(c.fare_fen) + "）";
+        else if (c.travel_minutes) line += "（接驳费另计）";
+        panel.append(node("p", line, "muted"));
       }
     }
   }
-  if (o.reasons?.length) panel.append(node("p", "折算负担：" + o.reasons.join("，")));
-  if (o.cost_fen && o.cost_fen !== o.fare_fen)
-    panel.append(node("p", "综合成本折合 ¥" + (o.cost_fen / 100).toFixed(2)));
+  const alerts = (o.reasons || [])
+    .map((reason) => reason.replace(/ \+\d+ 分钟$/, ""))
+    .filter((reason) => !["中转", "跨站接驳", "偏好直达", "携带行李"].includes(reason));
+  if (alerts.length) panel.append(node("p", [...new Set(alerts)].join("，"), "warning"));
   if (o.queried_at) panel.append(node("p", "报价时间 " + clock.format(new Date(o.queried_at))));
   return panel;
 }
@@ -743,6 +748,7 @@ function draw(previousSummary) {
   function invalidate() {
     summarize();
     serial = ++generation;
+    results.style.minHeight = "";
     results.replaceChildren();
     status.textContent = "";
     submit.disabled = false;

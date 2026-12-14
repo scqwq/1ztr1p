@@ -37,6 +37,24 @@ export async function loadOfferPage(result, category, page, api, signal) {
   return data.options;
 }
 
+export function money(fen) {
+  return Number.isSafeInteger(fen) && fen >= 0 ? "¥" + (fen / 100).toLocaleString("zh-CN") : "票价待核实";
+}
+
+// Only itemize verified amounts. Never derive missing fares from the ranking cost.
+export function fareBreakdown(offer) {
+  if (offer.legs.length < 2) return "";
+  const amounts = [];
+  for (const [index, leg] of offer.legs.entries()) {
+    amounts.push(leg.fare_fen);
+    const connection = offer.connections?.[index];
+    if (connection?.fare_fen) amounts.push(connection.fare_fen);
+  }
+  if (!amounts.every((n) => Number.isSafeInteger(n) && n > 0)) return "";
+  if (amounts.reduce((sum, n) => sum + n, 0) !== offer.fare_fen) return "";
+  return amounts.map(money).join(" + ");
+}
+
 export function flightCharges(leg) {
   if (leg.mode !== "flight") return null;
   const { base_fare_fen: base, tax_fen: tax, fuel_fee_fen: fuel } = leg;

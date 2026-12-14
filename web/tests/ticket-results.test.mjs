@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { flightCharges, loadOfferPage } from "../ticket-results.js";
+import { fareBreakdown, flightCharges, loadOfferPage, money } from "../ticket-results.js";
 
 const offer = (...modes) => ({ legs: modes.map((mode) => ({ mode })) });
 const groups = {
@@ -76,4 +76,31 @@ test("a quoted zero is distinct from an unknown or inconsistent flight charge", 
   assert.equal(flightCharges({ ...flight, mode: "rail" }), null);
   assert.equal(flightCharges({ mode: "flight", fare_fen: 45000 }), null);
   assert.equal(flightCharges({ ...flight, tax_fen: 5001 }), null);
+});
+
+test("mixed fares use the tax-inclusive flight and the quoted train seat, without ranking cost", () => {
+  const mixed = {
+    legs: [
+      { mode: "flight", fare_fen: 46000, base_fare_fen: 26000, tax_fen: 5000, fuel_fee_fen: 15000 },
+      { mode: "rail", fare_fen: 8100 },
+    ],
+    connections: [{ travel_minutes: 139, fare_fen: 0 }],
+    fare_fen: 54100,
+    cost_fen: 107300,
+  };
+  assert.equal(money(mixed.fare_fen), "¥541");
+  assert.equal(fareBreakdown(mixed), "¥460 + ¥81");
+  assert.equal(fareBreakdown({ ...mixed, fare_fen: 107300 }), "");
+  assert.equal(fareBreakdown({ ...mixed, legs: [mixed.legs[0], {}] }), "");
+  assert.equal(fareBreakdown({ legs: [mixed.legs[0]], fare_fen: 46000 }), "");
+});
+
+test("three-leg prices preserve order and include quoted transfers once", () => {
+  const trip = {
+    legs: [{ fare_fen: 5050 }, { fare_fen: 20500 }, { fare_fen: 12000 }],
+    connections: [{ fare_fen: 0 }, { fare_fen: 1800 }],
+    fare_fen: 39350,
+  };
+  assert.equal(fareBreakdown(trip), "¥50.5 + ¥205 + ¥18 + ¥120");
+  assert.equal(money(undefined), "票价待核实");
 });
