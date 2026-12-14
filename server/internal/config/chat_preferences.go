@@ -3,6 +3,7 @@ package config
 import "context"
 
 type ChatPreferences struct {
+	WebMarkdown      bool
 	JSONOutput       bool
 	Model            string
 	Jev              *bool

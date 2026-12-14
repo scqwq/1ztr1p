@@ -954,6 +954,37 @@ td {
 .offers {
   overflow-anchor: none;
 }
+.applied-conditions {
+  font-size: 14px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.applied-conditions > :last-child:not(:first-child) {
+  display: block;
+  margin-top: 4px;
+  padding-inline: 0;
+}
+:is(.offers, #city-work) .answer {
+  font-size: 14px;
+  white-space: normal;
+  line-height: 1.65;
+}
+:is(.offers, #city-work) .answer :is(ol, ul) {
+  padding-inline-start: 20px;
+}
+:is(.offers, #city-work) .answer h3 {
+  font-size: 16px;
+}
+:is(.offers, #city-work) .answer pre {
+  white-space: pre;
+}
+#city-work .review-checks {
+  white-space: pre-line;
+}
+#route-work textarea {
+  width: 100%;
+  resize: vertical;
+}
 .offer-tabs,
 .offer-pages,
 .leg-heading,

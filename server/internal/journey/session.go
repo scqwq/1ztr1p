@@ -12,6 +12,8 @@ type TicketSession struct {
 	mu        sync.Mutex
 	Planner   *Planner
 	Bound     *Request
+	Policy    *RoutePolicy
+	planError error
 	Result    *Result
 	Confirmed map[string]CheckedOffer
 	searches  int
@@ -44,6 +46,9 @@ func (s *TicketSession) search(ctx context.Context, req Request, fallback bool) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Bound != nil {
+		if s.planError != nil {
+			return Result{}, ValidationError{s.planError}
+		}
 		if !fallback && !s.planned {
 			return Result{}, errors.New("请先调用 write_plan 确认本段附加约束")
 		}
@@ -92,8 +97,8 @@ func (s *TicketSession) Lookup(id string) (CheckedOffer, bool) {
 func CityByName(value string) (City, bool) { return resolveCity(value) }
 func Clock() *time.Location                { return localTime }
 
-// Refine intersects a model suggestion with the form's immutable hard limits.
-func (s *TicketSession) Refine(extra Request) (Request, error) {
+// Refine applies the active route policy. Older sessions only tighten limits.
+func (s *TicketSession) Refine(extra Request, clear ...string) (Request, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Bound == nil {
@@ -101,6 +106,16 @@ func (s *TicketSession) Refine(extra Request) (Request, error) {
 	}
 	if s.Result != nil {
 		return *s.Bound, errors.New("当前查询已完成")
+	}
+	if s.Policy != nil {
+		r, err := s.Policy.merge(*s.Bound, extra, clear)
+		s.planError = err
+		if err != nil {
+			return *s.Bound, err
+		}
+		s.planned = true
+		*s.Bound = r
+		return r, nil
 	}
 	r := *s.Bound
 	if extra.Earliest > r.Earliest {

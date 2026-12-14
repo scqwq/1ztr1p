@@ -1191,6 +1191,8 @@ definitions:
         type: string
       preferences:
         $ref: '#/definitions/journey.SegmentPrefs'
+      respect_form:
+        type: boolean
       revision:
         type: integer
       segment_id:
@@ -1502,8 +1504,16 @@ definitions:
       origin:
         example: beijing
         type: string
+      prefer_air_rail:
+        type: boolean
       prefer_direct:
         type: boolean
+      preferred_seats:
+        items:
+          type: string
+        type: array
+      preferred_via:
+        type: string
       seats:
         items:
           type: string
@@ -1621,6 +1631,14 @@ definitions:
         type: integer
       date:
         type: string
+      earliest:
+        type: string
+      explicit_fields:
+        items:
+          type: string
+        type: array
+      latest:
+        type: string
       luggage:
         type: boolean
       max_transfers:
@@ -1633,8 +1651,16 @@ definitions:
         type: string
       order:
         type: string
+      prefer_air_rail:
+        type: boolean
       prefer_direct:
         type: boolean
+      preferred_seats:
+        items:
+          type: string
+        type: array
+      preferred_via:
+        type: string
       seats:
         items:
           type: string
@@ -2793,7 +2819,9 @@ paths:
       - application/json
       description: Use chat for an itinerary proposal, city with visit_id for a scoped
         review, route with segment_id and preferences for pre-search refinement, or
-        all to query saved segments without a model. Only confirm applies a proposal.
+        all to query saved segments without a model. For route searches, respect_form
+        locks preferences.explicit_fields. The search.applied request reports the
+        effective constraints. Only confirm applies a proposal.
       parameters:
       - description: Owned itinerary UUID or new
         in: path

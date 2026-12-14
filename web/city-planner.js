@@ -1,3 +1,4 @@
+import { markdown } from "./markdown.js";
 import { ask, byId, node, readable, state } from "./state.js";
 import {
   action,
@@ -290,7 +291,7 @@ function draw() {
     action("添加一天", () => addDay()),
     submit,
   );
-  const response = node("p", null, "answer");
+  const response = node("div", null, "answer");
   controls.append(
     action(
       "AI 自动规划",
@@ -306,9 +307,9 @@ function draw() {
         ).finally(() => (response.textContent = ""));
         if (!result || seq !== generation) return;
         const review = result.review;
-        response.textContent = [
+        markdown(response, result.message || "");
+        const checks = [
           result.replanned ? "已局部重规划一次。" : "",
-          result.message,
           review?.latest_checkout
             ? "最晚开始退房 " +
               review.latest_checkout.replace("T", " ") +
@@ -320,7 +321,16 @@ function draw() {
         ]
           .filter(Boolean)
           .join("\n");
-        response.classList.toggle("warning", !!(review?.issues?.length || review?.warnings?.length));
+        if (checks)
+          response.append(
+            node(
+              "p",
+              checks,
+              review?.issues?.length || review?.warnings?.length
+                ? "warning review-checks"
+                : "muted review-checks",
+            ),
+          );
         response.scrollIntoView({ block: "nearest" });
       },
       true,

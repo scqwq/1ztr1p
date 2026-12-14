@@ -55,6 +55,7 @@ type sourceState struct {
 	warnings            []string
 	codes               map[string]string
 	seats               []string
+	preferredSeats      []string
 	origin, destination string
 	transport           Transport
 }
@@ -152,6 +153,13 @@ func (p *MCPProvider) call(ctx context.Context, name string, args, out any) erro
 	return errors.New("未返回可核验的数据")
 }
 
+func (s *sourceState) prefer(best *seatQuote, seat string, fen int) *seatQuote {
+	if s != nil && len(s.preferredSeats) > 0 && seatAllowed(s.preferredSeats, seat) && (best == nil || fen < best.fareFen) {
+		return &seatQuote{seat, fen}
+	}
+	return best
+}
+
 type railQuote struct {
 	Train    string `json:"start_train_code"`
 	From     string `json:"from_station"`
@@ -204,6 +212,7 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 	var legs []Leg
 	for _, r := range rows {
 		offered := false
+		var preferred *seatQuote
 		fare := 0
 		seat := ""
 		for _, price := range r.Prices {
@@ -214,7 +223,11 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 				continue
 			}
 			offered = true
-			if seatAllowed(s.seats, price.SeatName) && (fare == 0 || fen < fare) {
+			if !seatAllowed(s.seats, price.SeatName) {
+				continue
+			}
+			preferred = s.prefer(preferred, price.SeatName, fen)
+			if fare == 0 || fen < fare {
 				fare = fen
 				seat = price.SeatName
 			}
@@ -236,7 +249,7 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 		if arr.Format("15:04") != r.End {
 			continue
 		}
-		legs = append(legs, Leg{ID: r.Train, Source: "12306", Seat: seat, Mode: Rail, From: Terminal{ID: r.FromCode, Name: r.From, City: q.Origin.ID}, To: Terminal{ID: r.ToCode, Name: r.To, City: q.Destination.ID}, Departs: dep, Arrives: arr, FareFen: fare})
+		legs = append(legs, Leg{preferred: preferred, ID: r.Train, Source: "12306", Seat: seat, Mode: Rail, From: Terminal{ID: r.FromCode, Name: r.From, City: q.Origin.ID}, To: Terminal{ID: r.ToCode, Name: r.To, City: q.Destination.ID}, Departs: dep, Arrives: arr, FareFen: fare})
 	}
 	return legs, nil
 }

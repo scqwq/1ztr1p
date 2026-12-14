@@ -108,7 +108,7 @@ func (h *ChatHandler) createCompletion(c *gin.Context, jsonWrapped bool) {
 			return
 		}
 	}
-	ctx := config.WithChatPreferences(c.Request.Context(), config.ChatPreferences{Model: req.WebModel, Jev: req.WebJev, JSONOutput: jsonWrapped})
+	ctx := config.WithChatPreferences(c.Request.Context(), config.ChatPreferences{Model: req.WebModel, Jev: req.WebJev, JSONOutput: jsonWrapped, WebMarkdown: !jsonWrapped && c.GetHeader(middleware.WebClientHeader) != ""})
 	c.Request = c.Request.WithContext(ctx)
 
 	userID, err := parseAuthenticatedUserID(c)

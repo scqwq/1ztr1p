@@ -13,6 +13,8 @@ import {
   saveWorkspace,
   work,
 } from "./workspace.js";
+import { markdown } from "./markdown.js";
+import { explicitFields, routeValues, changedFields, describeConditions } from "./route-conditions.js";
 import { setJourneyMap, focusJourneyMap } from "./maps.js";
 
 const clock = new Intl.DateTimeFormat("zh-CN", {
@@ -209,7 +211,10 @@ function details(o) {
         node("strong", money(l.fare_fen)),
       );
       const route = node("p", (l.from.name || l.from.id) + " → " + (l.to.name || l.to.id));
-      route.append(node("br"), clock.format(new Date(l.departs)) + " 至 " + clock.format(new Date(l.arrives)));
+      route.append(
+        node("br"),
+        clock.format(new Date(l.departs)) + " 至 " + clock.format(new Date(l.arrives)),
+      );
       panel.append(heading, route);
       appendFlightCharges(panel, l);
       if (o.connections?.[i]) {
@@ -313,6 +318,7 @@ function draw(previousSummary) {
   const prefs = w.routes?.[selected] || {},
     form = node("form");
   root.append(form);
+  const selectedFields = explicitFields(prefs, w.hour_value);
   const earliest = leg.earliest || "",
     latest = leg.latest || "";
   if (earliest || latest)
@@ -349,10 +355,13 @@ function draw(previousSummary) {
     ["flight", "飞机"],
   ]) {
     const b = action(title, () => {
+      selectedFields.add("transport");
       transport = value;
+      if (transport) mixed.checked = false;
       for (const button of modes.children) press(button, button === b);
       invalidate();
     });
+    b.value = value;
     press(b, transport === value);
     modes.append(b);
   }
@@ -372,12 +381,17 @@ function draw(previousSummary) {
   const hour = field(form, "节省 1 小时愿意多付（元）", input("number", w.hour_value ?? 40));
   hour.min = 0;
   hour.max = 10000;
-  const via = field(form, "指定中转城市", input("text", cityName(prefs.via)));
+  const via = field(form, "指定中转城市", input("text", cityName(prefs.via || prefs.preferred_via)));
   via.setAttribute("list", "city-catalog");
   via.placeholder = "自动选择";
   const transfer = field(form, "允许中转", input("checkbox"));
   transfer.parentNode.className = "check";
   transfer.checked = !!prefs.transfer;
+  const softVia = field(form, "优先经过，允许其他中转城市", input("checkbox"));
+  const mixed = field(form, "优先空铁联运", input("checkbox"));
+  softVia.checked = !!prefs.preferred_via;
+  mixed.checked = !!prefs.prefer_air_rail;
+  softVia.parentNode.className = mixed.parentNode.className = "check";
   let freeArea = prefs.area || [];
   const areaControls = node("div", null, "route-boundaries");
   const boundaryFields = node("div", null, "fields");
@@ -389,6 +403,7 @@ function draw(previousSummary) {
   });
   const chooseBoundary = action("选择中转城市范围", () => {
     transfer.checked = true;
+    selectedFields.add("transfer");
     showBoundaries = true;
     updateBoundaries();
     selectBoundary(0);
@@ -397,6 +412,7 @@ function draw(previousSummary) {
     else boundaryInputs[0].focus();
   });
   const removeBoundary = action("移除选区", () => {
+    selectedFields.delete("area");
     showBoundaries = false;
     freeArea = [];
     boundaryInputs.forEach((input) => {
@@ -466,10 +482,13 @@ function draw(previousSummary) {
     changeGroup.open = true;
     const index = boundaryRoles.indexOf(role);
     if (index !== -1) {
+      selectedFields.add("area");
       boundaryInputs[index].value = cityName(id);
       updateBoundaries();
       selectBoundary(index === 0 ? 1 : -1);
     } else {
+      selectedFields.add("transfer");
+      selectedFields.add("via");
       via.value = cityName(id);
       transfer.checked = true;
       updateBoundaries();
@@ -478,6 +497,9 @@ function draw(previousSummary) {
   };
   applyArea = () => {
     changeGroup.open = true;
+    selectedFields.add("transfer");
+    if (state.area?.length) selectedFields.add("area");
+    else selectedFields.delete("area");
     freeArea = structuredClone(state.area);
     showBoundaries = false;
     boundaryInputs.forEach((input) => {
@@ -488,6 +510,10 @@ function draw(previousSummary) {
     invalidate();
   };
   const conditions = document.createDocumentFragment();
+  const depart = field(conditions, "最早出发", input("datetime-local", prefs.earliest || ""));
+  const arrive = field(conditions, "最晚抵达", input("datetime-local", prefs.latest || ""));
+  depart.min = earliest;
+  arrive.max = latest;
   const budget = field(
     conditions,
     "总票价上限（元）",
@@ -495,8 +521,15 @@ function draw(previousSummary) {
   );
   budget.min = 0;
   budget.step = "0.01";
-  const seats = field(conditions, "可选席别或舱位", input("text", (prefs.seats || []).join("、")));
+  const seats = field(
+    conditions,
+    "可选席别或舱位",
+    input("text", (prefs.seats?.length ? prefs.seats : prefs.preferred_seats || []).join("、")),
+  );
   seats.placeholder = "二等座、经济舱";
+  const softSeat = field(conditions, "优先这些席别，保留其他选择", input("checkbox"));
+  softSeat.checked = !!prefs.preferred_seats?.length;
+  softSeat.parentNode.className = "check";
   const maxChanges = field(
     conditions,
     "最多中转",
@@ -528,14 +561,21 @@ function draw(previousSummary) {
   }
   const enable = field(form, "让助手参与查票和比较", input("checkbox"));
   enable.parentNode.className = "check";
-  const notes = field(form, "其他要求", input("text", prefs.notes));
+  const respect = field(form, "按照当前选择要求搜索", input("checkbox"));
+  respect.parentNode.className = "check";
+  const notes = field(form, "其他要求", node("textarea"));
+  notes.rows = 2;
+  notes.value = prefs.notes || "";
+  notes.placeholder = "例如：允许中转，优先经徐州，预算 800 元";
+  respect.title = "勾选后保留已选条件，助手只补充空缺";
   const door = field(form, "结合住宿位置分析接驳", input("checkbox"));
   door.parentNode.className = "check";
-  door.parentNode.hidden = true;
-  notes.parentNode.hidden = true;
-  enable.onchange = () => {
-    notes.parentNode.hidden = door.parentNode.hidden = !enable.checked;
-  };
+  function assistantFields() {
+    respect.parentNode.hidden = door.parentNode.hidden = notes.parentNode.hidden = !enable.checked;
+    day.required = !enable.checked || !notes.value.trim();
+  }
+  enable.onchange = assistantFields;
+  assistantFields();
   const tags = node("div", null, "tags");
   grid.before(tags);
   function group(title, ...elements) {
@@ -548,27 +588,80 @@ function draw(previousSummary) {
     "中转设置",
     transfer.parentNode,
     via.parentNode,
+    softVia.parentNode,
+    mixed.parentNode,
     areaControls,
     maxChanges.parentNode,
     minWait.parentNode,
     maxWait.parentNode,
   );
-  group("时间与预算", budget.parentNode, hour.parentNode, flags.avoid_early.parentNode);
-  group("席别与行李", seats.parentNode, flags.luggage.parentNode);
-  group("更多偏好", flags.prefer_direct.parentNode, enable.parentNode, notes.parentNode, door.parentNode);
+  group(
+    "时间与预算",
+    budget.parentNode,
+    hour.parentNode,
+    depart.parentNode,
+    arrive.parentNode,
+    flags.avoid_early.parentNode,
+  );
+  group("席别与行李", seats.parentNode, softSeat.parentNode, flags.luggage.parentNode);
+  group(
+    "更多偏好",
+    flags.prefer_direct.parentNode,
+    enable.parentNode,
+    respect.parentNode,
+    notes.parentNode,
+    door.parentNode,
+  );
+
+  const controlsByField = new Map([
+    [day, "date"],
+    [order, "order"],
+    [hour, "hour_value"],
+    [transfer, "transfer"],
+    [via, "via"],
+    [softVia, "via"],
+    [mixed, "prefer_air_rail"],
+    [depart, "earliest"],
+    [arrive, "latest"],
+    [budget, "budget_fen"],
+    [seats, "seats"],
+    [softSeat, "seats"],
+    [minWait, "min_wait"],
+    [maxWait, "max_wait"],
+    [maxChanges, "max_transfers"],
+    ...boundaryInputs.map((el) => [el, "area"]),
+    ...Object.entries(flags).map(([name, el]) => [el, name]),
+  ]);
+  function recordInput(el) {
+    const key = controlsByField.get(el);
+    if (!key) return;
+    if (el.type !== "checkbox" && !el.value.trim()) selectedFields.delete(key);
+    else selectedFields.add(key);
+    if (el === via && !el.value.trim()) softVia.checked = false;
+    if (el === seats && !el.value.trim()) softSeat.checked = false;
+  }
 
   grid.className = "order";
   function summarize() {
     const labels = [
-      transfer.checked ? (via.value ? "经 " + via.value : "最多中转 " + maxChanges.value + " 次") : "仅直达",
+      transfer.checked
+        ? via.value
+          ? (softVia.checked ? "优先经 " : "经 ") + via.value
+          : "最多中转 " + maxChanges.value + " 次"
+        : (!enable.checked || (respect.checked && selectedFields.has("transfer"))) && "仅直达",
       transfer.checked && mapArea.length && "限定选区",
       budget.value && "≤ ¥" + budget.value,
-      seats.value,
+      seats.value && (softSeat.checked ? "优先" : "") + seats.value,
+      transfer.checked && mixed.checked && "优先空铁联运",
       flags.luggage.checked && "大件行李",
       flags.avoid_early.checked && "避开早班",
       flags.prefer_direct.checked && "偏好直达",
-      enable.checked && "AI 分析",
+      enable.checked && (respect.checked ? "表单优先" : "描述优先"),
     ];
+    softVia.parentNode.hidden = !transfer.checked || !via.value.trim();
+    mixed.parentNode.hidden = !transfer.checked || !!transport;
+    softSeat.parentNode.hidden = !seats.value.trim();
+    assistantFields();
     tags.replaceChildren(...labels.filter(Boolean).map((t) => node("span", t, "tag")));
     for (const el of [via, maxChanges, minWait, maxWait]) el.parentNode.hidden = !transfer.checked;
   }
@@ -581,26 +674,72 @@ function draw(previousSummary) {
     const boundaries = selectedBoundaries();
     if (boundaries.length && !boundaryPolygon(boundaries).length)
       throw new Error("请在起终点连线两侧各选一座边界城市。");
+    const classes = seats.value
+      .split(/[,，、]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const stop = transfer.checked ? cityID(via.value) : "";
+    const transferFields = ["via", "area", "max_transfers", "min_wait", "max_wait", "prefer_air_rail"];
     return {
+      explicit_fields: [...selectedFields].filter((k) => transfer.checked || !transferFields.includes(k)),
       date: day.value,
+      earliest: depart.value,
+      latest: arrive.value,
       transport,
       order: order.value,
       transfer: transfer.checked,
-      via: transfer.checked ? cityID(via.value) : "",
+      via: softVia.checked ? "" : stop,
+      preferred_via: softVia.checked ? stop : "",
+      prefer_air_rail: transfer.checked && !transport && mixed.checked,
       boundaries,
       area: transfer.checked && !boundaries.length ? freeArea : [],
       notes: notes.value,
       budget_fen: Math.round(Number(budget.value) * 100),
-      seats: seats.value
-        .split(/[,，、]/)
-        .map((s) => s.trim())
-        .filter(Boolean),
+      seats: softSeat.checked ? [] : classes,
+      preferred_seats: softSeat.checked ? classes : [],
       max_transfers: transfer.checked ? Number(maxChanges.value) : 0,
       min_wait: transfer.checked ? Number(minWait.value) : 0,
       max_wait: transfer.checked ? Number(maxWait.value) : 0,
       ...Object.fromEntries(Object.entries(flags).map(([key, el]) => [key, el.checked])),
     };
   };
+  function applyConditions(values, changed) {
+    day.value = values.date;
+    transport = values.transport;
+    for (const button of modes.children) press(button, button.value === transport);
+    order.value = values.order;
+    hour.value = values.hour_value;
+    depart.value = values.earliest;
+    arrive.value = values.latest;
+    budget.value = values.budget_fen ? values.budget_fen / 100 : "";
+    softSeat.checked = !!values.preferred_seats.length;
+    seats.value = (softSeat.checked ? values.preferred_seats : values.seats).join("、");
+    transfer.checked = values.transfer;
+    softVia.checked = !!values.preferred_via;
+    via.value = cityName(values.via || values.preferred_via);
+    mixed.checked = values.prefer_air_rail;
+    maxChanges.value = values.max_transfers || 1;
+    minWait.value = values.min_wait || "";
+    maxWait.value = values.max_wait || "";
+    for (const [key, el] of Object.entries(flags)) el.checked = values[key];
+    freeArea = values.area;
+    showBoundaries = values.boundaries.length > 0;
+    boundaryInputs.forEach((el, i) => {
+      el.value = cityName(values.boundaries[i]);
+    });
+    for (const key of changed) {
+      if (
+        (key === "via" && !via.value) ||
+        (key === "seats" && !seats.value) ||
+        (key === "area" && !showBoundaries && !freeArea.length) ||
+        (!values[key] && ["earliest", "latest", "min_wait", "max_wait", "budget_fen"].includes(key))
+      )
+        selectedFields.delete(key);
+      else selectedFields.add(key);
+    }
+    updateBoundaries();
+    summarize();
+  }
   const withPrefs = () => ({
     ...w,
     hour_value: Number(hour.value),
@@ -753,7 +892,11 @@ function draw(previousSummary) {
     status.textContent = "";
     submit.disabled = false;
   }
-  form.oninput = invalidate;
+  form.oninput = (event) => {
+    recordInput(event.target);
+    invalidate();
+  };
+  form.addEventListener("change", (event) => recordInput(event.target));
   form.onsubmit = readable(async (e) => {
     e.preventDefault();
     invalidate();
@@ -769,7 +912,13 @@ function draw(previousSummary) {
           "route",
           notes.value,
           "",
-          { segment_id: leg.key, preferences: prefs, hour_value: Number(hour.value), door: door.checked },
+          {
+            segment_id: leg.key,
+            preferences: prefs,
+            hour_value: Number(hour.value),
+            door: door.checked,
+            respect_form: respect.checked,
+          },
           () => requestID === generation,
         );
         if (!answer) return;
@@ -785,27 +934,31 @@ function draw(previousSummary) {
             destination: leg.b,
             dates: [prefs.date],
             hour_value: Number(hour.value),
-            earliest,
-            latest,
+            earliest: prefs.earliest || earliest,
+            latest: prefs.latest || latest,
           },
         }));
       if (requestID !== generation) return;
       if (r.replanned) results.append(node("p", "已扩大中转城市搜索范围。"));
-      if (answer?.message) results.append(node("p", answer.message, "answer"));
+      if (answer?.message) {
+        const message = node("div", null, "answer");
+        markdown(message, answer.message);
+        results.append(message);
+      }
       if (r.applied) {
-        const a = r.applied;
-        const constraints = [
-          a.earliest && "最早出发 " + a.earliest.replace("T", " "),
-          a.latest && "最晚抵达 " + a.latest.replace("T", " "),
-          a.budget_fen && "上限 ¥" + a.budget_fen / 100,
-          a.seats?.join("、"),
-          a.via && "经 " + cityName(a.via),
-          a.mode === "direct" ? "仅直达" : "最多中转 " + (a.max_transfers || 1) + " 次",
-          a.luggage && "携带行李",
-          a.avoid_early && "避开早班",
-          a.prefer_direct && "偏好直达",
-        ].filter(Boolean);
-        results.append(node("p", "本次条件：" + constraints.join(" · ")));
+        const applied = routeValues(r.applied, earliest, latest);
+        const changes = changedFields({ ...prefs, hour_value: Number(hour.value) }, applied);
+        const row = node("div", null, "applied-conditions");
+        row.append(node("span", "本次条件 · " + describeConditions(applied, cityName)));
+        if (changes.length) {
+          const apply = action("应用本次条件", () => {
+            applyConditions(applied, changes);
+            apply.replaceWith(node("span", "已回填，尚未保存", "muted"));
+          });
+          apply.className = "text";
+          row.append(apply);
+        }
+        results.append(row);
       }
       for (const issue of r.check?.issues || [])
         if (issue.code !== "no_offer") results.append(node("p", issue.message));

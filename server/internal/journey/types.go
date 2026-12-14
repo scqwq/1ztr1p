@@ -18,14 +18,17 @@ const (
 )
 
 type Preferences struct {
-	BudgetFen    int      `json:"budget_fen,omitempty"`
-	Seats        []string `json:"seats,omitempty"`
-	MaxTransfers int      `json:"max_transfers,omitempty"`
-	MinWait      int      `json:"min_wait,omitempty"`
-	MaxWait      int      `json:"max_wait,omitempty"`
-	Luggage      bool     `json:"luggage,omitempty"`
-	PreferDirect bool     `json:"prefer_direct,omitempty"`
-	AvoidEarly   bool     `json:"avoid_early,omitempty"`
+	PreferredVia   string   `json:"preferred_via,omitempty"`
+	PreferredSeats []string `json:"preferred_seats,omitempty"`
+	PreferAirRail  bool     `json:"prefer_air_rail,omitempty"`
+	BudgetFen      int      `json:"budget_fen,omitempty"`
+	Seats          []string `json:"seats,omitempty"`
+	MaxTransfers   int      `json:"max_transfers,omitempty"`
+	MinWait        int      `json:"min_wait,omitempty"`
+	MaxWait        int      `json:"max_wait,omitempty"`
+	Luggage        bool     `json:"luggage,omitempty"`
+	PreferDirect   bool     `json:"prefer_direct,omitempty"`
+	AvoidEarly     bool     `json:"avoid_early,omitempty"`
 }
 type Request struct {
 	Preferences
@@ -58,16 +61,22 @@ type Terminal struct {
 	Point *model.GeoPoint `json:"point,omitempty"`
 }
 
+type seatQuote struct {
+	seat    string
+	fareFen int
+}
+
 type Leg struct {
-	Source  string    `json:"source,omitempty"`
-	Seat    string    `json:"seat,omitempty"`
-	ID      string    `json:"id"`
-	Mode    Transport `json:"mode"`
-	From    Terminal  `json:"from"`
-	To      Terminal  `json:"to"`
-	Departs time.Time `json:"departs"`
-	Arrives time.Time `json:"arrives"`
-	FareFen int       `json:"fare_fen"`
+	preferred *seatQuote
+	Source    string    `json:"source,omitempty"`
+	Seat      string    `json:"seat,omitempty"`
+	ID        string    `json:"id"`
+	Mode      Transport `json:"mode"`
+	From      Terminal  `json:"from"`
+	To        Terminal  `json:"to"`
+	Departs   time.Time `json:"departs"`
+	Arrives   time.Time `json:"arrives"`
+	FareFen   int       `json:"fare_fen"`
 	// Flight components are already included in FareFen. A quoted zero differs from an unknown fee.
 	BaseFareFen *int `json:"base_fare_fen,omitempty"`
 	TaxFen      *int `json:"tax_fen,omitempty"`
@@ -171,7 +180,7 @@ func validate(req Request, draft bool) (route, error) {
 	} else if len(req.Stopovers) != 0 {
 		return route{}, errors.New("中途旅游城市适用于多城行程")
 	}
-	if req.Mode != ModeTransfer && (len(req.Boundaries) != 0 || req.Via != "") {
+	if req.Mode != ModeTransfer && (len(req.Boundaries) != 0 || req.Via != "" || req.PreferredVia != "" || req.PreferAirRail) {
 		return route{}, errors.New("中转城市和边界适用于中转查询")
 	}
 
@@ -188,6 +197,11 @@ func validate(req Request, draft bool) (route, error) {
 		resolved.stops = append(resolved.stops, city)
 	}
 
+	if req.PreferredVia != "" {
+		if _, ok := findCity(req.PreferredVia); !ok || seen[req.PreferredVia] || req.Via != "" {
+			return route{}, errors.New("请检查优先中转城市")
+		}
+	}
 	if req.Via != "" {
 		city, ok := findCity(req.Via)
 		if !ok || seen[req.Via] {

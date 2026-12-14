@@ -42,10 +42,10 @@ func (c *Check) warn(msg string) {
 	}
 }
 func (p Preferences) Validate() error {
-	if p.BudgetFen < 0 || p.BudgetFen > 100000000 || p.MaxTransfers < 0 || p.MaxTransfers > 2 || p.MinWait < 0 || p.MaxWait < 0 || p.MaxWait > 360 || p.MinWait > p.waitLimit() || len(p.Seats) > 16 {
+	if p.BudgetFen < 0 || p.BudgetFen > 100000000 || p.MaxTransfers < 0 || p.MaxTransfers > 2 || p.MinWait < 0 || p.MaxWait < 0 || p.MaxWait > 360 || p.MinWait > p.waitLimit() || len(p.Seats) > 16 || len(p.PreferredSeats) > 16 {
 		return errors.New("请检查票价、席别和中转限制（最多两次，每次最多六小时）")
 	}
-	for _, s := range p.Seats {
+	for _, s := range slices.Concat(p.Seats, p.PreferredSeats) {
 		if strings.TrimSpace(s) == "" || len(s) > 80 {
 			return errors.New("席别无效")
 		}

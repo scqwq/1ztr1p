@@ -7,6 +7,17 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+func TestWebTicketResponseUsesMarkdown(t *testing.T) {
+	input := []*schema.Message{schema.UserMessage("可以中转的车票")}
+	web := promptMessagesForClient(input, true)[0].Content
+	if !strings.Contains(web, "Markdown") || strings.Contains(web, "plan_presentation") || !strings.Contains(web, "validate_ticket_plan") {
+		t.Fatal(web)
+	}
+	if !strings.Contains(buildPromptMessages(input)[0].Content, "plan_presentation") {
+		t.Fatal("non-Web contract changed")
+	}
+}
+
 func TestSelectPromptProfileUsesCheapTicketPlanner(t *testing.T) {
 	profile := selectPromptProfile([]*schema.Message{
 		{Role: schema.User, Content: "帮我找明天北京到上海最便宜的高铁票，可以中转"},

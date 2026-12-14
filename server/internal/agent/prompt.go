@@ -109,8 +109,20 @@ Always follow the selected prompt profile below as the active policy for this re
 If there is any conflict, prioritize safety, correctness, and the selected profile's tool-usage rules.
 `
 
+const conciseMarkdown = "默认用简短 Markdown 直接回答，保留决定所需的信息。不要寒暄、复述问题、说明工具过程或重复总结。用户要求细讲时再展开。查票可列 1 至 3 个有差别的真实方案，每段给出城市及站点、班次、日期时间、席别、票价，并给总票价、耗时和必要换乘风险。无可靠报价时简要说明，勿编造。"
+
 func buildPromptMessages(messages []*schema.Message) []*schema.Message {
+	return promptMessagesForClient(messages, false)
+}
+func promptMessagesForClient(messages []*schema.Message, web bool) []*schema.Message {
 	selected := selectPromptProfile(messages)
+	if web {
+		// Keep the structured presentation contract for async and non-Web clients.
+		if selected.Name == cheapTicketProfile {
+			selected.Content = "Use write_plan for user constraints and search_direct_tickets or find_split_ticket_plans for intercity quotes. Verify the plan_id with validate_ticket_plan before recommending it. Report unavailable sources briefly."
+		}
+		selected.Content += "\n" + conciseMarkdown + " 只输出正文，不输出 JSON、plan_id 或工具参数。"
+	}
 	systemMessage := &schema.Message{
 		Role:    schema.System,
 		Content: composePrompt(selected),

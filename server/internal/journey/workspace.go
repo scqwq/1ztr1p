@@ -30,14 +30,17 @@ type Workspace struct {
 }
 type SegmentPrefs struct {
 	Preferences
-	Date       string           `json:"date,omitempty"`
-	Transport  Transport        `json:"transport,omitempty"`
-	Order      string           `json:"order,omitempty"`
-	Transfer   bool             `json:"transfer,omitempty"`
-	Via        string           `json:"via,omitempty"`
-	Boundaries []string         `json:"boundaries,omitempty"`
-	Area       []model.GeoPoint `json:"area,omitempty"`
-	Notes      string           `json:"notes,omitempty"`
+	ExplicitFields []string         `json:"explicit_fields"`
+	Earliest       string           `json:"earliest,omitempty"`
+	Latest         string           `json:"latest,omitempty"`
+	Date           string           `json:"date,omitempty"`
+	Transport      Transport        `json:"transport,omitempty"`
+	Order          string           `json:"order,omitempty"`
+	Transfer       bool             `json:"transfer,omitempty"`
+	Via            string           `json:"via,omitempty"`
+	Boundaries     []string         `json:"boundaries,omitempty"`
+	Area           []model.GeoPoint `json:"area,omitempty"`
+	Notes          string           `json:"notes,omitempty"`
 }
 type Visit struct {
 	Pace            string          `json:"pace,omitempty"`
@@ -211,6 +214,19 @@ func (w *Workspace) Normalize() error {
 			p.Area = nil
 			w.Routes[id] = p
 		}
+		if len(p.ExplicitFields) > 32 {
+			return errors.New("交通偏好字段过多")
+		}
+		for _, stamp := range []string{p.Earliest, p.Latest} {
+			if stamp != "" {
+				if _, err := time.Parse(wallTimeLayout, stamp); err != nil {
+					return errors.New("交通时间无效")
+				}
+			}
+		}
+		if p.Latest != "" && p.Earliest > p.Latest {
+			return errors.New("最晚抵达不能早于出发")
+		}
 		if err := p.Preferences.Validate(); err != nil {
 			return err
 		}
@@ -290,6 +306,8 @@ func (w Workspace) routeRequest() Request {
 		}
 	}
 	if len(req.Stopovers) > 0 {
+		req.PreferredVia = ""
+		req.PreferAirRail = false
 		req.Mode = ModeTour
 		req.Via = ""
 		req.Area = nil

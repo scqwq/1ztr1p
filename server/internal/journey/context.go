@@ -101,7 +101,7 @@ func (w Workspace) RouteContext(id string, pref *SegmentPrefs, door bool) (Route
 		if pref != nil {
 			p = *pref
 		}
-		r := Request{Origin: s.From, Destination: s.To, Mode: ModeDirect, Preferences: p.Preferences, Transport: p.Transport, Order: p.Order, HourValue: w.HourValue, Earliest: s.DepartAfter, Latest: s.ArriveBy}
+		r := Request{Origin: s.From, Destination: s.To, Mode: ModeDirect, Preferences: p.Preferences, Transport: p.Transport, Order: p.Order, HourValue: w.HourValue, Earliest: max(s.DepartAfter, p.Earliest), Latest: earlierLimit(s.ArriveBy, p.Latest)}
 		date := p.Date
 		if date == "" {
 			stamp := r.Earliest
@@ -119,7 +119,7 @@ func (w Workspace) RouteContext(id string, pref *SegmentPrefs, door bool) (Route
 			r.Boundaries = p.Boundaries
 			r.Area = p.Area
 		}
-		if _, err := validate(r, false); err != nil {
+		if _, err := validate(r, pref != nil && date == ""); err != nil {
 			return RouteContext{}, err
 		}
 		a, _ := findCity(s.From)

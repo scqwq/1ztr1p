@@ -23,6 +23,11 @@ const (
 )
 
 type TicketPlanConstraints struct {
+	AllowTransfer      bool              `json:"allow_transfer,omitempty" jsonschema_description:"User explicitly allows connections. Use direct_only for direct only."`
+	PreferredVia       string            `json:"preferred_via,omitempty" jsonschema_description:"Optional transfer city for 最好 or 优先. Use via for a required city."`
+	PreferredSeats     []string          `json:"preferred_seats,omitempty" jsonschema_description:"Preferred seat classes. Keep other classes as alternatives."`
+	PreferAirRail      bool              `json:"prefer_air_rail,omitempty" jsonschema_description:"Prefer mixed rail and flight connections."`
+	ClearFields        []string          `json:"clear_fields,omitempty" jsonschema_description:"Only fields explicitly removed in this message: transport, budget_fen, seats, via, area, max_transfers, min_wait, max_wait, luggage, avoid_early, prefer_direct, prefer_air_rail, earliest, latest, hour_value."`
 	Via                string            `json:"via,omitempty"`
 	Boundaries         []string          `json:"boundaries,omitempty"`
 	Order              string            `json:"order,omitempty"`
@@ -140,7 +145,7 @@ func WritePlan(ctx context.Context, params WritePlanParams) (map[string]any, err
 		if params.Constraints.TravelDate == "" {
 			params.Constraints.TravelDate = session.Date()
 		}
-		req, err := session.Refine(params.Constraints.patch())
+		req, err := session.Refine(params.Constraints.patch(), params.Constraints.ClearFields...)
 		if err != nil {
 			return nil, err
 		}
@@ -297,6 +302,12 @@ func wall(value, date string) string {
 func (c TicketPlanConstraints) patch() journey.Request {
 	req := journey.Request{Origin: ticketCity(c.Origin), Destination: ticketCity(c.Destination), Dates: []string{c.TravelDate}, Earliest: wall(c.EarliestDeparture, c.TravelDate), Latest: wall(c.LatestArrival, c.TravelDate), Order: c.Order, HourValue: c.HourValue, Transport: c.Transport, Via: ticketCity(c.Via)}
 	req.Preferences = journey.Preferences{BudgetFen: int(math.Round(c.MaxBudgetCNY * 100)), Seats: c.SeatTypes, MaxTransfers: c.MaxTransfers, MinWait: c.MinTransferMinutes, MaxWait: c.MaxTransferMinutes, PreferDirect: c.PreferDirect, Luggage: c.Luggage, AvoidEarly: c.AvoidEarly}
+	req.PreferredVia = ticketCity(c.PreferredVia)
+	req.PreferAirRail = c.PreferAirRail
+	req.PreferredSeats = c.PreferredSeats
+	if c.AllowTransfer {
+		req.Mode = journey.ModeTransfer
+	}
 	if c.DirectOnly {
 		req.Mode = journey.ModeDirect
 	}

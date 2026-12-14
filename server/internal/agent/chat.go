@@ -121,8 +121,8 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 	for _, spec := range []struct{ role, primary, secondary, instruction string }{
 		{"workspace", "", "", strings.TrimSpace(baseAgentInstruction)},
 		{"json", "", "", strings.TrimSpace(baseAgentInstruction)},
-		{"city", agentskill.TripPlanningSkill, agentskill.HotelSelectionSkill, "只规划当前停留。已有交通是不可修改的约束。按需查询天气、酒店和地图。涉及收费景点时按日期和套餐核实价格、库存与预约规则，门票总价计入对应地点 cost，未知费用和开放时间注明待核实，不可用时提供备选。请调用 propose_visit_changes 提交结构化日程。"},
-		{"route", agentskill.TransportCompareSkill, agentskill.TicketQuerySkill, "只处理当前交通段。先用 write_plan 提取补充限制，然后调用票务工具。仅比较本轮已核实的候选，不编造余票或报价。"},
+		{"city", agentskill.TripPlanningSkill, agentskill.HotelSelectionSkill, "只规划当前停留。已有交通是不可修改的约束。按需查询天气、酒店和地图。涉及收费景点时按日期和套餐核实价格、库存与预约规则，门票总价计入对应地点 cost，未知费用和开放时间注明待核实，不可用时提供备选。请调用 propose_visit_changes 提交结构化日程。最终用简短 Markdown 概括安排和关键风险，不重复工具中的完整日程。"},
+		{"route", agentskill.TransportCompareSkill, agentskill.TicketQuerySkill, "仅处理当前交通段。用 write_plan 解析本轮要求，以工具返回的最终条件查票。仅输出本次推荐的 plan_id，服务端会用本次实际报价生成简短 Markdown。"},
 	} {
 		var runtime *adk.ChatModelAgent
 		runtime, err = makeRuntime(spec.role, spec.instruction)
@@ -584,7 +584,7 @@ func (s *EinoChatService) prepareMessages(ctx context.Context, messages []*schem
 func (s *EinoChatService) prepareSkillPromptMessages(ctx context.Context, messages []*schema.Message) ([]*schema.Message, agentskill.RouteResult, error) {
 	profiledMessages := messages
 	if s.role != "city" && s.role != "route" {
-		profiledMessages = buildPromptMessages(messages)
+		profiledMessages = promptMessagesForClient(messages, s.role == "workspace" || config.ChatPreferencesFrom(ctx).WebMarkdown)
 	}
 	if s.executor == nil {
 		return profiledMessages, agentskill.RouteResult{}, nil

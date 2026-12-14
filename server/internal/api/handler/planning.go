@@ -47,17 +47,31 @@ func (h *WorkspaceHandler) assistRoute(c *gin.Context, owner uint, r journey.Rec
 		}
 		rc.Request.HourValue = *in.HourValue
 	}
-	session := &journey.TicketSession{Planner: h.Planner, Bound: &rc.Request}
+	prefs := r.Workspace.Routes[in.SegmentID]
+	if in.Preferences != nil {
+		prefs = *in.Preferences
+	}
+	policy := journey.NewRoutePolicy(rc.Segment, prefs, in.RespectForm)
+	session := &journey.TicketSession{Planner: h.Planner, Bound: &rc.Request, Policy: policy}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 100*time.Second)
 	defer cancel()
 	ctx = agent.WithRole(journey.WithTickets(ctx, session), "route")
 	ctx = config.WithChatPreferences(ctx, config.ChatPreferences{SkipHistoryWrite: true})
-	task := "请先调用 write_plan 提取本段额外硬约束和偏好，完整日期时间用 YYYY-MM-DDTHH:MM。保留原有硬限制。然后调用 search_direct_tickets 或 find_split_ticket_plans 查询本段。依据结果比较票价、行李、出发时间、接驳风险和舒适度，仅推荐经验证的 plan_id。无票时说明取舍，禁止改写行程"
+	task := routeInstructions + " 当前北京时间 " + time.Now().In(journey.Clock()).Format("2006-01-02 15:04")
+	if in.RespectForm {
+		task += "。locked_fields 中用户已选择的条件优先，其余可以补充"
+	} else {
+		task += "。本轮明确表达的要求优先，未提及的沿用表单"
+	}
+	input := struct {
+		journey.RouteContext
+		Policy *journey.RoutePolicy `json:"policy"`
+	}{rc, policy}
 	message := strings.TrimSpace(in.Message)
 	if message == "" {
 		message = "请比较本段实际可选方案。"
 	}
-	reply, agentErr := h.Chat.Chat(ctx, scopedMessages(task, rc, message))
+	reply, agentErr := h.Chat.Chat(ctx, scopedMessages(task, input, message))
 	// A provider failure or a missing tool call still leaves the deterministic search available.
 	searched := session.Result != nil
 	result, planned, err := session.Finish(ctx)
@@ -65,14 +79,12 @@ func (h *WorkspaceHandler) assistRoute(c *gin.Context, owner uint, r journey.Rec
 		workspaceError(c, err)
 		return
 	}
+	summary := ticketSummary(session, result, reply.Content)
 	if agentErr != nil || !planned || !searched {
-		reply.Content = "助手未完成比较，已按表单和可用条件查票。"
-	}
-	if len(result.Options) == 0 {
-		reply.Content = "没有符合全部条件的方案。可检查出发时间、预算或中转范围。"
+		summary = "助手未完成比较，已按可用条件查票。\n\n" + summary
 	}
 	h.Planner.Publish(owner, &result)
-	writeSuccess(c, http.StatusOK, PlanningReply{Message: reply.Content, Search: &result, Replanned: result.Replanned})
+	writeSuccess(c, http.StatusOK, PlanningReply{Message: summary, Search: &result, Replanned: result.Replanned})
 }
 
 func (h *WorkspaceHandler) resolveAccess(ctx context.Context, cc *journey.CityContext) {
@@ -103,7 +115,7 @@ func (h *WorkspaceHandler) planVisit(ctx context.Context, cc journey.CityContext
 	h.resolveAccess(ctx, &cc)
 	ctx = agent.WithRole(ctx, "city")
 	ctx = config.WithChatPreferences(ctx, config.ChatPreferences{SkipHistoryWrite: true})
-	task := "按本次停留与相邻到离站安排，先查必要的酒店、景点、餐饮、天气和当地交通，再按天安排。首日考虑寄存与入住，末日考虑退房取行李、赶车或安检。逐站给出 HH:MM 起止时间、已知开闭时间、费用和可靠坐标。缺少坐标可用 0 表示待核实。每站之间预留充足交通，步行 1 公里约 15 分钟，较远按 10 分钟加每公里 3 分钟估算。首尾不排超出时间窗的活动。只用 propose_visit_changes 生成提案，不修改已选交通"
+	task := "按本次停留与相邻到离站安排，先查必要的酒店、景点、餐饮、天气和当地交通，再按天安排。首日考虑寄存与入住，末日考虑退房取行李、赶车或安检。逐站给出 HH:MM 起止时间、已知开闭时间、费用和可靠坐标。缺少坐标可用 0 表示待核实。每站之间预留充足交通，步行 1 公里约 15 分钟，较远按 10 分钟加每公里 3 分钟估算。首尾不排超出时间窗的活动。只用 propose_visit_changes 生成提案，不修改已选交通。完整日程放进工具参数。最终用简短 Markdown 说明主要安排与待核实事项，不重复逐项日程、费用清单、工具过程或客套话"
 	if question == "" {
 		question = "请规划当前城市的每日路线和住宿。"
 	}

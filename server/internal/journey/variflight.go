@@ -171,6 +171,7 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 			continue
 		}
 		offered := false
+		var preferred *seatQuote
 		best := 0.
 		seat := ""
 		for _, c := range f.Cabins {
@@ -178,7 +179,11 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 				continue
 			}
 			offered = true
-			if (state == nil || seatAllowed(state.seats, c.Classname)) && (best == 0 || c.Price < best) {
+			if state != nil && !seatAllowed(state.seats, c.Classname) {
+				continue
+			}
+			preferred = state.prefer(preferred, c.Classname, int(math.Round(c.Price*100)))
+			if best == 0 || c.Price < best {
 				best = c.Price
 				seat = c.Classname
 			}
@@ -194,7 +199,10 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 		baseFen := int(math.Round(best * 100))
 		taxFen := int(math.Round(tax * 100))
 		fuelFen := int(math.Round(oil * 100))
-		result = append(result, Leg{
+		if preferred != nil {
+			preferred.fareFen += taxFen + fuelFen
+		}
+		result = append(result, Leg{preferred: preferred,
 			ID: f.Flightno, Mode: Flight, Source: "飞常准", Seat: seat,
 			BaseFareFen: &baseFen, TaxFen: &taxFen, FuelFeeFen: &fuelFen,
 			FareFen: baseFen + taxFen + fuelFen,

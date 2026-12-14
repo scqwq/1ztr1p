@@ -51,7 +51,7 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, ValidationError{err}
 	}
-	s := &sourceState{origin: req.Origin, destination: req.Destination, seats: req.Seats, codes: map[string]string{}, transport: req.Transport}
+	s := &sourceState{origin: req.Origin, destination: req.Destination, seats: req.Seats, preferredSeats: req.PreferredSeats, codes: map[string]string{}, transport: req.Transport}
 	ctx = context.WithValue(withCallBudget(ctx), sourceKey{}, s)
 	var rejected Check
 	q := legSearch{
@@ -121,6 +121,10 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 		pool = result.Transfers
 	}
 	slices.SortStableFunc(pool, q.compare)
+	// Soft preferences reorder recommendations without filtering the category pages.
+	if req.PreferredVia != "" || req.PreferAirRail || len(req.PreferredSeats) > 0 {
+		slices.SortStableFunc(pool, func(a, b Option) int { return req.preferenceScore(b) - req.preferenceScore(a) })
+	}
 	result.Options = slices.Clone(pool[:min(10, len(pool))])
 	markPareto(result.Options)
 	result.Check.Valid = len(result.Options) > 0
@@ -132,6 +136,22 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	}
 	result.Warnings = s.warnings
 	return result, err
+}
+
+func (r Request) preferenceScore(o Option) int {
+	score := 0
+	if r.PreferAirRail && o.Category() == "air_rail" {
+		score++
+	}
+	for _, leg := range o.Legs {
+		if r.PreferredVia != "" && leg.To.City == r.PreferredVia {
+			score++
+		}
+	}
+	if len(r.PreferredSeats) > 0 && slices.ContainsFunc(o.Legs, func(l Leg) bool { return seatAllowed(r.PreferredSeats, l.Seat) }) {
+		score++
+	}
+	return score
 }
 
 type segmentKey struct {
@@ -253,6 +273,10 @@ func (q legSearch) prefetch(ctx context.Context, pairs []QuoteQuery) error {
 func (q *legSearch) transfers(ctx context.Context, resolved route, result *Result) error {
 	first, last := resolved.stops[0], resolved.stops[1]
 	hubs := shortlist(first, last, resolved)
+	if city, ok := findCity(q.request.PreferredVia); ok && (len(resolved.area) == 0 || model.PointInTransferArea(resolved.area, city.point())) {
+		hubs = slices.DeleteFunc(hubs, func(c City) bool { return c.ID == city.ID })
+		hubs = append([]City{city}, hubs...)
+	}
 	if len(hubs) == 0 && resolved.via.ID != "" {
 		if state, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
 			state.warn("指定中转城市" + resolved.via.Name + "不在选区内")
@@ -436,6 +460,23 @@ func (q legSearch) accept(ctx context.Context, r Request, area []model.GeoPoint,
 		return
 	}
 	o.Legs = slices.Clone(legs)
+	// Upgrade a quoted seat only if the complete itinerary still fits its budget.
+	for i, l := range o.Legs {
+		if l.preferred == nil {
+			continue
+		}
+		delta := l.preferred.fareFen - l.FareFen
+		if r.BudgetFen > 0 && o.FareFen+delta > r.BudgetFen {
+			continue
+		}
+		o.Legs[i].Seat, o.Legs[i].FareFen = l.preferred.seat, l.preferred.fareFen
+		o.FareFen += delta
+		o.CostFen += delta
+		if o.Legs[i].BaseFareFen != nil {
+			base := *l.BaseFareFen + delta
+			o.Legs[i].BaseFareFen = &base
+		}
+	}
 	*out = append(*out, o)
 	if len(*out) >= 4*maxPerCategory {
 		*out = q.limitByKind(*out, maxPerCategory)

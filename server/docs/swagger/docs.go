@@ -1200,7 +1200,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Use chat for an itinerary proposal, city with visit_id for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. Only confirm applies a proposal.",
+                "description": "Use chat for an itinerary proposal, city with visit_id for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. For route searches, respect_form locks preferences.explicit_fields. The search.applied request reports the effective constraints. Only confirm applies a proposal.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4099,6 +4099,9 @@ const docTemplate = `{
                 "preferences": {
                     "$ref": "#/definitions/journey.SegmentPrefs"
                 },
+                "respect_form": {
+                    "type": "boolean"
+                },
                 "revision": {
                     "type": "integer"
                 },
@@ -4567,8 +4570,20 @@ const docTemplate = `{
                     "type": "string",
                     "example": "beijing"
                 },
+                "prefer_air_rail": {
+                    "type": "boolean"
+                },
                 "prefer_direct": {
                     "type": "boolean"
+                },
+                "preferred_seats": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "preferred_via": {
+                    "type": "string"
                 },
                 "seats": {
                     "type": "array",
@@ -4747,6 +4762,18 @@ const docTemplate = `{
                 "date": {
                     "type": "string"
                 },
+                "earliest": {
+                    "type": "string"
+                },
+                "explicit_fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "latest": {
+                    "type": "string"
+                },
                 "luggage": {
                     "type": "boolean"
                 },
@@ -4765,8 +4792,20 @@ const docTemplate = `{
                 "order": {
                     "type": "string"
                 },
+                "prefer_air_rail": {
+                    "type": "boolean"
+                },
                 "prefer_direct": {
                     "type": "boolean"
+                },
+                "preferred_seats": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "preferred_via": {
+                    "type": "string"
                 },
                 "seats": {
                     "type": "array",

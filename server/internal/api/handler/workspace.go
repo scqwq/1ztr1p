@@ -32,6 +32,7 @@ type WorkspaceInput struct {
 	Workspace journey.Workspace `json:"workspace"`
 }
 type AssistInput struct {
+	RespectForm bool                  `json:"respect_form,omitempty"`
 	SegmentID   string                `json:"segment_id,omitempty"`
 	Preferences *journey.SegmentPrefs `json:"preferences,omitempty"`
 	HourValue   *int                  `json:"hour_value,omitempty"`
