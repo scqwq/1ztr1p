@@ -29,39 +29,165 @@ let selected = "",
 function duration(minutes) {
   return Math.floor(minutes / 60) + " 小时 " + (minutes % 60) + " 分钟";
 }
-function label(o) {
-  return (
-    "¥" +
-    (o.fare_fen / 100).toLocaleString("zh-CN") +
-    " · " +
-    duration(o.elapsed_minutes) +
-    " · " +
-    (o.legs.length > 1 ? "中转 " + (o.legs.length - 1) + " 次" : "直达")
-  );
+const categories = {
+  recommended: "智能推荐",
+  rail: "直达火车",
+  flight: "直达飞机",
+  rail_transfer: "铁路中转",
+  flight_transfer: "航班中转",
+  air_rail: "空铁联运",
+};
+
+function resultMessage(r) {
+  const stats = r.stats || {};
+  const count = Object.values(r.counts || {}).reduce((sum, n) => sum + n, 0);
+  const shown = r.options?.length || 0;
+  let message = "";
+  if (shown) {
+    if (stats.failures) message = "部分票源不可用";
+  } else if (count) message = "暂无符合中转要求的方案，可另看直达";
+  else if (stats.filtered || stats.unique) message = "没有符合当前条件的班次";
+  else if (stats.rail_rows || stats.flight_rows) message = "暂无可核实的在售报价";
+  else if (stats.failures) message = "暂未取得报价";
+  else if (!stats.limited) message = "未查到班次";
+  return [message, ...(r.warnings || [])].filter(Boolean).join("。");
 }
+
+function showOffers(root, result, save) {
+  const pages = new Map();
+  const tabs = node("div", null, "offer-tabs");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "方案分类");
+  const list = node("div");
+  const pager = node("div", null, "offer-pages");
+  pager.setAttribute("aria-live", "polite");
+  const counts = { recommended: result.options?.length || 0, ...result.counts };
+  let request = 0;
+  const fresh = () => {
+    if (result.expires_at && Date.parse(result.expires_at) <= Date.now())
+      throw new Error("报价已过期，请重新查询。");
+  };
+  async function display(key, page = pages.get(key) || 1) {
+    const id = ++request;
+    fresh();
+    const offers =
+      key === "recommended"
+        ? result.options
+        : (
+            await api("/agent/journeys/search/page", {
+              method: "POST",
+              body: { snapshot: result.snapshot, category: key, page },
+            })
+          ).options;
+    if (id !== request || !root.isConnected) return;
+    pages.set(key, page);
+    for (const button of tabs.children) press(button, button.value === key);
+    list.replaceChildren();
+    for (const offer of offers) {
+      const row = details({ ...offer, queried_at: result.queried_at });
+      row.append(
+        action("选用并保存", async () => {
+          fresh();
+          await save({ ...offer, queried_at: result.queried_at });
+        }),
+      );
+      list.append(row);
+    }
+    const total = Math.ceil(counts[key] / 10);
+    pager.replaceChildren();
+    if (total > 1) {
+      const previous = action("上一页", () => display(key, page - 1));
+      const next = action("下一页", () => display(key, page + 1));
+      previous.disabled = page === 1;
+      next.disabled = page === total;
+      const number = choices(
+        Array.from({ length: total }, (_, i) => [i + 1, i + 1 + " / " + total]),
+        page,
+      );
+      number.setAttribute("aria-label", "页码");
+      number.onchange = readable(() => display(key, Number(number.value)));
+      pager.append(previous, number, next);
+    }
+    if (id > 1) tabs.scrollIntoView({ block: "start" });
+  }
+  for (const [key, title] of Object.entries(categories)) {
+    if (!counts[key]) continue;
+    const button = action(title + " " + counts[key], () => display(key));
+    button.value = key;
+    tabs.append(button);
+  }
+  if (!tabs.children.length) return;
+  if (tabs.children.length === 4) tabs.classList.add("two-columns");
+  root.append(tabs, pager, list);
+  const first = tabs.firstChild.value;
+  return display(first);
+}
+
+const travelDate = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "long" });
 function details(o) {
   const panel = node("details", null, "offer");
-  panel.append(node("summary", label(o)));
-  for (const [i, l] of o.legs.entries()) {
+  const first = o.legs[0],
+    last = o.legs.at(-1);
+  const summary = node("summary");
+  const day = (t) => Math.floor((Date.parse(t) + 8 * 3600000) / 86400000);
+  const time = (t) => clock.format(new Date(t)).slice(-5);
+  const extra = day(last.arrives) - day(first.departs);
+  const line = node("span", null, "offer-line");
+  line.append(
+    node("strong", time(first.departs) + " → " + time(last.arrives) + (extra ? " +" + extra + "天" : "")),
+    node("strong", "¥" + (o.fare_fen / 100).toLocaleString("zh-CN")),
+  );
+  summary.append(
+    line,
+    node("span", (first.from.name || first.from.id) + " → " + (last.to.name || last.to.id)),
+    node(
+      "span",
+      [
+        o.legs.map((l) => l.id).join(" / "),
+        o.legs.length > 1 ? "中转 " + (o.legs.length - 1) + " 次" : first.seat,
+        duration(o.elapsed_minutes),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      "muted",
+    ),
+  );
+  panel.append(summary);
+  if (o.legs.length === 1) {
     panel.append(
       node(
         "p",
-        [
-          l.source,
-          l.id,
-          l.seat,
-          l.from.name + " → " + l.to.name,
-          clock.format(new Date(l.departs)) + " 至 " + clock.format(new Date(l.arrives)),
-        ]
-          .filter(Boolean)
-          .join(" · "),
+        [first.source, travelDate.format(new Date(first.departs)) + "出发"].filter(Boolean).join(" · "),
       ),
     );
-    if (o.connections?.[i]) {
-      const c = o.connections[i];
-      let line = "中转间隔 " + duration(c.wait_minutes) + "，预留 " + c.buffer_minutes + " 分钟";
-      if (c.travel_minutes) line += "，预计接驳 " + c.travel_minutes + " 分钟（地面费用另计）";
-      panel.append(node("p", line));
+  } else {
+    for (const [i, l] of o.legs.entries()) {
+      panel.append(
+        node(
+          "p",
+          [
+            l.source,
+            l.id,
+            l.seat,
+            (l.from.name || l.from.id) + " → " + (l.to.name || l.to.id),
+            clock.format(new Date(l.departs)) + " 至 " + clock.format(new Date(l.arrives)),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      );
+      if (o.connections?.[i]) {
+        const c = o.connections[i];
+        let line =
+          cityName(l.to.city) +
+          (c.travel_minutes ? " 跨站换乘 " : " 同站换乘 ") +
+          duration(c.wait_minutes) +
+          "，预留 " +
+          c.buffer_minutes +
+          " 分钟";
+        if (c.travel_minutes) line += "，预计接驳 " + c.travel_minutes + " 分钟（地面费用另计）";
+        panel.append(node("p", line));
+      }
     }
   }
   if (o.reasons?.length) panel.append(node("p", "折算负担：" + o.reasons.join("，")));
@@ -83,7 +209,7 @@ document.addEventListener("trip:focus", ({ detail }) => {
     drawn = -1;
   }
 });
-function draw() {
+function draw(previousSummary) {
   drawn = work.version;
   let serial = ++generation;
   const root = byId("route-work"),
@@ -458,37 +584,65 @@ function draw() {
           if (version === generation) status.textContent = "";
         });
         if (!response || version !== generation) return;
-        const summary = response.itinerary;
-        results.append(
-          node(
-            "h2",
-            summary.complete
-              ? "分段首选合计 ¥" + summary.total_fen / 100 + " · " + duration(summary.travel_minutes)
-              : "部分路段待确认",
-          ),
-        );
-        for (const part of summary.segments || []) {
-          const section = node("section");
-          const segment = legs.find((item) => item.key === part.id);
-          if (!segment) continue;
-          section.append(node("h3", cityName(segment.a) + " → " + cityName(segment.b)));
-          if (part.error) section.append(node("p", part.error));
-          else {
-            const choices = part.result.options || [];
-            if (!choices.length) section.append(node("p", "暂无可用班次"));
-            if (part.result.warnings?.length) section.append(node("p", part.result.warnings.join("。")));
-            for (const offer of choices.slice(0, 3)) section.append(details(offer));
-          }
-          section.append(
-            action("打开此段", () => {
-              selected = part.id;
-              draw();
-            }),
-          );
-          results.append(section);
-        }
+        renderItinerary(response.itinerary);
       }),
     );
+  }
+  function renderItinerary(summary) {
+    results.append(
+      node(
+        "h2",
+        summary.complete
+          ? "分段首选合计 ¥" + summary.total_fen / 100 + " · " + duration(summary.travel_minutes)
+          : "部分路段待确认",
+      ),
+    );
+    for (const part of summary.segments || []) {
+      const section = node("section");
+      const segment = legs.find((item) => item.key === part.id);
+      if (!segment) continue;
+      section.append(
+        node(
+          "h3",
+          cityName(segment.a) + " → " + cityName(segment.b) + (w.tickets?.[part.id] ? " · 已选" : ""),
+        ),
+      );
+      if (part.error) section.append(node("p", part.error));
+      else {
+        const r = part.result;
+        const message = resultMessage(r);
+        const preview = node("div");
+        if (message) section.append(node("p", message));
+        for (const offer of (r.options || []).slice(0, 3)) preview.append(details(offer));
+        section.append(preview);
+        if (r.options?.length || r.snapshot) {
+          const expand = action("查看全部方案", async () => {
+            const full = node("div");
+            section.append(full);
+            try {
+              await showOffers(full, r, async (offer) => {
+                const saved = await saveWorkspace({ ...w, tickets: { ...w.tickets, [part.id]: offer } });
+                if (saved && saved === work.record && state.page === "map") draw(summary);
+              });
+              preview.remove();
+              expand.remove();
+              section.scrollIntoView({ block: "start" });
+            } catch (err) {
+              full.remove();
+              throw err;
+            }
+          });
+          section.append(expand);
+        }
+      }
+      section.append(
+        action("打开此段", () => {
+          selected = part.id;
+          draw();
+        }),
+      );
+      results.append(section);
+    }
   }
   const roleActions = node("div", null, "actions");
   const promote = action("设为旅行城市", async () => {
@@ -548,6 +702,10 @@ function draw() {
   status.setAttribute("role", "status");
   const results = node("div", null, "offers");
   root.append(status, results);
+  if (previousSummary) {
+    renderItinerary(previousSummary);
+    results.scrollIntoView({ block: "start" });
+  }
   function invalidate() {
     summarize();
     serial = ++generation;
@@ -611,34 +769,12 @@ function draw() {
       }
       for (const issue of r.check?.issues || [])
         if (issue.code !== "no_offer") results.append(node("p", issue.message));
-      const options = r.options || [],
-        warnings = r.warnings || [];
-      status.textContent = [
-        options.length
-          ? "查到 " + options.length + " 个方案"
-          : warnings.length
-            ? "暂未取得符合条件的报价"
-            : "没有符合条件的班次",
-        ...warnings,
-      ].join("。");
-      function show(o, parent = results) {
-        const d = details(o);
-        d.append(
-          action("选用并保存", async () => {
-            const next = withPrefs();
-            next.tickets = { ...w.tickets, [leg.key]: { ...o, queried_at: r.queried_at } };
-            await saveWorkspace(next);
-          }),
-        );
-        parent.append(d);
-      }
-      options.forEach((option) => show(option));
-      if ((r.applied?.via || prefs.via || prefs.boundaries.length || prefs.area.length) && r.direct?.length) {
-        const aside = node("details");
-        aside.append(node("summary", "查看直达备选"));
-        r.direct.slice(0, 10).forEach((o) => show(o, aside));
-        results.append(aside);
-      }
+      status.textContent = resultMessage(r);
+      await showOffers(results, r, (offer) => {
+        const next = withPrefs();
+        next.tickets = { ...w.tickets, [leg.key]: offer };
+        return saveWorkspace(next);
+      });
     } catch (err) {
       if (requestID === generation) status.textContent = err.message;
     } finally {

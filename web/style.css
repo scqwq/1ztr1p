@@ -951,15 +951,61 @@ td {
   border: 0;
   color: var(--accent);
 }
-.offer {
-  border: 1px solid var(--line);
-  padding: 2px 14px;
-  border-radius: 6px;
+.offer-tabs,
+.offer-pages,
+.offer-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
-.offer summary {
+.offer-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr));
+  margin-block: 10px;
+  scroll-margin-top: 12px;
+}
+.offer-tabs.two-columns {
+  grid-template-columns: repeat(2, 1fr);
+}
+.offer-tabs button {
+  font-size: 14px;
+  padding: 6px 2px;
+  border: 0;
+}
+.offer-tabs button[aria-pressed="true"] {
   color: var(--em);
-  font-size: 16px;
+  background: var(--selected);
   font-weight: 600;
+}
+.offer-pages select {
+  width: auto;
+  margin: 0;
+  font-size: 14px;
+}
+.offer-pages:empty {
+  display: none;
+}
+.offer > summary {
+  list-style: none;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.offer summary > span:not(.offer-line) {
+  display: block;
+  font-size: 14px;
+}
+.offer-line {
+  flex-wrap: wrap;
+  font-size: 16px;
+  color: var(--em);
+}
+.offer[open] .offer-line,
+.offer summary:hover .offer-line {
+  color: var(--accent);
+}
+.offers section > button {
+  margin: 10px 6px 0 0;
 }
 .offer p,
 .offers p,

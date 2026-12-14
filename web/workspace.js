@@ -229,6 +229,7 @@ export async function saveWorkspace(w, target = work) {
   }
   if (version !== work.version) return;
   accept(r);
+  return r;
 }
 function accept(r) {
   work.version++;
