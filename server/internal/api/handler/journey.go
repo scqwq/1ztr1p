@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
@@ -28,12 +27,17 @@ func (h *JourneyHandler) Cities(c *gin.Context) {
 }
 
 func (h *JourneyHandler) Search(c *gin.Context) {
+	owner, err := parseAuthenticatedUserID(c)
+	if err != nil {
+		writeCodeError(c, constants.CodeUnauthorized)
+		return
+	}
 	var req journey.Request
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeCodeError(c, constants.CodeInvalidJSONBody)
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), journey.SearchTimeout)
 	defer cancel()
 	result, err := h.planner.Search(ctx, req)
 	if err != nil {
@@ -45,7 +49,27 @@ func (h *JourneyHandler) Search(c *gin.Context) {
 		}
 		return
 	}
+	h.planner.Publish(owner, &result)
 	writeSuccess(c, http.StatusOK, result)
+}
+
+func (h *JourneyHandler) Page(c *gin.Context) {
+	owner, err := parseAuthenticatedUserID(c)
+	if err != nil {
+		writeCodeError(c, constants.CodeUnauthorized)
+		return
+	}
+	var req journey.PageRequest
+	if c.ShouldBindJSON(&req) != nil {
+		writeCodeError(c, constants.CodeInvalidRequestParameter)
+		return
+	}
+	page, err := h.planner.Page(owner, req)
+	if err != nil {
+		writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, err.Error())
+		return
+	}
+	writeSuccess(c, http.StatusOK, page)
 }
 
 func (h *JourneyHandler) Save(c *gin.Context) {

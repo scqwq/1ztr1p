@@ -17,6 +17,12 @@ type JourneyCitiesResponse struct {
 	Data    []journey.City    `json:"data"`
 }
 
+type JourneyPageResponse struct {
+	ErrCode constants.ErrCode `json:"errcode"`
+	ErrMsg  string            `json:"errmsg"`
+	Data    journey.Page      `json:"data"`
+}
+
 type JourneySearchResponse struct {
 	ErrCode constants.ErrCode `json:"errcode"`
 	ErrMsg  string            `json:"errmsg"`

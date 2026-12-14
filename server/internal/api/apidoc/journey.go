@@ -14,7 +14,7 @@ func JourneyCities() {}
 
 // JourneySearch documents the provider-backed planner.
 // @Summary Compare direct, transfer, or multi-city journeys
-// @Description Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked validated offers, checks and partial-source warnings.
+// @Description Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.
 // @Tags journeys
 // @Accept json
 // @Produce json
@@ -26,6 +26,19 @@ func JourneyCities() {}
 // @Failure 502 {object} apidoc.ErrorResponse
 // @Router /agent/journeys/search [post]
 func JourneySearch() {}
+
+// JourneyPage reads a previous direct or transfer search without contacting providers.
+// @Summary Read ten ranked offers from one category
+// @Tags journeys
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body journey.PageRequest true "Snapshot, category and one-based page"
+// @Success 200 {object} apidoc.JourneyPageResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 401 {object} apidoc.ErrorResponse
+// @Router /agent/journeys/search/page [post]
+func JourneyPage() {}
 
 // SavedJourneyList documents an account's saved journeys.
 // @Summary List saved journeys

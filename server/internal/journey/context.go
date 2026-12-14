@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -151,22 +152,33 @@ type ItineraryResult struct {
 }
 
 func (p *Planner) SearchItinerary(ctx context.Context, w Workspace) ItineraryResult {
-	var parts []SegmentResult
-	ctx = withCallBudget(ctx)
-	for i, segment := range w.Segments() {
-		part := SegmentResult{ID: segment.ID}
+	segments := w.Segments()
+	parts := make([]SegmentResult, len(segments))
+	slots := make(chan struct{}, parallelCalls)
+	limit := min(maxProviderCalls, 72/max(1, min(12, len(segments))))
+	var wg sync.WaitGroup
+	for i, segment := range segments {
+		part := &parts[i]
+		part.ID = segment.ID
+		if i >= 12 {
+			part.Error = "本次汇总查询已达上限，可单独查询该段"
+			continue
+		}
 		rc, err := w.RouteContext(segment.ID, nil, false)
-		if i >= 12 || ctx.Err() != nil {
-			err = errors.New("本次汇总查询已达上限，可单独查询该段")
-		}
-		if err == nil {
-			part.Result, err = p.Search(ctx, rc.Request)
-		}
 		if err != nil {
 			part.Error = err.Error()
+			continue
 		}
-		parts = append(parts, part)
+		wg.Go(func() {
+			result, err := p.Search(scopedBudget(ctx, limit, slots), rc.Request)
+			if err != nil {
+				part.Error = err.Error()
+				return
+			}
+			part.Result = result
+		})
 	}
+	wg.Wait()
 	return itinerarySummary(parts)
 }
 func itinerarySummary(parts []SegmentResult) ItineraryResult {

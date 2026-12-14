@@ -141,6 +141,8 @@ cd server
 
 ## Journey Planning Rules
 
+- VariFlight is the sole flight source. Legacy RollingGo Flight URL and key never activate a client. RollingGo Hotel shares one client for lodging and admissions. Use dated admission inventory only when relevant.
+- Deduplicate matching quotes by mode, service, terminal codes and timestamps. Preserve the display ID. Publish categories before trimming legacy previews. Pages are owner-bound, process-local and valid for five minutes. Never pass full snapshots to an Agent.
 - Keep ticket-provider adapters separate from route assembly, connection validation, and ranking. Use live sources only in production. Keep simulated fares and schedules confined to tests.
 - Treat a selected transfer city as required for connecting results and show direct results separately. For Web journey planning, every connection city must have its city center within or on the selected polygon. Terminal locations are used independently to estimate ground transfers. Use major hubs to shortlist candidates and rank viable results by actual quoted cost and elapsed time.
 - Include local ground travel and boarding buffers in air–rail connections. Preserve the selected order and departure date for each sightseeing leg. Store saved itineraries independently from ticket searches and booking availability.
@@ -149,15 +151,15 @@ cd server
 
 The server builds independent Eino ReAct configurations in `server/internal/agent/chat.go`. Enforce permissions in the tool catalog and skill registry, and select task data in Go. The three modes share model clients, the itinerary store, and the Go journey planner. See [Web planning contracts](docs/chat-api.md#web-itinerary-workspaces) and [ticket rules](docs/agent-ticket-planning.md).
 
-Tool numbers follow the Web planning contract. 1–3 are `city-search`, `get-weather` and `weather-forecast`. 4–7 are `write_plan`, `search_direct_tickets`, `find_split_ticket_plans` and `validate_ticket_plan`. 8–10 are `propose_journey`, `genui_tool` and `json-output`. Groups 11–15 are 12306, VariFlight, RollingGo flight, RollingGo hotel and AMap. City tools 16–17 are `propose_visit_changes` and `estimate_local_travel`.
+Tool numbers follow the Web planning contract. 1–3 are `city-search`, `get-weather` and `weather-forecast`. 4–7 are `write_plan`, `search_direct_tickets`, `find_split_ticket_plans` and `validate_ticket_plan`. 8–10 are `propose_journey`, `genui_tool` and `json-output`. Groups 11–15 are 12306, VariFlight, reserved (RollingGo Flight disabled), RollingGo Hotel (14a lodging, 14b attraction admissions) and AMap. Enforce provider and exact name before catalog deduplication. Never send orders or traveler data. City tools 16–17 are `propose_visit_changes` and `estimate_local_travel`.
 
 Skills 1–5 are `travel-general-chat`, `travel-trip-planning`, `travel-hotel-selection`, `travel-transport-compare` and `travel-ticket-query`, respectively.
 
 | Entry | Runtime tools and skills | Context and effects |
 | --- | --- | --- |
-| Chat | Skills 1–5. Tools 1–7 and connected MCP groups 11–15. Workspace chat adds 8. Ordinary chat supports 9 and the JSON endpoint uses 10. | Stream ordinary conversations with conversation memory. Workspace chat receives the selected itinerary or a new draft and up to eight recent Web messages. Use `propose_journey` to stage a preview. |
-| City | Skills 2–3. Tools 1–3, selected hotel and map queries (14–15), `propose_visit_changes` and `estimate_local_travel`. | Only the selected visit and its adjacent terminal and time constraints. Validate the draft in Go and retry once on conflict. Preserve unaffected days and travel bookings. |
-| Route | Skills 4–5. Tools 1–7 and selected AMap queries (15). The planner owns normal provider calls to 11–13. | Bind to one segment and its selected quote. Include adjacent lodging only on request. Refine constraints before searching. Only the user selects and saves a quote. |
+| Chat | Skills 1–5. Tools 1–7 and connected MCP groups 11, 12, 14a, 14b and 15. Workspace chat adds 8. Ordinary chat supports 9 and the JSON endpoint uses 10. | Stream ordinary conversations with conversation memory. Workspace chat receives the selected itinerary or a new draft and up to eight recent Web messages. Use `propose_journey` to stage a preview. |
+| City | Skills 2–3. Tools 1–3, lodging, admission and selected map queries (14a, 14b, 15), `propose_visit_changes` and `estimate_local_travel`. | Only the selected visit and its adjacent terminal and time constraints. Validate the draft in Go and retry once on conflict. Preserve unaffected days and travel bookings. |
+| Route | Skills 4–5. Tools 1–7 and selected AMap queries (15). The planner owns normal provider calls to 11 and 12. | Bind to one segment and its selected quote. Include adjacent lodging only on request. Refine constraints before searching. Only the user selects and saves a quote. |
 
 - For workspace calls, filter by authenticated owner and itinerary ID before constructing prompts. Never grant a model a generic database or confirmation tool. Never inject the other visits, conversation history, or raw ticket inventory into a specialist request.
 - Pending proposals are process-local for one hour. Use the reviewed token, base revision and account transaction for confirmation. Keep the five effective Agent writes per rolling two minutes across all journeys. Reject stale writes and keep pending proposals on rate limits.

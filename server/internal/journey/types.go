@@ -107,7 +107,24 @@ type Option struct {
 	ElapsedMinutes int          `json:"elapsed_minutes"`
 }
 
+// SearchStats counts source rows before validation. For transfers they span all pairs and dates.
+type SearchStats struct {
+	Unavailable int  `json:"unavailable"`
+	RailRows    int  `json:"rail_rows"`
+	FlightRows  int  `json:"flight_rows"`
+	Calls       int  `json:"calls"`
+	Unique      int  `json:"unique"`
+	Filtered    int  `json:"filtered"`
+	Duplicates  int  `json:"duplicates"`
+	Failures    int  `json:"failures"`
+	Limited     bool `json:"limited"`
+}
 type Result struct {
+	Snapshot  string         `json:"snapshot,omitempty"`
+	Counts    map[string]int `json:"counts,omitempty"`
+	ExpiresAt *time.Time     `json:"expires_at,omitempty"`
+	Stats     SearchStats    `json:"stats"`
+
 	Check           Check     `json:"check"`
 	Replanned       bool      `json:"replanned,omitempty"`
 	Applied         *Request  `json:"applied,omitempty"`

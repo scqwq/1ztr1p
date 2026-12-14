@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
@@ -14,11 +15,16 @@ import (
 
 const (
 	maxTransferWait   = 6 * time.Hour
-	maxPathExpansions = 50000
-	maxQuotesPerPair  = 256
+	maxPathExpansions = 100000
+	maxQuotesPerPair  = 512
+	firstHubs         = 6
+	expandedHubs      = 12
+	maxPerCategory    = 512
+	SearchTimeout     = 50 * time.Second
 )
 
 type Planner struct {
+	pages     snapshots
 	provider  Provider
 	connector Connector
 }
@@ -31,6 +37,7 @@ type legSearch struct {
 	provider         Provider
 	connector        Connector
 	cache            map[string][]Leg
+	stats            *SearchStats
 	request          Request
 	check            *Check
 	attempts         int
@@ -44,17 +51,18 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, ValidationError{err}
 	}
-	s := &sourceState{seats: req.Seats, codes: map[string]string{}, transport: req.Transport}
-	ctx = context.WithValue(ctx, sourceKey{}, s)
+	s := &sourceState{origin: req.Origin, destination: req.Destination, seats: req.Seats, codes: map[string]string{}, transport: req.Transport}
+	ctx = context.WithValue(withCallBudget(ctx), sourceKey{}, s)
 	var rejected Check
 	q := legSearch{
-		check: &rejected, request: req, earliest: req.Earliest, latest: req.Latest,
+		stats: &s.stats, check: &rejected, request: req, earliest: req.Earliest, latest: req.Latest,
 		hourValue: req.HourValue, provider: p.provider, connector: p.connector,
 		cache: make(map[string][]Leg), order: req.Order,
 	}
 	result := Result{Simulated: p.provider.Simulated(), QueriedAt: time.Now().UTC()}
 	if req.Mode == ModeTour {
 		err = q.touring(ctx, resolved, &result)
+		result.Stats = s.stats
 		result.Options = result.Tour
 		result.Check.Valid = len(result.Tour) > 0
 		result.Warnings = s.warnings
@@ -68,8 +76,8 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	}
 	for _, searchDay := range days {
 		legs, err := q.quotes(ctx, first, last, searchDay)
-		if errors.Is(err, context.DeadlineExceeded) {
-			s.warn("部分票源查询超时，已保留返回的结果")
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			s.stats.Limited = true
 		} else if err != nil {
 			return Result{}, err
 		}
@@ -88,8 +96,8 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 			part := resolved
 			part.days = []time.Time{searchDay}
 			err = q.transfers(ctx, part, &result)
-			if errors.Is(err, context.DeadlineExceeded) {
-				s.warn("换乘查询超时，已保留返回的结果")
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				s.stats.Limited = true
 				err = nil
 				break
 			}
@@ -98,27 +106,23 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 			}
 		}
 	}
-	if len(result.Transfers) == 0 && req.Mode == ModeTransfer && req.Via == "" && (len(result.Direct) == 0 || len(resolved.area) > 0) && ctx.Err() == nil && s.calls < maxProviderCalls && len(result.CheckedCities) > 0 {
-		extra := shortlist(first, last, resolved)
-		if len(extra) > 4 && (s.calls > 0 || len(s.warnings) == 0) {
-			result.Replanned = true
-			if err := q.searchPaths(ctx, resolved, &result, extra[4:min(8, len(extra))]); err != nil && ctx.Err() == nil {
-				return result, err
-			}
-		}
+	if q.attempts >= maxPathExpansions || ctx.Err() != nil {
+		s.stats.Limited = true
 	}
-	if q.attempts >= maxPathExpansions {
-		s.warn("已达候选组合上限，仅显示已核实方案")
+	result.Direct = q.limitByKind(result.Direct, maxPerCategory)
+	result.Transfers = q.limitByKind(result.Transfers, maxPerCategory)
+	if s.stats.Limited {
+		s.warn("已达搜索上限或超时，仅显示已核实的部分方案")
 	}
-	result.Direct = q.limitByKind(result.Direct, 10)
-	result.Transfers = q.limitByKind(result.Transfers, 10)
+	s.stats.Unavailable = max(0, s.stats.RailRows+s.stats.FlightRows-s.stats.Unique-s.stats.Filtered-s.stats.Duplicates)
+	result.Stats = s.stats
 	pool := append(slices.Clone(result.Direct), result.Transfers...)
 	if req.Via != "" || len(resolved.area) != 0 {
 		pool = result.Transfers
 	}
 	slices.SortStableFunc(pool, q.compare)
-	markPareto(pool)
-	result.Options = pool[:min(10, len(pool))]
+	result.Options = slices.Clone(pool[:min(10, len(pool))])
+	markPareto(result.Options)
 	result.Check.Valid = len(result.Options) > 0
 	if !result.Check.Valid {
 		result.Check = rejected
@@ -130,33 +134,120 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	return result, err
 }
 
+type segmentKey struct {
+	mode               Transport
+	number, from, to   string
+	departure, arrival int64
+}
+
+func identity(l Leg) segmentKey {
+	return segmentKey{l.Mode, strings.ToUpper(strings.TrimSpace(l.ID)), l.From.ID, l.To.ID, l.Departs.Unix(), l.Arrives.Unix()}
+}
+func pairKey(in QuoteQuery) string {
+	return in.Origin.ID + ":" + in.Destination.ID + ":" + in.Date.Format(time.DateOnly)
+}
+
+// Apply seat and time constraints before choosing the cheapest matching quote.
+func (q legSearch) normalize(in QuoteQuery, legs []Leg) []Leg {
+	unique := make(map[segmentKey]int)
+	valid := make([]Leg, 0, len(legs))
+	for _, leg := range legs {
+		if !usable(leg) || leg.From.City != in.Origin.ID || leg.To.City != in.Destination.ID || !startOfDay(leg.Departs).Equal(in.Date) {
+			continue
+		}
+		if !q.request.allows(leg) || q.request.BudgetFen > 0 && leg.FareFen > q.request.BudgetFen {
+			q.stats.Filtered++
+			q.check.reject(Issue{Code: "outside_constraints", Message: "班次不符合时间、预算、席别或交通方式要求"})
+			continue
+		}
+		key := identity(leg)
+		if i, ok := unique[key]; ok {
+			q.stats.Duplicates++
+			if leg.FareFen < valid[i].FareFen {
+				valid[i] = leg
+			}
+			continue
+		}
+		unique[key] = len(valid)
+		valid = append(valid, leg)
+	}
+	q.stats.Unique += len(valid)
+	slices.SortStableFunc(valid, func(a, b Leg) int { return a.Departs.Compare(b.Departs) })
+	if len(valid) > maxQuotesPerPair {
+		q.stats.Limited = true
+		return sampleDepartures(valid)
+	}
+	return valid
+}
+
+// Preserve both modes and their first and last departures even on dense routes.
+func sampleDepartures(sorted []Leg) []Leg {
+	byMode := map[Transport][]Leg{}
+	for _, leg := range sorted {
+		byMode[leg.Mode] = append(byMode[leg.Mode], leg)
+	}
+	rail, air := byMode[Rail], byMode[Flight]
+	railLimit := min(len(rail), max(maxQuotesPerPair/2, maxQuotesPerPair-len(air)))
+	sampled := make([]Leg, 0, maxQuotesPerPair)
+	take := func(items []Leg, n int) {
+		if len(items) <= n {
+			sampled = append(sampled, items...)
+			return
+		}
+		for i := range n {
+			sampled = append(sampled, items[i*(len(items)-1)/(n-1)])
+		}
+	}
+	take(rail, railLimit)
+	take(air, maxQuotesPerPair-railLimit)
+	slices.SortStableFunc(sampled, func(a, b Leg) int { return a.Departs.Compare(b.Departs) })
+	return sampled
+}
 func (q legSearch) quotes(ctx context.Context, from, to City, day time.Time) ([]Leg, error) {
-	key := from.ID + ":" + to.ID + ":" + day.Format(time.DateOnly)
+	in := QuoteQuery{Origin: from, Destination: to, Date: day}
+	key := pairKey(in)
 	if cached, ok := q.cache[key]; ok {
 		return cached, nil
 	}
-	legs, err := q.provider.Search(ctx, QuoteQuery{Origin: from, Destination: to, Date: day})
-	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+	legs, err := q.provider.Search(ctx, in)
+	if err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
 		return nil, fmt.Errorf("未能查询 %s 至 %s 的班次: %w", from.Name, to.Name, err)
 	}
-	unique := make(map[string]bool)
-	valid := make([]Leg, 0, len(legs))
-	for _, leg := range legs {
-		if !usable(leg) || unique[leg.ID] || leg.From.City != from.ID || leg.To.City != to.ID ||
-			leg.Departs.In(localTime).Format(time.DateOnly) != day.Format(time.DateOnly) {
-			continue
+	q.cache[key] = q.normalize(in, legs)
+	return q.cache[key], err
+}
+
+// Fetch independent pairs in waves. Only the coordinator writes the cache,
+// updates diagnostics and performs connection checks in deterministic hub order.
+func (q legSearch) prefetch(ctx context.Context, pairs []QuoteQuery) error {
+	for len(pairs) > 0 && ctx.Err() == nil {
+		batch := pairs[:min(parallelCalls, len(pairs))]
+		pairs = pairs[len(batch):]
+		var wg sync.WaitGroup
+		var quotes [parallelCalls][]Leg
+		var errs [parallelCalls]error
+		for i, in := range batch {
+			if _, ok := q.cache[pairKey(in)]; ok {
+				continue
+			}
+			wg.Go(func() { quotes[i], errs[i] = q.provider.Search(ctx, in) })
 		}
-		if !q.request.allows(leg) {
-			q.check.reject(Issue{Code: "outside_constraints", Message: "候选超出时间窗或不符合席别、交通方式"})
-			continue
+		wg.Wait()
+		for i, in := range batch {
+			key := pairKey(in)
+			if _, ok := q.cache[key]; ok {
+				continue
+			}
+			if err := errs[i]; err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			if errs[i] != nil {
+				q.stats.Limited = true
+			}
+			q.cache[key] = q.normalize(in, quotes[i])
 		}
-		unique[leg.ID] = true
-		valid = append(valid, leg)
 	}
-	slices.SortStableFunc(valid, func(a, b Leg) int { return a.Departs.Compare(b.Departs) })
-	valid = valid[:min(maxQuotesPerPair, len(valid))]
-	q.cache[key] = valid
-	return valid, err
+	return ctx.Err()
 }
 
 func (q *legSearch) transfers(ctx context.Context, resolved route, result *Result) error {
@@ -167,10 +258,21 @@ func (q *legSearch) transfers(ctx context.Context, resolved route, result *Resul
 			state.warn("指定中转城市" + resolved.via.Name + "不在选区内")
 		}
 	}
-	if supplied, ok := q.provider.(interface{ Hubs() []City }); ok && len(hubs) > 0 {
+	if q.request.Transport == Flight {
+		hubs = slices.DeleteFunc(hubs, func(c City) bool { return c.iata == "" })
+	}
+	if supplied, ok := q.provider.(interface{ Hubs() []City }); ok && len(hubs) > 0 && resolved.via.ID == "" {
 		hubs = supplied.Hubs()
 	}
-	return q.searchPaths(ctx, resolved, result, hubs[:min(4, len(hubs))])
+	n := min(firstHubs, len(hubs))
+	if err := q.searchPaths(ctx, resolved, result, hubs[:n]); err != nil {
+		return err
+	}
+	if resolved.via.ID == "" && len(result.Transfers) < 10 && len(hubs) > n && !q.stats.Limited && ctx.Err() == nil && q.attempts < maxPathExpansions && (q.stats.Calls > 0 || q.stats.Failures == 0) {
+		result.Replanned = true
+		return q.searchPaths(ctx, resolved, result, hubs[n:min(expandedHubs, len(hubs))])
+	}
+	return nil
 }
 
 // A bounded path search shares leg quotes across direct, one- and two-change options.
@@ -179,6 +281,39 @@ func (q *legSearch) searchPaths(ctx context.Context, resolved route, result *Res
 	day := resolved.days[0]
 	req := q.request
 	req.Dates = []string{day.Format(time.DateOnly)}
+	var outbound []QuoteQuery
+	for _, via := range hubs {
+		if via.ID != first.ID && via.ID != last.ID && (len(resolved.area) == 0 || model.PointInTransferArea(resolved.area, via.point())) && (req.Via == "" || via.ID == req.Via) {
+			outbound = append(outbound, QuoteQuery{first, via, day})
+		}
+	}
+	if err := q.prefetch(ctx, outbound); err != nil {
+		return err
+	}
+	// Prioritize same-day onward travel, then reachable overnight departures.
+	var onward, overnight []QuoteQuery
+	seen := map[string]bool{}
+	for _, in := range outbound {
+		for _, leg := range q.cache[pairKey(in)] {
+			end := startOfDay(leg.Arrives.Add(time.Duration(req.waitLimit()) * time.Minute))
+			for d := startOfDay(leg.Arrives); !d.After(end); d = d.AddDate(0, 0, 1) {
+				next := QuoteQuery{in.Destination, last, d}
+				key := pairKey(next)
+				if seen[key] || req.Latest != "" && d.Format(time.DateOnly) > req.Latest[:10] {
+					continue
+				}
+				seen[key] = true
+				if d.Equal(day) {
+					onward = append(onward, next)
+				} else {
+					overnight = append(overnight, next)
+				}
+			}
+		}
+	}
+	if err := q.prefetch(ctx, append(onward, overnight...)); err != nil {
+		return err
+	}
 	for _, via := range hubs {
 		if via.ID == first.ID || via.ID == last.ID {
 			continue
@@ -193,7 +328,7 @@ func (q *legSearch) searchPaths(ctx context.Context, resolved route, result *Res
 			return err
 		}
 	}
-	if req.transferLimit() < 2 {
+	if req.transferLimit() < 2 || len(hubs) == 0 {
 		return nil
 	}
 	others := hubs
@@ -207,7 +342,7 @@ func (q *legSearch) searchPaths(ctx context.Context, resolved route, result *Res
 		hubs = []City{resolved.via}
 	}
 	for _, a := range hubs {
-		for _, b := range others[:min(4, len(others))] {
+		for _, b := range others[:min(firstHubs, len(others))] {
 			if a.ID == b.ID || b.ID == first.ID || b.ID == last.ID || a.ID == first.ID || a.ID == last.ID {
 				continue
 			}
@@ -240,13 +375,18 @@ func (q *legSearch) follow(ctx context.Context, r Request, area []model.GeoPoint
 	if err != nil {
 		return err
 	}
+	if len(prev) > 0 {
+		earliest := prev[len(prev)-1].Arrives.Add(time.Duration(r.MinWait) * time.Minute)
+		i, _ := slices.BinarySearchFunc(legs, earliest, func(l Leg, t time.Time) int { return l.Departs.Compare(t) })
+		legs = legs[i:]
+	}
 	for _, leg := range legs {
 		if q.attempts >= maxPathExpansions || ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if len(prev) > 0 {
 			wait := leg.Departs.Sub(prev[len(prev)-1].Arrives)
-			if wait < 0 {
+			if wait < time.Duration(r.MinWait)*time.Minute {
 				continue
 			}
 			if wait > time.Duration(r.waitLimit())*time.Minute {
@@ -254,13 +394,32 @@ func (q *legSearch) follow(ctx context.Context, r Request, area []model.GeoPoint
 			}
 		}
 		q.attempts++
-		chain := append(slices.Clone(prev), leg)
+		if r.BudgetFen > 0 {
+			fare := leg.FareFen
+			for _, l := range prev {
+				fare += l.FareFen
+			}
+			if fare > r.BudgetFen {
+				continue
+			}
+		}
+		chain := append(prev, leg)
+		if len(path) > 2 && len(prev) > 0 {
+			a := prev[len(prev)-1]
+			c, e := q.connector.Connect(ctx, a, leg)
+			if e != nil || c.TravelMinutes < 0 || leg.Departs.Sub(a.Arrives) < time.Duration(c.BufferMinutes+c.TravelMinutes)*time.Minute {
+				continue
+			}
+		}
 		if len(path) == 2 {
 			q.accept(ctx, r, area, chain, out)
 			continue
 		}
 		end := startOfDay(leg.Arrives.Add(time.Duration(r.waitLimit()) * time.Minute))
 		for next := startOfDay(leg.Arrives); !next.After(end); next = next.AddDate(0, 0, 1) {
+			if r.Latest != "" && next.Format(time.DateOnly) > r.Latest[:10] {
+				break
+			}
 			if err := q.follow(ctx, r, area, path[1:], next, chain, out); err != nil {
 				return err
 			}
@@ -276,9 +435,10 @@ func (q legSearch) accept(ctx context.Context, r Request, area []model.GeoPoint,
 		}
 		return
 	}
+	o.Legs = slices.Clone(legs)
 	*out = append(*out, o)
-	if len(*out) >= 512 {
-		*out = q.limitByKind(*out, 32)
+	if len(*out) >= 4*maxPerCategory {
+		*out = q.limitByKind(*out, maxPerCategory)
 	}
 }
 
@@ -408,13 +568,12 @@ func (q legSearch) limitByKind(options []Option, limit int) []Option {
 		if q.earliest != "" && departs < q.earliest || q.latest != "" && arrives > q.latest {
 			continue
 		}
-		kind := option.Kind
-		if kind == "direct" {
-			kind = string(option.Legs[0].Mode)
-		}
+		kind := option.Category()
 		if counts[kind] < limit {
 			kept = append(kept, option)
 			counts[kind]++
+		} else if q.stats != nil {
+			q.stats.Limited = true
 		}
 	}
 	return kept

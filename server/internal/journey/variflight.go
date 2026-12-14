@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -89,7 +90,7 @@ func fareJSON(raw string) ([]byte, error) {
 type vfFlight struct {
 	Flightno, Flightdepcode, Flightarrcode, Depaptcname, Arraptcname, Depcitycode, Arrcitycode string
 	Flightdeptimeplandate, Flightarrtimeplandate                                               int64
-	Tax, Oilfee                                                                                *string
+	Tax, Oilfee                                                                                *json.Number
 	Stopflag                                                                                   int
 	Cabins                                                                                     []struct {
 		Classname string
@@ -98,6 +99,27 @@ type vfFlight struct {
 	}
 }
 
+// City codes are query keys, airport codes identify the actual terminals.
+var metroAirports = map[string][]string{
+	"BJS": {"PEK", "PKX"}, "SHA": {"SHA", "PVG"}, "CTU": {"CTU", "TFU"}, "SIA": {"XIY"}, "TPE": {"TSA", "TPE"},
+}
+
+func serves(query, city, airport string) bool {
+	if len(airport) != 3 {
+		return false
+	}
+	if airports, ok := metroAirports[query]; ok {
+		return slices.Contains(airports, airport)
+	}
+	return airport == query || city == query
+}
+func validFee(v float64) bool { return v >= 0 && v <= 1000000 }
+func flightTime(v int64) time.Time {
+	if v > 1e12 {
+		return time.UnixMilli(v).In(localTime)
+	}
+	return time.Unix(v, 0).In(localTime)
+}
 func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, error) {
 	a, b := q.Origin.iata, q.Destination.iata
 	if a == "" && b == "" {
@@ -115,7 +137,7 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 	}
 	var payload struct {
 		Code int
-		Data []vfFlight
+		Data []json.RawMessage
 	}
 	ok := false
 	for _, part := range parts {
@@ -129,31 +151,50 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 		return nil, errors.New("飞常准未返回可核验的报价")
 	}
 	var result []Leg
-	for _, f := range payload.Data {
-		if (f.Depcitycode != a && f.Flightdepcode != a) || (f.Arrcitycode != b && f.Flightarrcode != b) || f.Stopflag != 0 || f.Tax == nil || f.Oilfee == nil {
+	state, _ := ctx.Value(sourceKey{}).(*sourceState)
+	if state != nil {
+		state.mu.Lock()
+		state.stats.FlightRows += len(payload.Data)
+		state.mu.Unlock()
+	}
+	for _, raw := range payload.Data {
+		var f vfFlight
+		if err := json.Unmarshal(raw, &f); err != nil {
 			continue
 		}
-		tax, e1 := strconv.ParseFloat(*f.Tax, 64)
-		oil, e2 := strconv.ParseFloat(*f.Oilfee, 64)
-		if e1 != nil || e2 != nil || tax < 0 || oil < 0 {
+		if !serves(a, f.Depcitycode, f.Flightdepcode) || !serves(b, f.Arrcitycode, f.Flightarrcode) || f.Stopflag != 0 || f.Tax == nil || f.Oilfee == nil {
 			continue
 		}
-		state, _ := ctx.Value(sourceKey{}).(*sourceState)
+		tax, e1 := f.Tax.Float64()
+		oil, e2 := f.Oilfee.Float64()
+		if e1 != nil || e2 != nil || !validFee(tax) || !validFee(oil) {
+			continue
+		}
+		offered := false
 		best := 0.
 		seat := ""
 		for _, c := range f.Cabins {
-			if (state == nil || seatAllowed(state.seats, c.Classname)) && c.Seatnum > 0 && c.Price > 0 && (best == 0 || c.Price < best) {
+			if c.Seatnum <= 0 || c.Price <= 0 || c.Price > 1000000 {
+				continue
+			}
+			offered = true
+			if (state == nil || seatAllowed(state.seats, c.Classname)) && (best == 0 || c.Price < best) {
 				best = c.Price
 				seat = c.Classname
 			}
 		}
 		if best == 0 {
+			if offered && state != nil {
+				state.mu.Lock()
+				state.stats.Filtered++
+				state.mu.Unlock()
+			}
 			continue
 		}
 		result = append(result, Leg{ID: f.Flightno, Mode: Flight, Source: "飞常准", Seat: seat, FareFen: int(math.Round((best + tax + oil) * 100)),
 			From:    Terminal{ID: f.Flightdepcode, Name: f.Depaptcname, City: q.Origin.ID, Point: airportPoints[f.Flightdepcode]},
 			To:      Terminal{ID: f.Flightarrcode, Name: f.Arraptcname, City: q.Destination.ID, Point: airportPoints[f.Flightarrcode]},
-			Departs: time.Unix(f.Flightdeptimeplandate, 0).In(localTime), Arrives: time.Unix(f.Flightarrtimeplandate, 0).In(localTime)})
+			Departs: flightTime(f.Flightdeptimeplandate), Arrives: flightTime(f.Flightarrtimeplandate)})
 	}
 	return result, nil
 }

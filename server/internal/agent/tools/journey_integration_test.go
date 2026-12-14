@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
+	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 	"github.com/cloudwego/eino/components/tool"
 )
 
@@ -39,20 +42,34 @@ func TestLiveJourneySources(t *testing.T) {
 	}
 	defer closeExternal()
 	catalog = append(catalog, ext...)
-	planner := journey.NewPlanner(journey.NewMCPProvider(catalog), journey.LiveConnector{})
+	places := mapsearch.NewService(mapsearch.NewAMapClientProvider(cfg.Amap), mapsearch.NewCache(nil), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	planner := journey.NewPlanner(journey.NewMCPProvider(catalog), journey.LiveConnector{Places: places})
 	date := time.Now().In(time.FixedZone("CST", 8*3600)).AddDate(0, 0, 2).Format(time.DateOnly)
-	result, err := planner.Search(ctx, journey.Request{Mode: journey.ModeDirect, Origin: "beijing", Destination: "shanghai", Dates: []string{date}})
-	if err != nil {
-		t.Fatal(err)
+	routes := [][2]string{{"beijing", "shanghai"}}
+	if os.Getenv("LIVE_JOURNEY_MATRIX") == "1" {
+		routes = append(routes, [2]string{"beijing", "nanning"}, [2]string{"changsha", "nanning"}, [2]string{"dalian", "beijing"}, [2]string{"dalian", "shanghai"}, [2]string{"chengdu", "beijing"})
 	}
-	sources := map[string]int{}
-	for _, o := range result.Direct {
-		for _, l := range o.Legs {
-			sources[l.Source]++
+	for _, route := range routes {
+		start := time.Now()
+		result, err := planner.Search(ctx, journey.Request{Mode: journey.ModeDirect, Origin: route[0], Destination: route[1], Dates: []string{date}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		planner.Publish(1, &result)
+		t.Logf("%s %v rows=%+v categories=%v recommendations=%d elapsed=%v warnings=%v", date, route, result.Stats, result.Counts, len(result.Options), time.Since(start), result.Warnings)
+		if result.Simulated || route[0] == "beijing" && route[1] == "shanghai" && (result.Counts["rail"] == 0 || result.Counts["flight"] == 0) || route[0] == "dalian" && result.Counts["flight"] == 0 {
+			t.Errorf("missing verified quotes for %v", route)
 		}
 	}
-	t.Logf("verified quotes by source: %v; source messages: %v", sources, result.Warnings)
-	if result.Simulated || sources["12306"] == 0 || sources["飞常准"]+sources["RollingGo"] == 0 {
-		t.Fatal("expected both rail and flight quotes for the integration route")
+	if os.Getenv("LIVE_JOURNEY_TRANSFER") == "1" {
+		ctx, cancel := context.WithTimeout(ctx, journey.SearchTimeout)
+		defer cancel()
+		start := time.Now()
+		r, err := planner.Search(ctx, journey.Request{Origin: "beijing", Destination: "nanning", Mode: journey.ModeTransfer, Via: "changsha", Dates: []string{date}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		planner.Publish(1, &r)
+		t.Logf("via Changsha %s stats=%+v categories=%v elapsed=%v warnings=%v", date, r.Stats, r.Counts, time.Since(start), r.Warnings)
 	}
 }

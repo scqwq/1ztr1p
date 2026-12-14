@@ -327,7 +327,17 @@ A review lives on the serving process for up to one hour. Changing a proposal in
 
 An itinerary stores ordered city visits, minute-precision Beijing-time constraints, per-city budget, lodging and daily plans, per-segment search preferences, and selected ticket quotes. The `return_by` values `depart` and `arrive` represent earliest return departure and latest arrival home. Multi-city and return segments can be saved independently. Each segment can save two boundary city IDs that form a quadrilateral with its endpoints. Connection cities must have their centers inside or on the polygon. Terminal coordinates are used for ground-transfer estimates. Older coordinate-only areas are still accepted.
 
-`POST /agent/journeys/search` returns up to ten ranked options plus individual source warnings. The providers are 12306, RollingGo flight and VariFlight. Time-value ranking uses the quoted ticket total and the user's CNY value of an hour. Ground transfer times are estimates between verified terminals and local transfer fares are excluded.
+`POST /agent/journeys/search` returns up to ten ranked options plus individual source warnings. 12306 supplies rail quotes and VariFlight supplies air quotes. The retired RollingGo Flight configuration is inert. Time-value ranking uses the quoted ticket total and the user's CNY value of an hour. Ground transfer times are estimates between verified terminals and local transfer fares are excluded.
+
+### Ticket result pages
+
+Search, route assistance (search) and each all-mode segment (result) expose the same fields. The options array contains up to ten recommendations. The direct and transfers arrays are short compatibility previews. When a transfer city or area is required, direct results remain separate alternatives.
+
+- counts contains retained totals by category. Keys are rail, flight, rail_transfer, flight_transfer and air_rail. Absent keys mean zero. All legs determine the category, including three-leg trips.
+- snapshot identifies one immutable search for the authenticated user. expires_at is five minutes after queried_at. A process holds up to 96 snapshots, 16 per user. Oldest entries may expire earlier under pressure. In a replicated deployment, route page requests to the instance that served the search.
+- stats.rail_rows and stats.flight_rows count source rows across pairs and dates. unavailable counts rows without a usable quote, filtered counts rejected individual legs and duplicates counts repeated matching quotes. unique counts the remaining distinct legs before sampling. These are separate from validated combination totals. calls counts ticket MCP calls including station lookups. failures counts failed sources across queries. limited means the search returned a partial range.
+- POST /agent/journeys/search/page uses the same authentication and response envelope. Send e.g. {"snapshot":"<returned UUID>","category":"rail","page":2}. The data object contains category, page, total and options. Page numbers start at one. Pages contain up to ten offers in the original sort order. Invalid pages, inaccessible snapshots and expired quotes return HTTP 400. No provider or model is called.
+- Discard the displayed snapshot when inputs change. Rerun search after expiry. Save a chosen option with queried_at through the existing revision-checked workspace update. Saved tickets remain itinerary references and do not guarantee inventory.
 
 ## System APIs
 

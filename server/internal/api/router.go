@@ -105,6 +105,7 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	agentGroup.POST("/tickets/async", ticketAsyncHandler.Create)
 	router.GET("/app/journey-cities", journeyHandler.Cities)
 	agentGroup.POST("/journeys/search", journeyHandler.Search)
+	agentGroup.POST("/journeys/search/page", journeyHandler.Page)
 	work := agentGroup.Group("/workspaces/:id")
 	work.GET("", workspace.Read)
 	work.PUT("", workspace.Save)

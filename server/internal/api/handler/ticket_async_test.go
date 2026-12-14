@@ -309,9 +309,9 @@ type ticketAsyncTestResponse struct {
 func waitForTicketAsyncStatus(t *testing.T, router *gin.Engine, path string, want string) ticketAsyncTestResponse {
 	t.Helper()
 
-	var body ticketAsyncTestResponse
 	deadline := time.Now().Add(time.Second)
 	for {
+		var body ticketAsyncTestResponse
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		router.ServeHTTP(rec, req)

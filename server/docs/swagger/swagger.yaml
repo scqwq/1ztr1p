@@ -271,6 +271,15 @@ definitions:
       errmsg:
         type: string
     type: object
+  apidoc.JourneyPageResponse:
+    properties:
+      data:
+        $ref: '#/definitions/journey.Page'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
   apidoc.JourneySearchResponse:
     properties:
       data:
@@ -1361,6 +1370,38 @@ definitions:
       risk_minutes:
         type: integer
     type: object
+  journey.Page:
+    properties:
+      category:
+        type: string
+      options:
+        items:
+          $ref: '#/definitions/journey.Option'
+        type: array
+      page:
+        type: integer
+      total:
+        type: integer
+    type: object
+  journey.PageRequest:
+    properties:
+      category:
+        enum:
+        - rail
+        - flight
+        - rail_transfer
+        - flight_transfer
+        - air_rail
+        type: string
+      page:
+        minimum: 1
+        type: integer
+      snapshot:
+        type: string
+    required:
+    - category
+    - snapshot
+    type: object
   journey.Place:
     properties:
       close:
@@ -1479,10 +1520,16 @@ definitions:
         items:
           type: string
         type: array
+      counts:
+        additionalProperties:
+          type: integer
+        type: object
       direct:
         items:
           $ref: '#/definitions/journey.Option'
         type: array
+      expires_at:
+        type: string
       missing_segments:
         items:
           type: string
@@ -1497,6 +1544,10 @@ definitions:
         type: boolean
       simulated:
         type: boolean
+      snapshot:
+        type: string
+      stats:
+        $ref: '#/definitions/journey.SearchStats'
       tour:
         items:
           $ref: '#/definitions/journey.Option'
@@ -1524,6 +1575,27 @@ definitions:
         type: string
       workspace:
         $ref: '#/definitions/journey.Workspace'
+    type: object
+  journey.SearchStats:
+    properties:
+      calls:
+        type: integer
+      duplicates:
+        type: integer
+      failures:
+        type: integer
+      filtered:
+        type: integer
+      flight_rows:
+        type: integer
+      limited:
+        type: boolean
+      rail_rows:
+        type: integer
+      unavailable:
+        type: integer
+      unique:
+        type: integer
     type: object
   journey.SegmentPrefs:
     properties:
@@ -2214,8 +2286,9 @@ paths:
       consumes:
       - application/json
       description: Deterministic search with no LLM. Applies seat and fare constraints,
-        up to two connections and a city-center polygon. Returns ranked validated
-        offers, checks and partial-source warnings.
+        up to two connections and a city-center polygon. Returns ranked recommendations,
+        category counts and an owner-bound five-minute snapshot when results exist.
+        Counts cover the searched range only.
       parameters:
       - description: Route and travel dates
         in: body
@@ -2245,6 +2318,37 @@ paths:
       security:
       - BearerAuth: []
       summary: Compare direct, transfer, or multi-city journeys
+      tags:
+      - journeys
+  /agent/journeys/search/page:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Snapshot, category and one-based page
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/journey.PageRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.JourneyPageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Read ten ranked offers from one category
       tags:
       - journeys
   /agent/tickets/async:

@@ -383,7 +383,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked validated offers, checks and partial-source warnings.",
+                "description": "Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -426,6 +426,56 @@ const docTemplate = `{
                     },
                     "502": {
                         "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agent/journeys/search/page": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "journeys"
+                ],
+                "summary": "Read ten ranked offers from one category",
+                "parameters": [
+                    {
+                        "description": "Snapshot, category and one-based page",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/journey.PageRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.JourneyPageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/apidoc.ErrorResponse"
                         }
@@ -2693,6 +2743,20 @@ const docTemplate = `{
                 }
             }
         },
+        "apidoc.JourneyPageResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/journey.Page"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
         "apidoc.JourneySearchResponse": {
             "type": "object",
             "properties": {
@@ -4307,6 +4371,52 @@ const docTemplate = `{
                 }
             }
         },
+        "journey.Page": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.Option"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "journey.PageRequest": {
+            "type": "object",
+            "required": [
+                "category",
+                "snapshot"
+            ],
+            "properties": {
+                "category": {
+                    "type": "string",
+                    "enum": [
+                        "rail",
+                        "flight",
+                        "rail_transfer",
+                        "flight_transfer",
+                        "air_rail"
+                    ]
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "snapshot": {
+                    "type": "string"
+                }
+            }
+        },
         "journey.Place": {
             "type": "object",
             "properties": {
@@ -4485,11 +4595,20 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
                 "direct": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/journey.Option"
                     }
+                },
+                "expires_at": {
+                    "type": "string"
                 },
                 "missing_segments": {
                     "type": "array",
@@ -4511,6 +4630,12 @@ const docTemplate = `{
                 },
                 "simulated": {
                     "type": "boolean"
+                },
+                "snapshot": {
+                    "type": "string"
+                },
+                "stats": {
+                    "$ref": "#/definitions/journey.SearchStats"
                 },
                 "tour": {
                     "type": "array",
@@ -4552,6 +4677,38 @@ const docTemplate = `{
                 },
                 "workspace": {
                     "$ref": "#/definitions/journey.Workspace"
+                }
+            }
+        },
+        "journey.SearchStats": {
+            "type": "object",
+            "properties": {
+                "calls": {
+                    "type": "integer"
+                },
+                "duplicates": {
+                    "type": "integer"
+                },
+                "failures": {
+                    "type": "integer"
+                },
+                "filtered": {
+                    "type": "integer"
+                },
+                "flight_rows": {
+                    "type": "integer"
+                },
+                "limited": {
+                    "type": "boolean"
+                },
+                "rail_rows": {
+                    "type": "integer"
+                },
+                "unavailable": {
+                    "type": "integer"
+                },
+                "unique": {
+                    "type": "integer"
                 }
             }
         },

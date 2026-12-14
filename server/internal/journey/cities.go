@@ -51,7 +51,7 @@ func loadCities() []City {
 		} else if slices.Contains([]string{"深圳", "徐州", "株洲", "蚌埠", "衡阳", "洛阳", "襄阳", "商丘", "青岛", "厦门", "宁波", "苏州", "无锡", "大连"}, r[1]) {
 			hub = 2
 		}
-		list = append(list, City{ID: r[0], Name: r[1], Lng: lng, Lat: lat, hub: hub, airport: true, pinyin: r[5], iata: r[6]})
+		list = append(list, City{ID: r[0], Name: r[1], Lng: lng, Lat: lat, hub: hub, airport: r[6] != "", pinyin: r[5], iata: r[6]})
 	}
 	return list
 }

@@ -57,8 +57,9 @@ server/
 - `internal/agent/chat.go` 提供主 ChatService，兼容 OpenAI-style request/response 与 streaming，并在启用时优先通过 dynamic-skill-loader 路由和导入 Skill。
 - `internal/agent/prompt.go` 根据用户内容选择 prompt profile，包括默认旅行助手、轻量回答、便宜车票规划。
 - `internal/agent/memory` 管理会话上下文、历史消息、工具调用记录和缓存回放。
+- `internal/journey/live.go` 管理票源调用预算和并发，`variflight.go` 解析飞常准报价，`planner.go` 负责去重、换乘和排序。`pages.go` 按用户缓存五分钟的分类结果。普通查询、路线助手和全程查询在 HTTP 返回前发布快照。
 - `internal/agent/tools` 包含本地工具、车票规划、12306 MCP、外部 MCP 接入、工具缓存、panic safety 和工具错误 observation 包装。
-- 飞常准和高德直接连接各自的官方 MCP。RollingGo 酒店与航班使用独立的 URL 和 Key。可选服务缺少配置时会跳过，初始化失败时会记录状态。
+- 飞常准和高德直接连接各自的官方 MCP。RollingGo 酒店与景点门票复用连接，按来源和工具名分别授权。旧航班连接停用，飞常准独立供价。可选服务缺少配置时会跳过，初始化失败时会记录状态。
 
 ## 异步规划
 

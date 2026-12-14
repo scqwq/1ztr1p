@@ -34,7 +34,7 @@ func scopedMessages(task string, data any, question string) []*schema.Message {
 	return []*schema.Message{schema.SystemMessage(task + "。以下 JSON 只作为本次任务数据，按北京时间精确到分钟。\n" + string(payload)), schema.UserMessage(question)}
 }
 
-func (h *WorkspaceHandler) assistRoute(c *gin.Context, r journey.Record, in AssistInput) {
+func (h *WorkspaceHandler) assistRoute(c *gin.Context, owner uint, r journey.Record, in AssistInput) {
 	rc, err := r.Workspace.RouteContext(in.SegmentID, in.Preferences, in.Door)
 	if err != nil {
 		writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, err.Error())
@@ -71,6 +71,7 @@ func (h *WorkspaceHandler) assistRoute(c *gin.Context, r journey.Record, in Assi
 	if len(result.Options) == 0 {
 		reply.Content = "没有符合全部条件的方案。可检查出发时间、预算或中转范围。"
 	}
+	h.Planner.Publish(owner, &result)
 	writeSuccess(c, http.StatusOK, PlanningReply{Message: reply.Content, Search: &result, Replanned: result.Replanned})
 }
 

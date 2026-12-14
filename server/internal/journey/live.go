@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -32,15 +33,30 @@ func NewMCPProvider(catalog []tool.BaseTool) *MCPProvider {
 }
 func (*MCPProvider) Simulated() bool { return false }
 
-const maxProviderCalls = 32
+const maxProviderCalls = 60
+const parallelCalls = 4
+
+var providerSlots = make(chan struct{}, 12)
+
+type budget struct {
+	limit int32
+	used  atomic.Int32
+	slots chan struct{}
+}
+
+func scopedBudget(ctx context.Context, limit int, slots chan struct{}) context.Context {
+	return context.WithValue(ctx, callBudgetKey{}, &budget{limit: int32(limit), slots: slots})
+}
 
 type sourceState struct {
-	calls     int
-	points    map[string]*model.GeoPoint
-	warnings  []string
-	codes     map[string]string
-	seats     []string
-	transport Transport
+	mu                  sync.Mutex
+	stats               SearchStats
+	points              map[string]*model.GeoPoint
+	warnings            []string
+	codes               map[string]string
+	seats               []string
+	origin, destination string
+	transport           Transport
 }
 type sourceKey struct{}
 type callBudgetKey struct{}
@@ -49,14 +65,18 @@ func withCallBudget(ctx context.Context) context.Context {
 	if ctx.Value(callBudgetKey{}) != nil {
 		return ctx
 	}
-	return context.WithValue(ctx, callBudgetKey{}, new(atomic.Int32))
+	return scopedBudget(ctx, maxProviderCalls, make(chan struct{}, parallelCalls))
 }
 
 func (s *sourceState) warn(message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if !slices.Contains(s.warnings, message) {
 		s.warnings = append(s.warnings, message)
 	}
 }
+
+var errBudget = errors.New("已达票源调用上限")
 
 type mcpText struct{ Text string }
 
@@ -65,12 +85,32 @@ func (p *MCPProvider) texts(ctx context.Context, name string, args any) ([]mcpTe
 	if inv == nil {
 		return nil, errors.New("未连接")
 	}
-	if s, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
-		budget, _ := ctx.Value(callBudgetKey{}).(*atomic.Int32)
-		if s.calls >= maxProviderCalls || budget != nil && budget.Add(1) > maxProviderCalls {
-			return nil, errors.New("已达到本次票源查询上限")
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if b, ok := ctx.Value(callBudgetKey{}).(*budget); ok {
+		select {
+		case b.slots <- struct{}{}:
+			defer func() { <-b.slots }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
-		s.calls++
+		select {
+		case providerSlots <- struct{}{}:
+			defer func() { <-providerSlots }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		if s, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
+			s.mu.Lock()
+			if b.used.Add(1) > b.limit {
+				s.stats.Limited = true
+				s.mu.Unlock()
+				return nil, errBudget
+			}
+			s.stats.Calls++
+			s.mu.Unlock()
+		}
 	}
 	data, err := json.Marshal(args)
 	if err != nil {
@@ -80,6 +120,14 @@ func (p *MCPProvider) texts(ctx context.Context, name string, args any) ([]mcpTe
 	defer cancel()
 	raw, err := inv.InvokableRun(ctx, string(data))
 	if err != nil {
+		if ctx.Err() != nil {
+			if s, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
+				s.mu.Lock()
+				s.stats.Limited = true
+				s.mu.Unlock()
+			}
+			return nil, errors.New("请求超时或取消")
+		}
 		return nil, errors.New("请求失败")
 	}
 	var envelope struct {
@@ -125,37 +173,57 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 		return nil, errors.New("后端未加载铁路工具")
 	}
 	a, b := q.Origin.Name, q.Destination.Name
-	if s.codes["rail:"+a] == "" || s.codes["rail:"+b] == "" {
+	s.mu.Lock()
+	from, to := s.codes[a], s.codes[b]
+	s.mu.Unlock()
+	if from == "" || to == "" {
 		var codes map[string]struct {
 			Code string `json:"station_code"`
 		}
 		if err := p.call(ctx, "get-station-code-of-citys", map[string]string{"citys": a + "|" + b}, &codes); err != nil {
 			return nil, err
 		}
+		s.mu.Lock()
 		for _, n := range []string{a, b} {
-			s.codes["rail:"+n] = codes[n].Code
-			if s.codes["rail:"+n] == "" {
-				s.codes["rail:"+n] = n
+			s.codes[n] = codes[n].Code
+			if s.codes[n] == "" {
+				s.codes[n] = n
 			}
 		}
+		from, to = s.codes[a], s.codes[b]
+		s.mu.Unlock()
 	}
 	var rows []railQuote
-	err := p.call(ctx, "get-tickets", map[string]any{"date": q.Date.Format(time.DateOnly), "fromStation": s.codes["rail:"+a], "toStation": s.codes["rail:"+b], "format": "json"}, &rows)
+	err := p.call(ctx, "get-tickets", map[string]any{"date": q.Date.Format(time.DateOnly), "fromStation": from, "toStation": to, "format": "json"}, &rows)
 	if err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	s.stats.RailRows += len(rows)
+	s.mu.Unlock()
 	var legs []Leg
 	for _, r := range rows {
+		offered := false
 		fare := 0
 		seat := ""
 		for _, price := range r.Prices {
 			n := fmt.Sprint(price.Num)
 			qty, _ := strconv.Atoi(n)
 			fen := int(math.Round(price.Price * 100))
-			if seatAllowed(s.seats, price.SeatName) && (n == "有" || qty > 0) && fen > 0 && (fare == 0 || fen < fare) {
+			if !(n == "有" || qty > 0) || fen <= 0 || fen > 100000000 {
+				continue
+			}
+			offered = true
+			if seatAllowed(s.seats, price.SeatName) && (fare == 0 || fen < fare) {
 				fare = fen
 				seat = price.SeatName
 			}
+		}
+		if offered && fare == 0 {
+			s.mu.Lock()
+			s.stats.Filtered++
+			s.mu.Unlock()
+			continue
 		}
 		dep, err := time.ParseInLocation("2006-01-02 15:04", q.Date.Format(time.DateOnly)+" "+r.Start, localTime)
 		hours, mins, ok := strings.Cut(r.Duration, ":")
@@ -172,107 +240,32 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 	}
 	return legs, nil
 }
-func (p *MCPProvider) airport(ctx context.Context, c City, s *sourceState) (string, error) {
-	if code, ok := s.codes["air:"+c.ID]; ok {
-		return code, nil
-	}
-	var response struct {
-		AirPortInformationList []struct{ CityCode, CityName, CountryCode string }
-	}
-	if err := p.call(ctx, "searchAirports", map[string]string{"keyword": c.Name}, &response); err != nil {
-		return "", err
-	}
-	code := ""
-	for _, item := range response.AirPortInformationList {
-		if !slices.Contains([]string{"CN", "HK", "MO", "TW"}, item.CountryCode) {
-			continue
-		}
-		if len(item.CityCode) == 3 && (strings.EqualFold(strings.ReplaceAll(item.CityName, " ", ""), c.pinyin) || strings.TrimSuffix(item.CityName, "市") == strings.TrimSuffix(c.Name, "市")) {
-			code = item.CityCode
-			break
-		}
-	}
-	s.codes["air:"+c.ID] = code
-	return code, nil
-}
-
-type airQuote struct {
-	TotalAdultPrice float64
-	Currency        string
-	FromSegments    []struct{ FlightNumber, DepTime, ArrTime, DepAirport, ArrAirport, StopCities string }
-}
-
-func localStamp(value string) time.Time {
-	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04"} {
-		if t, err := time.ParseInLocation(layout, value, localTime); err == nil {
-			return t
-		}
-	}
-	return time.Time{}
-}
-func (p *MCPProvider) flight(ctx context.Context, q QuoteQuery, s *sourceState) ([]Leg, error) {
-	if p.tools["searchFlights"] == nil && p.tools["getFlightPriceByCities"] != nil {
-		return p.variFlight(ctx, q)
-	}
-	if p.tools["searchFlights"] == nil {
-		return nil, errors.New("未连接")
-	}
-	a, err := p.airport(ctx, q.Origin, s)
-	if err != nil {
-		return nil, err
-	}
-	b, err := p.airport(ctx, q.Destination, s)
-	if err != nil {
-		return nil, err
-	}
-	if a == "" || b == "" {
-		return nil, errors.New("未匹配到所选城市的机场")
-	}
-	var response struct{ FlightInformationList []airQuote }
-	err = p.call(ctx, "searchFlights", map[string]any{"adultNumber": 1, "childNumber": 0, "cabinGrade": "ECONOMY", "tripType": "ONE_WAY", "fromCity": a, "toCity": b, "fromDate": q.Date.Format(time.DateOnly)}, &response)
-	if err != nil {
-		return nil, err
-	}
-	var legs []Leg
-	for _, r := range response.FlightInformationList {
-		if len(r.FromSegments) != 1 || r.TotalAdultPrice <= 0 || r.Currency != "CNY" {
-			continue
-		}
-		seg := r.FromSegments[0]
-		if seg.StopCities != "" {
-			continue
-		}
-		legs = append(legs, Leg{ID: seg.FlightNumber, Source: "RollingGo", Seat: "经济舱", Mode: Flight, From: Terminal{ID: seg.DepAirport, Name: seg.DepAirport, Point: airportPoints[seg.DepAirport], City: q.Origin.ID}, To: Terminal{ID: seg.ArrAirport, Name: seg.ArrAirport, Point: airportPoints[seg.ArrAirport], City: q.Destination.ID}, Departs: localStamp(seg.DepTime), Arrives: localStamp(seg.ArrTime), FareFen: int(math.Round(r.TotalAdultPrice * 100))})
-	}
-	return legs, nil
-}
 func (p *MCPProvider) Search(ctx context.Context, q QuoteQuery) ([]Leg, error) {
 	s, _ := ctx.Value(sourceKey{}).(*sourceState)
 	if s == nil {
 		s = &sourceState{codes: map[string]string{}}
 	}
-	var result []Leg
+	var rail, flights []Leg
+	var railErr, flightErr error
+	var wg sync.WaitGroup
 	if s.transport != Flight {
-		legs, err := p.rail(ctx, q, s)
-		if err != nil {
-			s.warn("12306：" + err.Error())
-		}
-		result = append(result, legs...)
+		wg.Go(func() { rail, railErr = p.rail(ctx, q, s) })
 	}
 	if s.transport != Rail {
-		legs, err := p.flight(ctx, q, s)
-		if len(legs) == 0 && p.tools["searchFlights"] != nil && p.tools["getFlightPriceByCities"] != nil {
-			if err != nil {
-				s.warn("RollingGo：" + err.Error())
-			}
-			legs, err = p.variFlight(ctx, q)
+		if (q.Origin.iata != "" && q.Destination.iata != "") || s.origin == q.Origin.ID && s.destination == q.Destination.ID || s.origin == "" {
+			flights, flightErr = p.variFlight(ctx, q)
 		}
-		if err != nil {
-			s.warn("航班票源：" + err.Error())
-		}
-		result = append(result, legs...)
 	}
-	return result, ctx.Err()
+	wg.Wait()
+	for i, err := range []error{railErr, flightErr} {
+		if err != nil && !errors.Is(err, errBudget) {
+			s.mu.Lock()
+			s.stats.Failures++
+			s.mu.Unlock()
+			s.warn([]string{"12306：", "飞常准："}[i] + err.Error())
+		}
+	}
+	return append(rail, flights...), ctx.Err()
 }
 
 type LiveConnector struct{ Places *mapsearch.Service }
@@ -301,7 +294,8 @@ func (c LiveConnector) Locate(ctx context.Context, t Terminal, mode Transport) T
 		t.Point = point
 		return t
 	}
-	if len(s.points) >= 20 {
+	if len(s.points) >= 32 {
+		s.stats.Limited = true
 		return t
 	}
 	city, ok := findCity(t.City)

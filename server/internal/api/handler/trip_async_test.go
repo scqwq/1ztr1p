@@ -144,6 +144,12 @@ func TestTripAsyncGeneratesPhaseSummaries(t *testing.T) {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusAccepted, rec.Body.String())
 	}
 	body := waitForTripAsyncStatus(t, router, "/async/"+asyncID, "succeeded")
+	// Phase summaries are published independently of the terminal status.
+	deadline := time.Now().Add(time.Second)
+	for len(body.Data.PhaseSummaries) < 4 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		body = waitForTripAsyncStatus(t, router, "/async/"+asyncID, "succeeded")
+	}
 	if body.Data.CurrentSummary != "已形成当前阶段的行程摘要。" {
 		t.Fatalf("current summary = %q", body.Data.CurrentSummary)
 	}
@@ -335,9 +341,9 @@ type tripAsyncTestResponse struct {
 func waitForTripAsyncStatus(t *testing.T, router *gin.Engine, path string, want string) tripAsyncTestResponse {
 	t.Helper()
 
-	var body tripAsyncTestResponse
 	deadline := time.Now().Add(time.Second)
 	for {
+		var body tripAsyncTestResponse
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		router.ServeHTTP(rec, req)

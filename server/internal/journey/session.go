@@ -55,7 +55,7 @@ func (s *TicketSession) search(ctx context.Context, req Request, fallback bool) 
 		return Result{}, errors.New("本轮查票次数已达上限")
 	}
 	s.searches++
-	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, SearchTimeout)
 	defer cancel()
 	result, err := s.Planner.Search(ctx, req)
 	if err != nil {

@@ -192,13 +192,16 @@ func (h *WorkspaceHandler) Assist(c *gin.Context) {
 	}
 	switch in.Mode {
 	case "all":
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 75*time.Second)
 		defer cancel()
 		summary := h.Planner.SearchItinerary(ctx, r.Workspace)
+		for i := range summary.Segments {
+			h.Planner.Publish(owner, &summary.Segments[i].Result)
+		}
 		writeSuccess(c, 200, PlanningReply{Itinerary: &summary})
 		return
 	case "route":
-		h.assistRoute(c, r, in)
+		h.assistRoute(c, owner, r, in)
 		return
 	case "city", "chat":
 	default:
