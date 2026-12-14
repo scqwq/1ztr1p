@@ -70,6 +70,11 @@ func (t *cachedInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON 
 	}
 
 	toolName := t.toolName(ctx)
+	// Live inventory must not inherit an older conversation quote or retry outside the planner budget.
+	switch toolName {
+	case "get-tickets", "get-interline-tickets", "getFlightPriceByCities", "getTicketPriceCalendar", "getHotelDetail", "searchHotels":
+		return t.tool.InvokableRun(ctx, argumentsInJSON, opts...)
+	}
 	if toolName == "" || toolName == "write_plan" || toolName == "validate_ticket_plan" || toolName == "search_direct_tickets" || toolName == "find_split_ticket_plans" {
 		return t.tool.InvokableRun(ctx, argumentsInJSON, opts...)
 	}

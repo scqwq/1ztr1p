@@ -29,18 +29,38 @@ func TestRuntimeToolPermissions(t *testing.T) {
 		var expected []string
 		switch role {
 		case "city":
-			expected = []string{"city-search", "get-weather", "weather-forecast", "maps_direction_walking", "searchHotels", "propose_visit_changes", "estimate_local_travel"}
+			expected = []string{"city-search", "get-weather", "weather-forecast", "maps_direction_walking", "searchHotels", "searchTicketProducts", "propose_visit_changes", "estimate_local_travel"}
 		case "route":
 			expected = []string{"city-search", "get-weather", "weather-forecast", "write_plan", "search_direct_tickets", "find_split_ticket_plans", "validate_ticket_plan", "maps_direction_walking"}
 		case "chat", "workspace", "json":
 			required := map[string]string{"chat": GenUIToolName, "workspace": "propose_journey", "json": JSONOutputToolName}
-			if len(selected) != len(catalog)-2 || !slices.Contains(names, required[role]) {
+			if len(selected) != len(catalog)-4 || slices.Contains(names, "searchFlights") || !slices.Contains(names, "searchTicketProducts") || !slices.Contains(names, required[role]) {
 				t.Fatalf("%s tool set %v", role, names)
 			}
 			continue
 		}
 		if !slices.Equal(names, expected) {
 			t.Fatalf("%s exposed %v", role, names)
+		}
+	}
+}
+
+func TestAttractionAndHotelPermissions(t *testing.T) {
+	for _, name := range append(slices.Clone(hotelQueries), attractionQueries...) {
+		for _, role := range []string{"chat", "workspace", "json", "city", "route"} {
+			tool := &providerTool{catalogFakeTool{name}, rollingGoHotelName}
+			if allowedTool(role, tool) != (role != "route") {
+				t.Fatalf("%s: %s", role, name)
+			}
+			tool.source = variFlightName
+			if allowedTool(role, tool) {
+				t.Fatalf("%s allowed spoofed %s", role, name)
+			}
+		}
+	}
+	for _, name := range []string{"bookTicket", "get-tickets", "searchFlights", "getFlightPriceByCities"} {
+		if allowedTool("chat", &providerTool{catalogFakeTool{name}, rollingGoHotelName}) {
+			t.Fatal(name)
 		}
 	}
 }
@@ -72,6 +92,12 @@ func TestWebAndAgentSharePlanner(t *testing.T) {
 	plan := out["plans"].([]TicketPlan)[0]
 	if plan.TotalPriceCNY*100 != float64(web.Options[0].FareFen) || r.BudgetFen != 40000 {
 		t.Fatalf("different offers: %+v", out)
+	}
+	other := web.Options[0]
+	other.Legs = slices.Clone(other.Legs)
+	other.Legs[0].To.ID = "other"
+	if asPlan(other).PlanID == plan.PlanID {
+		t.Fatal("station-specific plans need distinct IDs")
 	}
 	check, err := ValidateTicketPlan(ctx, ValidateTicketPlanParams{Plan: plan})
 	if err != nil || check["valid"] != true {

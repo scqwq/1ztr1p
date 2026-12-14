@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -97,6 +98,8 @@ func ToolsCatalog(cache database.ToolResultCache, agentCfg config.AgentConfig, e
 	toolsCatalog := make([]tool.BaseTool, 0, len(baseTools)+len(mcpTools)+len(externalTools))
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, baseTools, logger)
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, mcpTools, logger)
+	// Check provider identity before deduplicating names or sharing tools with the Go planner.
+	externalTools = slices.DeleteFunc(externalTools, func(t tool.BaseTool) bool { return !allowedTool("chat", t) })
 	toolsCatalog = appendUniqueTools(context.Background(), toolsCatalog, externalTools, logger)
 	sources := make([]string, len(toolsCatalog))
 	for i, t := range toolsCatalog {

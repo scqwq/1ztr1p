@@ -129,7 +129,6 @@ type externalMCPServer struct {
 func externalMCPServers(cfg config.ExternalMCPConfig) []externalMCPServer {
 	return []externalMCPServer{
 		{name: rollingGoHotelName, url: strings.TrimSpace(cfg.RollingGoHotelMCPURL), key: strings.TrimSpace(cfg.RollingGoKey)},
-		{name: rollingGoFlightName, url: strings.TrimSpace(cfg.RollingGoFlightMCPURL), key: strings.TrimSpace(cfg.RollingGoFlightKey)},
 		{name: variFlightName, url: strings.TrimSpace(cfg.VariFlightMCPURL), key: strings.TrimSpace(cfg.VariFlightAPIKey)},
 		{name: amapName, url: strings.TrimSpace(cfg.AmapMCPURL), key: strings.TrimSpace(cfg.AmapMapsAPIKey)},
 	}

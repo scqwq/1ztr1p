@@ -43,7 +43,7 @@ If the request is underspecified, ask only the minimum clarifying question neede
 		{
 			Name:        TripPlanningSkill,
 			EinoSkill:   "travel-trip-planning",
-			Description: "Plan a trip around destination, dates, transport, weather, and itinerary flow.",
+			Description: "Plan daily visits, attraction admission, ticket calendars, reservations, dates and itinerary flow.",
 			Prompt: `Act as a trip planner.
 Identify destination, time window, traveler preferences, trip goals, travel style, and must-have constraints.
 Use the lightest viable planning workflow: clarify only the missing inputs that materially change the plan, then turn the request into a realistic itinerary or planning outline.
@@ -52,8 +52,8 @@ Treat weather as a light adjustment signal rather than a hard itinerary backbone
 			ToolStrategy: []string{
 				"When destination-specific data is needed, use city-search before weather tools or other location-dependent tools.",
 				"When weather could affect timing, outdoor activities, or packing, check get-weather or weather-forecast and use the result mainly for light output-stage adjustments unless the weather risk is extreme.",
-				"When intercity rail choices are central to the itinerary, use write_plan and the ticket planning tools to structure the decision, and use 12306 MCP data when available for live candidates.",
-				"When hotel or flight decisions depend on live supply, rely on optional MCP tools if available and clearly surface uncertainty if they are not.",
+				"Only use tools granted to this role. For paid attractions, check RollingGo products, dated inventory and package rules as needed. Add verified admission to the stop cost.",
+				"Use only bound lodging tools for hotel choices. Preserve booked transport.",
 				"If weather, rail, aviation, hotel, or location tools fail to load, time out, or return unusable data, explicitly say what failed, apologize briefly, and keep the itinerary at a clearly labeled best-effort level.",
 			},
 			OutputRequirements: []string{
@@ -122,9 +122,9 @@ When several options are close enough in overall value, do not force a fake sing
 			ToolStrategy: []string{
 				"When the user is choosing between train and flight, check availability or relevant travel constraints before recommending one.",
 				"When station or airport transfer burden matters, surface that explicitly in the comparison.",
-				"For rail-heavy decisions, use write_plan and the ticket planning tools, supplemented by 12306 MCP tools when live data is available.",
+				"Use write_plan and the shared ticket planner for rail and flights.",
 				"When weather could affect airport operations or long transfers, use city-search plus weather tools and reflect the reliability impact.",
-				"For live flight or airport data, rely on the aviation MCP tools when available and clearly mark uncertainty otherwise.",
+				"Use the ticket planner for flight quotes. Disclose missing sources.",
 				"If transport, aviation, rail, weather, or transfer-related tools fail to load, time out, or return unusable data, explicitly describe the failure, apologize briefly, and continue with a clearly labeled comparison based on general travel logic.",
 			},
 			OutputRequirements: []string{
@@ -153,11 +153,11 @@ When live ticket data is needed, gather the user's hard constraints, search cand
 If the request is underspecified, ask only the minimum follow-up questions needed to avoid building the wrong ticket-search strategy.
 Treat time cost as part of value, not just fare cost, and when several route structures are genuinely similar, present multiple near-frontier options instead of forcing one winner.`,
 			ToolStrategy: []string{
-				"When rail or mixed rail plans are relevant, use write_plan first, then the ticket planning tools such as search_direct_tickets, find_split_ticket_plans, and validate_ticket_plan.",
-				"When live rail availability is needed, use optional 12306 MCP tools first and normalize candidates before recommendation.",
-				"When live flight or airport-side access is relevant, use aviation MCP tools when available and explicitly call out uncertainty when they are not.",
+				"When rail or flight plans are relevant, use write_plan first, then the ticket planning tools such as search_direct_tickets, find_split_ticket_plans, and validate_ticket_plan.",
+				"Use the shared Go planner for 12306 and VariFlight. Never use attraction products for intercity travel.",
+				"Only use assigned tools and report missing live sources.",
 				"When the user cares about a specific place inside the arrival city, reason about airport and station distance to that place, likely taxi convenience, and whether airport-adjacent rail or metro access materially changes the result.",
-				"When stopover travel involves lodging or overnight transfer strategy, coordinate with hotel-selection skill logic instead of reasoning about hotel convenience in isolation.",
+				"Only use lodging locations supplied for door-to-door travel. Leave hotel selection to city planning.",
 				"If ticket, aviation, weather, hotel-coordination, or validation tools fail to load, time out, or return unusable data, explicitly say what failed, apologize briefly, and switch to a clearly labeled best-effort structural recommendation.",
 			},
 			OutputRequirements: []string{

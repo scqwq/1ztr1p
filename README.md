@@ -77,7 +77,7 @@ Remove-Item Env:RAIL_MCP_INTEGRATION
 
 在项目根目录的 `.env` 中填写你要启用的服务。飞常准填 `VARIFLIGHT_API_KEY`，高德 MCP 填 `AMAP_MAPS_API_KEY`。两者的默认地址是各自的官方 MCP。高德 REST 地点接口另读 `AMAP_API_KEY`。
 
-RollingGo 酒店继续读 `ROLLINGGO_KEY`。航班需要服务方提供已开通的 `ROLLINGGO_FLIGHT_MCP_URL` 和 `ROLLINGGO_FLIGHT_KEY`。Key 留空时会跳过该服务，日志用 `mcp_ready`、`mcp_skipped` 和 `mcp_unavailable` 显示连接状态。
+RollingGo 酒店和景点门票共用 ROLLINGGO_KEY。航班报价仅使用飞常准 VARIFLIGHT_API_KEY。RollingGo Flight 已停用，保留的地址和密钥不会触发连接。
 
 填好后用 PowerShell 在 `server/` 检查每个已配置服务能否返回 MCP 工具清单：
 

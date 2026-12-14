@@ -73,6 +73,12 @@ func TestExternalMCPUsesProviderCredentials(t *testing.T) {
 	}
 	defer cleanup()
 	for _, route := range routes {
+		if route.path == "/flight" {
+			if flightRequests.Load() != 0 || countToolsByName(t, tools, route.tool) != 0 {
+				t.Fatal("disabled endpoint contacted")
+			}
+			continue
+		}
 		if countToolsByName(t, tools, route.tool) != 1 {
 			t.Errorf("%s was not registered", route.tool)
 		}

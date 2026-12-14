@@ -39,9 +39,32 @@ func (t compactTool) InvokableRun(ctx context.Context, args string, opts ...tool
 	}
 	return raw + "\n[结果已截取，仅使用完整记录]", nil
 }
+
+var hotelQueries = []string{"getHotelDetail", "getHotelSearchTags", "getHotelStaticInfo", "searchHotels"}
+var attractionQueries = []string{"searchTicketProducts", "searchTicketDestinations", "getTicketProductDetail", "getTicketPriceCalendar", "getTicketPackageDetail", "getTicketExtraInfoRules"}
+var aviationQueries = []string{"searchFlightsByDepArr", "searchFlightsByNumber", "getFlightTransferInfo", "flightHappinessIndex", "getRealtimeLocationByAnum", "getTodayDate", "getFutureWeatherByAirport", "searchFlightItineraries", "getFlightPriceByCities"}
+
 func allowedTool(role string, t tool.BaseTool) bool {
 	name := toolInfoName(context.Background(), t)
-	if role == "chat" || role == "workspace" || role == "json" {
+	general := role == "chat" || role == "workspace" || role == "json"
+	if remote, ok := t.(*providerTool); ok {
+		switch remote.source {
+		case rollingGoHotelName:
+			return (general || role == "city") && (slices.Contains(hotelQueries, name) || slices.Contains(attractionQueries, name))
+		case variFlightName:
+			return general && slices.Contains(aviationQueries, name)
+		case amapName:
+			if !general && role != "city" && role != "route" {
+				return false
+			}
+			return slices.Contains([]string{"maps_direction_bicycling", "maps_direction_driving", "maps_direction_transit_integrated", "maps_direction_walking", "maps_distance", "maps_geo", "maps_regeocode", "maps_around_search", "maps_search_detail", "maps_text_search", "maps_weather"}, name) && (role != "route" || name != "maps_weather")
+		}
+		return false
+	}
+	if general {
+		if slices.Contains(attractionQueries, name) || slices.Contains(hotelQueries, name) || slices.Contains(aviationQueries, name) {
+			return false
+		}
 		switch name {
 		case GenUIToolName:
 			return role == "chat"
@@ -53,15 +76,6 @@ func allowedTool(role string, t tool.BaseTool) bool {
 		return true
 	}
 	if role != "city" && role != "route" {
-		return false
-	}
-	if remote, ok := t.(*providerTool); ok {
-		switch remote.source {
-		case amapName:
-			return slices.Contains([]string{"maps_direction_bicycling", "maps_direction_driving", "maps_direction_transit_integrated", "maps_direction_walking", "maps_distance", "maps_geo", "maps_regeocode", "maps_around_search", "maps_search_detail", "maps_text_search", "maps_weather"}, name)
-		case rollingGoHotelName:
-			return role == "city" && slices.Contains([]string{"getHotelDetail", "getHotelSearchTags", "getHotelStaticInfo", "searchHotels"}, name)
-		}
 		return false
 	}
 	switch name {

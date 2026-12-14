@@ -76,7 +76,7 @@ type DynamicSkillLoaderConfig struct {
 
 type ExternalMCPConfig struct {
 	RollingGoKey          string
-	RollingGoFlightKey    string
+	RollingGoFlightKey    string // Reserved for configuration compatibility. No active adapter.
 	RollingGoHotelMCPURL  string
 	RollingGoFlightMCPURL string
 	VariFlightMCPURL      string

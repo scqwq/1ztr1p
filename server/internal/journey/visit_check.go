@@ -140,6 +140,9 @@ func (c CityContext) Review() VisitReview {
 		var previousEnd time.Time
 		for _, place := range d.Stops {
 			r.KnownCost += place.Cost
+			if place.Cost == 0 {
+				r.warn("未填费用的地点不计入合计，是否收费待核实")
+			}
 			begin, finish := parseClock(d.Date, place.Start), parseClock(d.Date, place.End)
 			open, closeAt := parseClock(d.Date, place.Open), parseClock(d.Date, place.Close)
 			if place.Closed {
