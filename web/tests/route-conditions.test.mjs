@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { explicitFields, routeValues, changedFields, describeConditions } from "../route-conditions.js";
+import {
+  explicitFields,
+  routeValues,
+  changedFields,
+  describeConditions,
+  describeWindows,
+  stayLabel,
+} from "../route-conditions.js";
 
 test("unchecked choices remain explicit while untouched defaults remain editable", () => {
   assert.deepEqual([...explicitFields({ transfer: false, order: "value", max_transfers: 1 }, 40)], []);
@@ -48,4 +55,40 @@ test("clearing prior constraints and switching to direct round trips zero and fa
   assert.deepEqual(direct.boundaries, []);
   assert.deepEqual(direct.area, []);
   assert.equal(direct.hour_value, 0);
+});
+
+test("overnight search keeps the stay and ordered clock bounds when applied", () => {
+  const first = {
+    depart_from: "18:00",
+    depart_to: "23:59",
+    arrive_from: "06:00",
+    arrive_to: "09:59",
+    overnight: true,
+    seats: ["卧铺"],
+  };
+  const a = routeValues({
+    mode: "transfer",
+    via: "beijing",
+    dates: ["2026-12-26"],
+    transport: "rail",
+    extended_stay: true,
+    seats: ["卧铺"],
+    min_wait: 240,
+    max_wait: 720,
+    leg_windows: [first, { ...first, depart_from: "16:00" }],
+  });
+  assert.equal(a.max_transfers, 1);
+  assert.equal(a.extended_stay, true);
+  assert.equal(stayLabel(240, 720), "4–12 小时");
+  assert.match(
+    describeConditions(a, () => "北京"),
+    /北京停留 4–12 小时/,
+  );
+  assert.match(describeWindows(a)[1], /16:00–23:59，次日到 06:00–09:59/);
+  assert.deepEqual(changedFields(a, routeValues({ ...a, mode: "transfer", dates: [a.date] })), []);
+  assert.ok(explicitFields(a, 40).has("leg_windows"));
+  assert.equal(
+    routeValues({ mode: "transfer", dates: [a.date], leg_windows: [], max_transfers: 2 }).max_transfers,
+    2,
+  );
 });

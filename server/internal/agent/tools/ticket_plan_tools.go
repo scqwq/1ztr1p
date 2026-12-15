@@ -23,30 +23,32 @@ const (
 )
 
 type TicketPlanConstraints struct {
-	AllowTransfer      bool              `json:"allow_transfer,omitempty" jsonschema_description:"User explicitly allows connections. Use direct_only for direct only."`
-	PreferredVia       string            `json:"preferred_via,omitempty" jsonschema_description:"Optional transfer city for 最好 or 优先. Use via for a required city."`
-	PreferredSeats     []string          `json:"preferred_seats,omitempty" jsonschema_description:"Preferred seat classes. Keep other classes as alternatives."`
-	PreferAirRail      bool              `json:"prefer_air_rail,omitempty" jsonschema_description:"Prefer mixed rail and flight connections."`
-	ClearFields        []string          `json:"clear_fields,omitempty" jsonschema_description:"Only fields explicitly removed in this message: transport, budget_fen, seats, via, area, max_transfers, min_wait, max_wait, luggage, avoid_early, prefer_direct, prefer_air_rail, earliest, latest, hour_value."`
-	Via                string            `json:"via,omitempty"`
-	Boundaries         []string          `json:"boundaries,omitempty"`
-	Order              string            `json:"order,omitempty"`
-	Transport          journey.Transport `json:"transport,omitempty"`
-	HourValue          int               `json:"hour_value,omitempty"`
-	Luggage            bool              `json:"luggage,omitempty"`
-	AvoidEarly         bool              `json:"avoid_early,omitempty"`
-	DirectOnly         bool              `json:"direct_only,omitempty"`
-	Origin             string            `json:"origin,omitempty" jsonschema_description:"Departure station or city"`
-	Destination        string            `json:"destination,omitempty" jsonschema_description:"Arrival station or city"`
-	TravelDate         string            `json:"travel_date,omitempty" jsonschema_description:"Travel date in YYYY-MM-DD format"`
-	EarliestDeparture  string            `json:"earliest_departure,omitempty" jsonschema_description:"Earliest acceptable departure time"`
-	LatestArrival      string            `json:"latest_arrival,omitempty" jsonschema_description:"Latest acceptable arrival time"`
-	SeatTypes          []string          `json:"seat_types,omitempty" jsonschema_description:"Acceptable seat types"`
-	MaxTransfers       int               `json:"max_transfers,omitempty" jsonschema_description:"Maximum allowed transfer count"`
-	MaxBudgetCNY       float64           `json:"max_budget_cny,omitempty" jsonschema_description:"Maximum total ticket budget in CNY"`
-	MinTransferMinutes int               `json:"min_transfer_minutes,omitempty" jsonschema_description:"Minimum safe transfer window in minutes"`
-	MaxTransferMinutes int               `json:"max_transfer_minutes,omitempty" jsonschema_description:"Maximum acceptable transfer wait in minutes"`
-	PreferDirect       bool              `json:"prefer_direct,omitempty" jsonschema_description:"Whether direct trains should be preferred when feasible"`
+	ExtendedStay       bool                `json:"extended_stay,omitempty" jsonschema_description:"Only when the user wants a deliberate stay at the required via city, up to 24 hours. Half day means 240-720 minutes."`
+	LegWindows         []journey.LegWindow `json:"leg_windows,omitempty" jsonschema_description:"One item per ride in order. Beijing time HH:MM depart_from, depart_to, arrive_from, arrive_to. overnight requires next-day arrival. Use seats [卧铺] for any sleeper."`
+	AllowTransfer      bool                `json:"allow_transfer,omitempty" jsonschema_description:"User explicitly allows connections. Use direct_only for direct only."`
+	PreferredVia       string              `json:"preferred_via,omitempty" jsonschema_description:"Optional transfer city for 最好 or 优先. Use via for a required city."`
+	PreferredSeats     []string            `json:"preferred_seats,omitempty" jsonschema_description:"Preferred seat classes. Keep other classes as alternatives."`
+	PreferAirRail      bool                `json:"prefer_air_rail,omitempty" jsonschema_description:"Prefer mixed rail and flight connections."`
+	ClearFields        []string            `json:"clear_fields,omitempty" jsonschema_description:"Only fields explicitly removed in this message: transport, budget_fen, seats, via, area, max_transfers, min_wait, max_wait, luggage, avoid_early, prefer_direct, prefer_air_rail, earliest, latest, hour_value, extended_stay, leg_windows."`
+	Via                string              `json:"via,omitempty"`
+	Boundaries         []string            `json:"boundaries,omitempty"`
+	Order              string              `json:"order,omitempty"`
+	Transport          journey.Transport   `json:"transport,omitempty"`
+	HourValue          int                 `json:"hour_value,omitempty"`
+	Luggage            bool                `json:"luggage,omitempty"`
+	AvoidEarly         bool                `json:"avoid_early,omitempty"`
+	DirectOnly         bool                `json:"direct_only,omitempty"`
+	Origin             string              `json:"origin,omitempty" jsonschema_description:"Departure station or city"`
+	Destination        string              `json:"destination,omitempty" jsonschema_description:"Arrival station or city"`
+	TravelDate         string              `json:"travel_date,omitempty" jsonschema_description:"Travel date in YYYY-MM-DD format"`
+	EarliestDeparture  string              `json:"earliest_departure,omitempty" jsonschema_description:"Earliest acceptable departure time"`
+	LatestArrival      string              `json:"latest_arrival,omitempty" jsonschema_description:"Latest acceptable arrival time"`
+	SeatTypes          []string            `json:"seat_types,omitempty" jsonschema_description:"Acceptable seat types"`
+	MaxTransfers       int                 `json:"max_transfers,omitempty" jsonschema_description:"Maximum allowed transfer count"`
+	MaxBudgetCNY       float64             `json:"max_budget_cny,omitempty" jsonschema_description:"Maximum total ticket budget in CNY"`
+	MinTransferMinutes int                 `json:"min_transfer_minutes,omitempty" jsonschema_description:"Minimum safe transfer window in minutes"`
+	MaxTransferMinutes int                 `json:"max_transfer_minutes,omitempty" jsonschema_description:"Maximum acceptable transfer wait in minutes"`
+	PreferDirect       bool                `json:"prefer_direct,omitempty" jsonschema_description:"Whether direct trains should be preferred when feasible"`
 }
 
 type TicketPlanStep struct {
@@ -181,7 +183,9 @@ func FindSplitTicketPlans(ctx context.Context, p FindSplitTicketPlansParams) (ma
 	if p.MaxTransfers > 0 {
 		c.MaxTransfers = p.MaxTransfers
 	}
-	if c.MaxTransfers == 0 {
+	if c.ExtendedStay {
+		c.MaxTransfers = 1
+	} else if c.MaxTransfers == 0 {
 		c.MaxTransfers = 2
 	}
 	return searchTickets(ctx, c, journey.ModeTransfer, p.CandidateTickets, p.Limit)
@@ -302,6 +306,8 @@ func wall(value, date string) string {
 func (c TicketPlanConstraints) patch() journey.Request {
 	req := journey.Request{Origin: ticketCity(c.Origin), Destination: ticketCity(c.Destination), Dates: []string{c.TravelDate}, Earliest: wall(c.EarliestDeparture, c.TravelDate), Latest: wall(c.LatestArrival, c.TravelDate), Order: c.Order, HourValue: c.HourValue, Transport: c.Transport, Via: ticketCity(c.Via)}
 	req.Preferences = journey.Preferences{BudgetFen: int(math.Round(c.MaxBudgetCNY * 100)), Seats: c.SeatTypes, MaxTransfers: c.MaxTransfers, MinWait: c.MinTransferMinutes, MaxWait: c.MaxTransferMinutes, PreferDirect: c.PreferDirect, Luggage: c.Luggage, AvoidEarly: c.AvoidEarly}
+	req.ExtendedStay = c.ExtendedStay
+	req.LegWindows = c.LegWindows
 	req.PreferredVia = ticketCity(c.PreferredVia)
 	req.PreferAirRail = c.PreferAirRail
 	req.PreferredSeats = c.PreferredSeats
@@ -407,7 +413,7 @@ func ValidateTicketPlan(ctx context.Context, p ValidateTicketPlanParams) (map[st
 	c := p.Constraints
 	r := c.patch()
 	r.Mode = journey.ModeDirect
-	if c.MaxTransfers > 0 {
+	if c.MaxTransfers > 0 || c.ExtendedStay || len(c.LegWindows) > 1 {
 		r.Mode = journey.ModeTransfer
 	}
 	legs := asLegs(p.Plan.Legs, c.TravelDate)

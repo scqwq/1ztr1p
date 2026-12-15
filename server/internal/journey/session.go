@@ -46,6 +46,13 @@ func (s *TicketSession) search(ctx context.Context, req Request, fallback bool) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Bound != nil {
+		if fallback && !s.planned && s.planError == nil && s.Policy != nil && s.Policy.stay != nil {
+			merged, err := s.Policy.merge(*s.Bound, Request{}, nil)
+			if err != nil {
+				return Result{}, ValidationError{err}
+			}
+			*s.Bound = merged
+		}
 		if s.planError != nil {
 			return Result{}, ValidationError{s.planError}
 		}
@@ -109,6 +116,9 @@ func (s *TicketSession) Refine(extra Request, clear ...string) (Request, error) 
 	}
 	if s.Policy != nil {
 		r, err := s.Policy.merge(*s.Bound, extra, clear)
+		if s.Planner != nil && s.Planner.logger != nil {
+			s.Planner.logger.Info("journey_refinement", "suggested", constraintSummary(extra), "normalized_stay", s.Policy.stay != nil, "invalid", err != nil, "locked_count", len(s.Policy.Locked))
+		}
 		s.planError = err
 		if err != nil {
 			return *s.Bound, err

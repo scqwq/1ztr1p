@@ -124,6 +124,7 @@ Set `TEST_POSTGRES_DSN` to an isolated PostgreSQL database for ownership, propos
 Live checks are opt-in and call configured external services. Report live measurements separately from fixture results.
 
 - `LIVE_JOURNEY_INTEGRATION=1` enables `TestLiveJourneySources`. With it enabled, add `LIVE_JOURNEY_MATRIX=1` for six direct routes or `LIVE_JOURNEY_TRANSFER=1` for Beijing via Changsha to Nanning with station lookup.
+- `LIVE_OVERNIGHT_DATE=YYYY-MM-DD` enables `TestLiveOvernightStay` with a real model, 12306 and station lookup. Use a date with both travel days on sale. Run `TestOvernightSleeperPhrases` for deterministic fixture coverage.
 - `LIVE_ROUTE_PRIORITY=1` enables `TestLiveRoutePriority` for a form-first and language-first comparison with the configured model and live ticket services.
 - `LIVE_WORKSPACE_AGENTS=1` enables `TestLiveWorkspaceAgents` for route constraints and city planning.
 
@@ -161,6 +162,7 @@ cd server
 - Filter inventory and seat preferences before choosing the cheapest eligible quote for each ride. Deduplicate by mode, service number, both terminal codes and both timestamps. Preserve the display ID and distinct station pairs for the same train.
 - Keep ticket-provider adapters separate from route assembly, connection validation, and ranking. Use live sources only in production. Keep simulated fares and schedules confined to tests.
 - Treat a selected transfer city as required for connecting results and show direct results separately. For Web journey planning, every connection city must have its city center within or on the selected polygon. Terminal locations are used independently to estimate ground transfers. Use major hubs to shortlist candidates and rank viable results by actual quoted cost and elapsed time.
+- Keep ordinary connections within six hours. Only an explicit extended stay at a required city may use up to 24 hours. Keep independent visits separate. Validate each ordered ride window, next-day arrival and seat class in the planner and the offer checker. Filter berth categories before selecting the cheapest quote.
 - Include local ground travel and boarding buffers in air–rail connections. Preserve the selected order and departure date for each sightseeing leg. Store saved itineraries independently from ticket searches and booking availability.
 
 ### Search budgets and result pages

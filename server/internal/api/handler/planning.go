@@ -52,6 +52,7 @@ func (h *WorkspaceHandler) assistRoute(c *gin.Context, owner uint, r journey.Rec
 		prefs = *in.Preferences
 	}
 	policy := journey.NewRoutePolicy(rc.Segment, prefs, in.RespectForm)
+	policy.SetMessage(in.Message)
 	session := &journey.TicketSession{Planner: h.Planner, Bound: &rc.Request, Policy: policy}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 100*time.Second)
 	defer cancel()

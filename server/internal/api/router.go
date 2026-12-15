@@ -81,7 +81,7 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 		provider = service.JourneyProvider()
 	}
 	journeyStore := journey.NewStore(db)
-	planner := journey.NewPlanner(provider, journey.LiveConnector{Places: mapService})
+	planner := journey.NewPlanner(provider, journey.LiveConnector{Places: mapService}).WithLogger(logger)
 	if configured, ok := chatService.(interface{ SetJourneyPlanner(*journey.Planner) }); ok {
 		configured.SetJourneyPlanner(planner)
 	}

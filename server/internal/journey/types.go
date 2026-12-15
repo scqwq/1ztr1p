@@ -18,17 +18,19 @@ const (
 )
 
 type Preferences struct {
-	PreferredVia   string   `json:"preferred_via,omitempty"`
-	PreferredSeats []string `json:"preferred_seats,omitempty"`
-	PreferAirRail  bool     `json:"prefer_air_rail,omitempty"`
-	BudgetFen      int      `json:"budget_fen,omitempty"`
-	Seats          []string `json:"seats,omitempty"`
-	MaxTransfers   int      `json:"max_transfers,omitempty"`
-	MinWait        int      `json:"min_wait,omitempty"`
-	MaxWait        int      `json:"max_wait,omitempty"`
-	Luggage        bool     `json:"luggage,omitempty"`
-	PreferDirect   bool     `json:"prefer_direct,omitempty"`
-	AvoidEarly     bool     `json:"avoid_early,omitempty"`
+	ExtendedStay   bool        `json:"extended_stay,omitempty"`
+	LegWindows     []LegWindow `json:"leg_windows,omitempty"`
+	PreferredVia   string      `json:"preferred_via,omitempty"`
+	PreferredSeats []string    `json:"preferred_seats,omitempty"`
+	PreferAirRail  bool        `json:"prefer_air_rail,omitempty"`
+	BudgetFen      int         `json:"budget_fen,omitempty"`
+	Seats          []string    `json:"seats,omitempty"`
+	MaxTransfers   int         `json:"max_transfers,omitempty"`
+	MinWait        int         `json:"min_wait,omitempty"`
+	MaxWait        int         `json:"max_wait,omitempty"`
+	Luggage        bool        `json:"luggage,omitempty"`
+	PreferDirect   bool        `json:"prefer_direct,omitempty"`
+	AvoidEarly     bool        `json:"avoid_early,omitempty"`
 }
 type Request struct {
 	Preferences
@@ -84,6 +86,7 @@ type Leg struct {
 }
 
 type Connection struct {
+	ExtendedStay  bool `json:"extended_stay,omitempty"`
 	TravelMinutes int  `json:"travel_minutes"`
 	BufferMinutes int  `json:"buffer_minutes"`
 	FareFen       int  `json:"fare_fen"`
@@ -122,15 +125,19 @@ type Option struct {
 
 // SearchStats counts source rows before validation. For transfers they span all pairs and dates.
 type SearchStats struct {
-	Unavailable int  `json:"unavailable"`
-	RailRows    int  `json:"rail_rows"`
-	FlightRows  int  `json:"flight_rows"`
-	Calls       int  `json:"calls"`
-	Unique      int  `json:"unique"`
-	Filtered    int  `json:"filtered"`
-	Duplicates  int  `json:"duplicates"`
-	Failures    int  `json:"failures"`
-	Limited     bool `json:"limited"`
+	SeatFiltered int            `json:"seat_filtered,omitempty"`
+	TimeFiltered int            `json:"time_filtered,omitempty"`
+	WaitFiltered int            `json:"wait_filtered,omitempty"`
+	PairRows     map[string]int `json:"-"`
+	Unavailable  int            `json:"unavailable"`
+	RailRows     int            `json:"rail_rows"`
+	FlightRows   int            `json:"flight_rows"`
+	Calls        int            `json:"calls"`
+	Unique       int            `json:"unique"`
+	Filtered     int            `json:"filtered"`
+	Duplicates   int            `json:"duplicates"`
+	Failures     int            `json:"failures"`
+	Limited      bool           `json:"limited"`
 }
 type Result struct {
 	Snapshot  string         `json:"snapshot,omitempty"`
@@ -165,6 +172,9 @@ type route struct {
 
 func validate(req Request, draft bool) (route, error) {
 	if err := req.Preferences.Validate(); err != nil {
+		return route{}, err
+	}
+	if err := req.validatePathShape(); err != nil {
 		return route{}, err
 	}
 	if req.Mode != ModeDirect && req.Mode != ModeTransfer && req.Mode != ModeTour {

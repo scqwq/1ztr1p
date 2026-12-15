@@ -325,6 +325,29 @@ For route assistance, `respect_form` defaults to false. Natural language can rep
 
 The field names are `date`, `transport`, `order`, `hour_value`, `transfer`, `via`, `area`, `max_transfers`, `min_wait`, `max_wait`, `budget_fen`, `seats`, `earliest`, `latest`, `luggage`, `prefer_direct`, `avoid_early` and `prefer_air_rail`. The via and seats controls also cover their soft variants `preferred_via` and `preferred_seats`. The area control covers both kinds of polygon. The Markdown message and category pages use the same snapshot. Apply `search.applied` to the form only on request. Saving remains a separate workspace action.
 
+### Ordered rides and extended stays
+
+Route preferences and manual search accept two additional fields. Use the same names in `explicit_fields` to lock them.
+
+- `extended_stay` requires transfer mode, one required `via` city and a single connection. The ordinary 360-minute ceiling remains in effect otherwise. For an extended stay, `min_wait` and `max_wait` bound elapsed minutes between arrival and departure, including ground travel and boarding. The ceiling and default maximum are 1440 minutes. A half-day request defaults to 240–720 minutes. For longer visits, split the trip into separate segments.
+- `leg_windows` specifies an exact, ordered list of one to three rides. The four optional inclusive HH:MM clock limits use Beijing time. `overnight` requires arrival on the next calendar day. A leg's seats must also satisfy the overall seat constraints. The generic seat 卧铺 includes conventional and EMU berths. An explicit seat class stays exact.
+- `stats.seat_filtered` and `stats.time_filtered` describe rejected rows. `stats.wait_filtered` counts connection candidates outside the wait interval, independent of row counts. The connection carries `extended_stay` when applicable.
+
+Example request for a half-day in Beijing, with departure from Beijing after 16:00 and two morning arrivals:
+
+```json
+{
+  "origin": "dalian", "destination": "wuhan", "dates": ["2026-12-26"],
+  "mode": "transfer", "transport": "rail", "via": "beijing",
+  "extended_stay": true, "min_wait": 240, "max_wait": 720, "max_transfers": 1,
+  "seats": ["卧铺"],
+  "leg_windows": [
+    {"depart_from":"18:00","depart_to":"23:59","arrive_from":"06:00","arrive_to":"09:59","overnight":true},
+    {"depart_from":"16:00","depart_to":"23:59","arrive_from":"06:00","arrive_to":"09:59","overnight":true}
+  ]
+}
+```
+
 For ticket queries, `budget_fen` is in fen, `seats` lists allowed seat classes, `max_transfers` is one or two when connections are enabled, and `min_wait` and `max_wait` are minutes. `luggage`, `prefer_direct` and `avoid_early` affect generalized cost. The independent pricing rule and bounds are described in [ticket planning](agent-ticket-planning.md).
 
 A review lives on the serving process for up to one hour. Changing a proposal invalidates its earlier token. A stale saved revision returns HTTP 409. Confirming a sixth change in a rolling 120-second window returns HTTP 429 and `Retry-After`. PostgreSQL enforces the quota across all the user's itineraries. Manual saves and no-op confirmations do not consume it.

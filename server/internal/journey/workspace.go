@@ -227,6 +227,13 @@ func (w *Workspace) Normalize() error {
 		if p.Latest != "" && p.Earliest > p.Latest {
 			return errors.New("最晚抵达不能早于出发")
 		}
+		mode := ModeDirect
+		if p.Transfer {
+			mode = ModeTransfer
+		}
+		if err := (Request{Preferences: p.Preferences, Mode: mode, Via: p.Via}).validatePathShape(); err != nil {
+			return err
+		}
 		if err := p.Preferences.Validate(); err != nil {
 			return err
 		}
@@ -308,6 +315,8 @@ func (w Workspace) routeRequest() Request {
 	if len(req.Stopovers) > 0 {
 		req.PreferredVia = ""
 		req.PreferAirRail = false
+		req.LegWindows = nil
+		req.ExtendedStay = false
 		req.Mode = ModeTour
 		req.Via = ""
 		req.Area = nil

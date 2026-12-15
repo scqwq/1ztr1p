@@ -10,6 +10,7 @@ import (
 
 // RoutePolicy is created by the handler. The model cannot change the segment or its travel window.
 type RoutePolicy struct {
+	stay        *stopoverHint
 	Locked      []string `json:"locked_fields"`
 	DepartAfter string   `json:"depart_after,omitempty"`
 	ArriveBy    string   `json:"arrive_by,omitempty"`
@@ -36,6 +37,7 @@ func NewRoutePolicy(segment Segment, p SegmentPrefs, respect bool) *RoutePolicy 
 		for field, set := range map[string]bool{
 			"date": p.Date != "", "transport": p.Transport != "", "order": p.Order != "" && p.Order != "value",
 			"transfer": p.Transfer, "via": p.Via != "" || p.PreferredVia != "", "area": len(p.Area)+len(p.Boundaries) > 0,
+			"extended_stay": p.ExtendedStay, "leg_windows": len(p.LegWindows) > 0,
 			"max_transfers": p.MaxTransfers > 1, "min_wait": p.MinWait > 0, "max_wait": p.MaxWait > 0,
 			"budget_fen": p.BudgetFen > 0, "seats": len(p.Seats)+len(p.PreferredSeats) > 0,
 			"luggage": p.Luggage, "prefer_direct": p.PreferDirect, "avoid_early": p.AvoidEarly,
@@ -51,7 +53,10 @@ func NewRoutePolicy(segment Segment, p SegmentPrefs, respect bool) *RoutePolicy 
 }
 
 func (p *RoutePolicy) merge(r, x Request, clear []string) (Request, error) {
-	free := func(field string) bool { return !slices.Contains(p.Locked, field) }
+	if err := p.enforceStay(r, &x); err != nil {
+		return r, err
+	}
+	free := func(field string) bool { return !p.locked(field) }
 	reset := func(field string) bool { return slices.Contains(clear, field) }
 	if free("date") && len(x.Dates) > 0 && x.Dates[0] != "" {
 		if len(r.Dates) > 0 && r.Dates[0] != x.Dates[0] {
@@ -109,7 +114,7 @@ func (p *RoutePolicy) merge(r, x Request, clear []string) (Request, error) {
 	}
 	r.Earliest = max(p.DepartAfter, r.Earliest)
 	r.Latest = earlierLimit(p.ArriveBy, r.Latest)
-	wantsTransfer := x.Mode == ModeTransfer || x.Via != "" || x.PreferredVia != "" || x.PreferAirRail || len(x.Boundaries) > 0 || x.MaxTransfers > 0 || x.MinWait > 0 || x.MaxWait > 0
+	wantsTransfer := x.ExtendedStay || len(x.LegWindows) > 1 || x.Mode == ModeTransfer || x.Via != "" || x.PreferredVia != "" || x.PreferAirRail || len(x.Boundaries) > 0 || x.MaxTransfers > 0 || x.MinWait > 0 || x.MaxWait > 0
 	if free("transfer") {
 		switch {
 		case x.Mode == ModeDirect:
@@ -120,12 +125,31 @@ func (p *RoutePolicy) merge(r, x Request, clear []string) (Request, error) {
 			r.Mode = ModeTransfer
 		}
 	}
+	if free("leg_windows") && (len(x.LegWindows) > 0 || reset("leg_windows")) {
+		r.LegWindows = x.LegWindows
+	}
 	if r.Mode == ModeDirect {
+		if len(r.LegWindows) > 1 {
+			if !free("leg_windows") || len(x.LegWindows) > 1 {
+				return r, errors.New("分程条件需要允许中转")
+			}
+			r.LegWindows = nil
+		}
+		r.ExtendedStay = false
 		r.Via, r.PreferredVia = "", ""
 		r.Area, r.Boundaries = nil, nil
 		r.MinWait, r.MaxWait, r.MaxTransfers = 0, 0, 0
 		r.PreferAirRail = false
 	} else {
+		if free("extended_stay") && (x.ExtendedStay || reset("extended_stay")) {
+			r.ExtendedStay = x.ExtendedStay
+			if !r.ExtendedStay && r.MaxWait > 360 && free("max_wait") {
+				r.MaxWait = 0
+			}
+			if !r.ExtendedStay && r.MinWait > 360 && free("min_wait") {
+				r.MinWait = 0
+			}
+		}
 		if free("via") && (x.Via != "" || x.PreferredVia != "" || reset("via")) {
 			r.Via, r.PreferredVia = x.Via, x.PreferredVia
 		}
@@ -144,6 +168,17 @@ func (p *RoutePolicy) merge(r, x Request, clear []string) (Request, error) {
 		}
 		if free("prefer_air_rail") && (x.PreferAirRail || reset("prefer_air_rail")) {
 			r.PreferAirRail = x.PreferAirRail
+		}
+		if r.ExtendedStay {
+			r.MaxTransfers = 1
+			if x.MinWait > 0 && x.MaxWait > 0 && x.MinWait > x.MaxWait {
+				return r, errors.New("最短停留不能超过最长停留")
+			}
+			if r.MinWait > r.waitLimit() {
+				return r, errors.New("停留时长与换乘限制冲突，请调整停留时长")
+			}
+		} else if len(r.LegWindows) >= 2 && free("max_transfers") {
+			r.MaxTransfers = len(r.LegWindows) - 1
 		}
 		if r.MinWait > r.waitLimit() {
 			if x.MinWait > 0 && x.MaxWait == 0 && free("max_wait") {

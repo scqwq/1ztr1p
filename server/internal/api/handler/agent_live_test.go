@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
+	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -95,6 +97,68 @@ func TestLiveRoutePriority(t *testing.T) {
 		}
 		if !respect && (r.Mode != journey.ModeTransfer || r.Via != "nanjing" || r.BudgetFen != 80000 || r.Dates[0] != next || r.Transport != "") {
 			t.Error("language did not win")
+		}
+	}
+}
+
+func TestLiveOvernightStay(t *testing.T) {
+	date := os.Getenv("LIVE_OVERNIGHT_DATE")
+	if date == "" {
+		t.Skip("enable configured model and provider calls explicitly")
+	}
+	t.Chdir("../../..")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal("config failed")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Second)
+	defer cancel()
+	svc, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, cfg.Agent, cfg.DynamicSkillLoader, cfg.ExternalMCP, &gorm.DB{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal("cannot initialize agent runtimes")
+	}
+	defer svc.Close()
+
+	places := mapsearch.NewService(mapsearch.NewAMapClientProvider(cfg.Amap), mapsearch.NewCache(nil), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := WorkspaceHandler{Chat: svc, Planner: journey.NewPlanner(svc.JourneyProvider(), journey.LiveConnector{Places: places})}
+	record := journey.Record{Workspace: journey.Workspace{Origin: "dalian", HourValue: 40, Visits: []journey.Visit{{ID: "a", City: "wuhan"}}}}
+	pref := journey.SegmentPrefs{Date: date, Order: "value", ExplicitFields: []string{"date"}}
+	for _, when := range []string{"下午四点之后", "晚上"} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequestWithContext(ctx, "POST", "/", nil)
+		h.assistRoute(c, 1, record, AssistInput{SegmentID: "a", Preferences: &pref, Message: "我想的是，从大连出发，晚上睡卧铺到北京，到站正好是早上，然后在北京停留半天，然后" + when + "再从北京睡卧铺到武汉，到武汉的时候是早上，请帮我找找合适的路线"})
+		var body struct {
+			Data   PlanningReply
+			ErrMsg string
+		}
+		if json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Data.Search == nil || body.Data.Search.Applied == nil {
+			t.Fatalf("%s %d %s", when, rec.Code, body.ErrMsg)
+		}
+		sr := body.Data.Search
+		r := sr.Applied
+		t.Logf("%s applied=%+v categories=%v stats=%+v warnings=%v summary=%s", when, r, sr.Counts, sr.Stats, sr.Warnings, body.Data.Message)
+		if !r.ExtendedStay || r.Via != "beijing" || r.Transport != journey.Rail || len(r.LegWindows) != 2 || r.Dates[0] != date || len(sr.Options) == 0 {
+			t.Errorf("missing overnight offers for %s", when)
+			continue
+		}
+		expected := "16:00"
+		if when == "晚上" {
+			expected = "18:00"
+		}
+		if r.LegWindows[1].DepartFrom != expected || r.MinWait != 240 || r.MaxWait != 720 {
+			t.Errorf("unexpected departure or stay window for %s", when)
+		}
+		for _, o := range sr.Options {
+			if len(o.Legs) != 2 || o.Legs[0].To.City != "beijing" || o.Legs[1].Departs.In(journey.Clock()).Format("15:04") < expected {
+				t.Fatal("wrong leg sequence")
+			}
+			for _, leg := range o.Legs {
+				hour := leg.Arrives.In(journey.Clock()).Hour()
+				if hour < 6 || hour >= 10 || leg.Mode != journey.Rail || !strings.Contains(leg.Seat, "卧") {
+					t.Fatal(leg)
+				}
+			}
 		}
 	}
 }

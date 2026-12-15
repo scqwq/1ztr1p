@@ -954,6 +954,18 @@ td {
 .offers {
   overflow-anchor: none;
 }
+.ride-window {
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+}
+.map-workspace .ride-window .fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ride-window input {
+  min-width: 0;
+}
 .applied-conditions {
   font-size: 14px;
   color: var(--muted);

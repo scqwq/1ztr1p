@@ -155,6 +155,7 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 	if state != nil {
 		state.mu.Lock()
 		state.stats.FlightRows += len(payload.Data)
+		state.countRows(q, len(payload.Data))
 		state.mu.Unlock()
 	}
 	for _, raw := range payload.Data {
@@ -179,7 +180,7 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 				continue
 			}
 			offered = true
-			if state != nil && !seatAllowed(state.seats, c.Classname) {
+			if !state.acceptsSeat(q, c.Classname) {
 				continue
 			}
 			preferred = state.prefer(preferred, c.Classname, int(math.Round(c.Price*100)))
@@ -192,6 +193,7 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 			if offered && state != nil {
 				state.mu.Lock()
 				state.stats.Filtered++
+				state.stats.SeatFiltered++
 				state.mu.Unlock()
 			}
 			continue

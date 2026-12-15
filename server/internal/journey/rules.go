@@ -42,8 +42,20 @@ func (c *Check) warn(msg string) {
 	}
 }
 func (p Preferences) Validate() error {
-	if p.BudgetFen < 0 || p.BudgetFen > 100000000 || p.MaxTransfers < 0 || p.MaxTransfers > 2 || p.MinWait < 0 || p.MaxWait < 0 || p.MaxWait > 360 || p.MinWait > p.waitLimit() || len(p.Seats) > 16 || len(p.PreferredSeats) > 16 {
-		return errors.New("请检查票价、席别和中转限制（最多两次，每次最多六小时）")
+	if err := p.validateWindows(); err != nil {
+		return err
+	}
+	if p.ExtendedStay && p.MaxWait > maxStayMinutes {
+		return errors.New("长时间停留最多 24 小时，更长请设为旅行城市")
+	}
+	if !p.ExtendedStay && (p.MaxWait > 360 || p.MinWait > 360) {
+		return errors.New("普通中转最多 6 小时，更长请启用长时间停留并指定城市")
+	}
+	if p.MinWait > p.waitLimit() {
+		return errors.New("最短停留不能超过最长停留")
+	}
+	if p.BudgetFen < 0 || p.BudgetFen > 100000000 || p.MaxTransfers < 0 || p.MaxTransfers > 2 || p.MinWait < 0 || p.MaxWait < 0 || len(p.Seats) > 16 || len(p.PreferredSeats) > 16 {
+		return errors.New("请检查票价、席别及中转次数（最多两次）")
 	}
 	for _, s := range slices.Concat(p.Seats, p.PreferredSeats) {
 		if strings.TrimSpace(s) == "" || len(s) > 80 {
@@ -56,6 +68,9 @@ func (p Preferences) waitLimit() int {
 	if p.MaxWait > 0 {
 		return p.MaxWait
 	}
+	if p.ExtendedStay {
+		return maxStayMinutes
+	}
 	return int(maxTransferWait / time.Minute)
 }
 func seatAllowed(seats []string, seat string) bool {
@@ -63,7 +78,7 @@ func seatAllowed(seats []string, seat string) bool {
 		return true
 	}
 	for _, s := range seats {
-		if strings.EqualFold(strings.TrimSpace(s), strings.TrimSpace(seat)) {
+		if strings.EqualFold(strings.TrimSpace(s), strings.TrimSpace(seat)) || strings.TrimSpace(s) == "卧铺" && isBerth(seat) {
 			return true
 		}
 	}
@@ -76,8 +91,10 @@ func (r Request) transferLimit() int {
 	return max(1, r.MaxTransfers)
 }
 func (r Request) allows(l Leg) bool {
-	return (r.Transport == "" || r.Transport == l.Mode) && seatAllowed(r.Seats, l.Seat) &&
-		(r.Earliest == "" || l.Departs.In(localTime).Format(wallTimeLayout) >= r.Earliest) &&
+	return (r.Transport == "" || r.Transport == l.Mode) && seatAllowed(r.Seats, l.Seat) && r.inWindow(l)
+}
+func (r Request) inWindow(l Leg) bool {
+	return (r.Earliest == "" || l.Departs.In(localTime).Format(wallTimeLayout) >= r.Earliest) &&
 		(r.Latest == "" || l.Arrives.In(localTime).Format(wallTimeLayout) <= r.Latest)
 }
 func usable(l Leg) bool {
@@ -93,7 +110,7 @@ func (p *Planner) CheckOption(ctx context.Context, req Request, legs []Leg) (Opt
 	if err != nil {
 		return Option{}, Check{Issues: []Issue{{Code: "invalid_request", Message: err.Error()}}}
 	}
-	if len(legs) > 0 && req.Latest != "" && strings.HasPrefix(req.Latest, req.Dates[0]) {
+	if req.fixedRides() == 0 && len(legs) > 0 && req.Latest != "" && strings.HasPrefix(req.Latest, req.Dates[0]) {
 		prior := resolved.days[0].AddDate(0, 0, -1).Format(time.DateOnly)
 		if legs[0].Departs.In(localTime).Format(time.DateOnly) == prior {
 			req.Dates = []string{prior}
@@ -107,6 +124,9 @@ func checkLegs(ctx context.Context, connector Connector, r Request, area []model
 	fail := func(code, message string, i int) (Option, Check) {
 		check.reject(Issue{Code: code, Message: message, Leg: i + 1})
 		return Option{}, check
+	}
+	if n := r.fixedRides(); n > 0 && len(legs) != n {
+		return fail("leg_count", "班次数与分程要求不符", 0)
 	}
 	if len(legs) == 0 || len(legs) > r.transferLimit()+1 {
 		return fail("leg_count", "乘车段数超出限制", 0)
@@ -123,6 +143,12 @@ func checkLegs(ctx context.Context, connector Connector, r Request, area []model
 	for i, l := range legs {
 		if !usable(l) || seen[l.To.City] {
 			return fail("invalid_leg", "班次、时间或站点无效", i)
+		}
+		if len(r.LegWindows) > 0 {
+			w := r.LegWindows[i]
+			if !w.matchesTime(l) || !seatAllowed(w.Seats, l.Seat) {
+				return fail("leg_window", "班次不符合分程时间、跨夜或席别要求", i)
+			}
 		}
 		if !r.allows(l) {
 			return fail("outside_constraints", "不符合时间、交通方式或席别要求", i)
@@ -156,6 +182,7 @@ func checkLegs(ctx context.Context, connector Connector, r Request, area []model
 			return Option{}, check
 		}
 		conn.WaitMinutes = wait
+		conn.ExtendedStay = r.ExtendedStay
 		o.Connections = append(o.Connections, conn)
 		o.FareFen += conn.FareFen
 		if i == 1 {

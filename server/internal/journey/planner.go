@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ const (
 )
 
 type Planner struct {
+	logger    *slog.Logger
 	pages     snapshots
 	provider  Provider
 	connector Connector
@@ -32,6 +34,9 @@ type Planner struct {
 func NewPlanner(provider Provider, connector Connector) *Planner {
 	return &Planner{provider: provider, connector: connector}
 }
+
+// WithLogger is called once during router setup.
+func (p *Planner) WithLogger(logger *slog.Logger) *Planner { p.logger = logger; return p }
 
 type legSearch struct {
 	provider         Provider
@@ -51,7 +56,7 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, ValidationError{err}
 	}
-	s := &sourceState{origin: req.Origin, destination: req.Destination, seats: req.Seats, preferredSeats: req.PreferredSeats, codes: map[string]string{}, transport: req.Transport}
+	s := &sourceState{origin: req.Origin, destination: req.Destination, seats: req.Seats, windows: req.LegWindows, preferredSeats: req.PreferredSeats, codes: map[string]string{}, transport: req.Transport}
 	ctx = context.WithValue(withCallBudget(ctx), sourceKey{}, s)
 	var rejected Check
 	q := legSearch{
@@ -71,22 +76,24 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 
 	first, last, day := resolved.stops[0], resolved.stops[1], resolved.days[0]
 	days := []time.Time{day}
-	if req.Latest != "" && (req.Earliest == "" || req.Earliest[:10] < day.Format(time.DateOnly)) && strings.HasPrefix(req.Latest, day.Format(time.DateOnly)) {
+	if req.fixedRides() == 0 && req.Latest != "" && (req.Earliest == "" || req.Earliest[:10] < day.Format(time.DateOnly)) && strings.HasPrefix(req.Latest, day.Format(time.DateOnly)) {
 		days = append(days, day.AddDate(0, 0, -1))
 	}
 	for _, searchDay := range days {
-		legs, err := q.quotes(ctx, first, last, searchDay)
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-			s.stats.Limited = true
-		} else if err != nil {
-			return Result{}, err
-		}
-		for _, leg := range legs {
-			direct := req
-			direct.Mode = ModeDirect
-			direct.Via = ""
-			direct.Dates = []string{searchDay.Format(time.DateOnly)}
-			q.accept(ctx, direct, nil, []Leg{leg}, &result.Direct)
+		if req.fixedRides() < 2 {
+			legs, err := q.quotes(ctx, first, last, searchDay)
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				s.stats.Limited = true
+			} else if err != nil {
+				return Result{}, err
+			}
+			for _, leg := range legs {
+				direct := req
+				direct.Mode = ModeDirect
+				direct.Via = ""
+				direct.Dates = []string{searchDay.Format(time.DateOnly)}
+				q.accept(ctx, direct, nil, []Leg{leg}, &result.Direct)
+			}
 		}
 
 		if ctx.Err() != nil {
@@ -129,12 +136,25 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	markPareto(result.Options)
 	result.Check.Valid = len(result.Options) > 0
 	if !result.Check.Valid {
+		if s.stats.WaitFiltered > 0 && req.ExtendedStay {
+			rejected.reject(Issue{Code: "stay_window", Message: "请核对停留时长和下一程出发时间"})
+		}
 		result.Check = rejected
 		if len(result.Check.Issues) == 0 {
 			result.Check.reject(Issue{Code: "no_offer", Message: "未查到满足全部条件的班次"})
 		}
 	}
 	result.Warnings = s.warnings
+	if p.logger != nil {
+		rows := make([]int, 0, len(result.Stats.PairRows))
+		for _, n := range result.Stats.PairRows {
+			rows = append(rows, n)
+		}
+		slices.Sort(rows)
+		stats := result.Stats
+		stats.PairRows = nil
+		p.logger.InfoContext(ctx, "journey_search", "effective", constraintSummary(req), "pair_row_counts", rows, "stats", stats, "expanded", result.Replanned, "direct", len(result.Direct), "transfers", len(result.Transfers))
+	}
 	return result, err
 }
 
@@ -171,11 +191,23 @@ func pairKey(in QuoteQuery) string {
 func (q legSearch) normalize(in QuoteQuery, legs []Leg) []Leg {
 	unique := make(map[segmentKey]int)
 	valid := make([]Leg, 0, len(legs))
+	w := windowForPair(q.request.LegWindows, q.request.Origin, q.request.Destination, in)
 	for _, leg := range legs {
 		if !usable(leg) || leg.From.City != in.Origin.ID || leg.To.City != in.Destination.ID || !startOfDay(leg.Departs).Equal(in.Date) {
 			continue
 		}
-		if !q.request.allows(leg) || q.request.BudgetFen > 0 && leg.FareFen > q.request.BudgetFen {
+		timeOK := w.matchesTime(leg) && q.request.inWindow(leg)
+		if !timeOK || !seatAllowed(w.Seats, leg.Seat) || !seatAllowed(q.request.Seats, leg.Seat) {
+			q.stats.Filtered++
+			if !timeOK {
+				q.stats.TimeFiltered++
+			} else {
+				q.stats.SeatFiltered++
+			}
+			q.check.reject(Issue{Code: "leg_window", Message: "班次不符合分程时间、跨夜或席别要求"})
+			continue
+		}
+		if q.request.Transport != "" && q.request.Transport != leg.Mode || q.request.BudgetFen > 0 && leg.FareFen > q.request.BudgetFen {
 			q.stats.Filtered++
 			q.check.reject(Issue{Code: "outside_constraints", Message: "班次不符合时间、预算、席别或交通方式要求"})
 			continue
@@ -314,45 +346,47 @@ func (q *legSearch) searchPaths(ctx context.Context, resolved route, result *Res
 	if err := q.prefetch(ctx, outbound); err != nil {
 		return err
 	}
-	// Prioritize same-day onward travel, then reachable overnight departures.
-	var onward, overnight []QuoteQuery
-	seen := map[string]bool{}
-	for _, in := range outbound {
-		for _, leg := range q.cache[pairKey(in)] {
-			end := startOfDay(leg.Arrives.Add(time.Duration(req.waitLimit()) * time.Minute))
-			for d := startOfDay(leg.Arrives); !d.After(end); d = d.AddDate(0, 0, 1) {
-				next := QuoteQuery{in.Destination, last, d}
-				key := pairKey(next)
-				if seen[key] || req.Latest != "" && d.Format(time.DateOnly) > req.Latest[:10] {
-					continue
-				}
-				seen[key] = true
-				if d.Equal(day) {
-					onward = append(onward, next)
-				} else {
-					overnight = append(overnight, next)
+	if req.fixedRides() != 3 {
+		// Prioritize same-day onward travel, then reachable overnight departures.
+		var onward, overnight []QuoteQuery
+		seen := map[string]bool{}
+		for _, in := range outbound {
+			for _, leg := range q.cache[pairKey(in)] {
+				end := startOfDay(leg.Arrives.Add(time.Duration(req.waitLimit()) * time.Minute))
+				for d := startOfDay(leg.Arrives); !d.After(end); d = d.AddDate(0, 0, 1) {
+					next := QuoteQuery{in.Destination, last, d}
+					key := pairKey(next)
+					if seen[key] || req.Latest != "" && d.Format(time.DateOnly) > req.Latest[:10] {
+						continue
+					}
+					seen[key] = true
+					if d.Equal(day) {
+						onward = append(onward, next)
+					} else {
+						overnight = append(overnight, next)
+					}
 				}
 			}
 		}
-	}
-	if err := q.prefetch(ctx, append(onward, overnight...)); err != nil {
-		return err
-	}
-	for _, via := range hubs {
-		if via.ID == first.ID || via.ID == last.ID {
-			continue
-		}
-		if len(resolved.area) > 0 && !model.PointInTransferArea(resolved.area, via.point()) {
-			continue
-		}
-		if !slices.Contains(result.CheckedCities, via.Name) {
-			result.CheckedCities = append(result.CheckedCities, via.Name)
-		}
-		if err := q.follow(ctx, req, resolved.area, []City{first, via, last}, day, nil, &result.Transfers); err != nil {
+		if err := q.prefetch(ctx, append(onward, overnight...)); err != nil {
 			return err
 		}
+		for _, via := range hubs {
+			if via.ID == first.ID || via.ID == last.ID {
+				continue
+			}
+			if len(resolved.area) > 0 && !model.PointInTransferArea(resolved.area, via.point()) {
+				continue
+			}
+			if !slices.Contains(result.CheckedCities, via.Name) {
+				result.CheckedCities = append(result.CheckedCities, via.Name)
+			}
+			if err := q.follow(ctx, req, resolved.area, []City{first, via, last}, day, nil, &result.Transfers); err != nil {
+				return err
+			}
+		}
 	}
-	if req.transferLimit() < 2 || len(hubs) == 0 {
+	if req.fixedRides() == 2 || req.transferLimit() < 2 || len(hubs) == 0 {
 		return nil
 	}
 	others := hubs
@@ -402,9 +436,10 @@ func (q *legSearch) follow(ctx context.Context, r Request, area []model.GeoPoint
 	if len(prev) > 0 {
 		earliest := prev[len(prev)-1].Arrives.Add(time.Duration(r.MinWait) * time.Minute)
 		i, _ := slices.BinarySearchFunc(legs, earliest, func(l Leg, t time.Time) int { return l.Departs.Compare(t) })
+		q.stats.WaitFiltered += i
 		legs = legs[i:]
 	}
-	for _, leg := range legs {
+	for index, leg := range legs {
 		if q.attempts >= maxPathExpansions || ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -414,6 +449,7 @@ func (q *legSearch) follow(ctx context.Context, r Request, area []model.GeoPoint
 				continue
 			}
 			if wait > time.Duration(r.waitLimit())*time.Minute {
+				q.stats.WaitFiltered += len(legs) - index
 				break
 			}
 		}

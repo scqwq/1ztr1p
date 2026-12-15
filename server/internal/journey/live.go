@@ -55,6 +55,7 @@ type sourceState struct {
 	warnings            []string
 	codes               map[string]string
 	seats               []string
+	windows             []LegWindow
 	preferredSeats      []string
 	origin, destination string
 	transport           Transport
@@ -208,6 +209,7 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 	}
 	s.mu.Lock()
 	s.stats.RailRows += len(rows)
+	s.countRows(q, len(rows))
 	s.mu.Unlock()
 	var legs []Leg
 	for _, r := range rows {
@@ -223,7 +225,7 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 				continue
 			}
 			offered = true
-			if !seatAllowed(s.seats, price.SeatName) {
+			if !s.acceptsSeat(q, price.SeatName) {
 				continue
 			}
 			preferred = s.prefer(preferred, price.SeatName, fen)
@@ -235,6 +237,7 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 		if offered && fare == 0 {
 			s.mu.Lock()
 			s.stats.Filtered++
+			s.stats.SeatFiltered++
 			s.mu.Unlock()
 			continue
 		}
@@ -264,7 +267,8 @@ func (p *MCPProvider) Search(ctx context.Context, q QuoteQuery) ([]Leg, error) {
 	if s.transport != Flight {
 		wg.Go(func() { rail, railErr = p.rail(ctx, q, s) })
 	}
-	if s.transport != Rail {
+	window := windowForPair(s.windows, s.origin, s.destination, q)
+	if s.transport != Rail && !onlyBerths(s.seats) && !onlyBerths(window.Seats) {
 		if (q.Origin.iata != "" && q.Destination.iata != "") || s.origin == q.Origin.ID && s.destination == q.Destination.ID || s.origin == "" {
 			flights, flightErr = p.variFlight(ctx, q)
 		}

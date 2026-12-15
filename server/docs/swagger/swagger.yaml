@@ -1266,6 +1266,8 @@ definitions:
         type: integer
       estimated:
         type: boolean
+      extended_stay:
+        type: boolean
       fare_fen:
         type: integer
       travel_minutes:
@@ -1340,6 +1342,27 @@ definitions:
         type: integer
       to:
         $ref: '#/definitions/journey.Terminal'
+    type: object
+  journey.LegWindow:
+    properties:
+      arrive_from:
+        example: "06:00"
+        type: string
+      arrive_to:
+        example: "09:59"
+        type: string
+      depart_from:
+        example: "18:00"
+        type: string
+      depart_to:
+        example: "23:59"
+        type: string
+      overnight:
+        type: boolean
+      seats:
+        items:
+          type: string
+        type: array
     type: object
   journey.Mode:
     enum:
@@ -1476,10 +1499,16 @@ definitions:
         type: string
       earliest:
         type: string
+      extended_stay:
+        type: boolean
       hour_value:
         type: integer
       latest:
         type: string
+      leg_windows:
+        items:
+          $ref: '#/definitions/journey.LegWindow'
+        type: array
       luggage:
         type: boolean
       max_transfers:
@@ -1610,9 +1639,15 @@ definitions:
         type: boolean
       rail_rows:
         type: integer
+      seat_filtered:
+        type: integer
+      time_filtered:
+        type: integer
       unavailable:
         type: integer
       unique:
+        type: integer
+      wait_filtered:
         type: integer
     type: object
   journey.SegmentPrefs:
@@ -1637,8 +1672,14 @@ definitions:
         items:
           type: string
         type: array
+      extended_stay:
+        type: boolean
       latest:
         type: string
+      leg_windows:
+        items:
+          $ref: '#/definitions/journey.LegWindow'
+        type: array
       luggage:
         type: boolean
       max_transfers:
@@ -2321,6 +2362,7 @@ paths:
       - application/json
       description: |-
         Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.
+        leg_windows specifies one ordered clock window per ride. extended_stay allows up to 24 hours at a required via city. Ordinary connections retain the six-hour cap.
         Flight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.
       parameters:
       - description: Route and travel dates
@@ -2821,7 +2863,8 @@ paths:
         review, route with segment_id and preferences for pre-search refinement, or
         all to query saved segments without a model. For route searches, respect_form
         locks preferences.explicit_fields. The search.applied request reports the
-        effective constraints. Only confirm applies a proposal.
+        effective constraints, including ordered leg_windows and extended_stay when
+        relevant. Only confirm applies a proposal.
       parameters:
       - description: Owned itinerary UUID or new
         in: path

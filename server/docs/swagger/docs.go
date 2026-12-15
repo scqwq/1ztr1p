@@ -383,7 +383,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.\nFlight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.",
+                "description": "Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.\nleg_windows specifies one ordered clock window per ride. extended_stay allows up to 24 hours at a required via city. Ordinary connections retain the six-hour cap.\nFlight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1200,7 +1200,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Use chat for an itinerary proposal, city with visit_id for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. For route searches, respect_form locks preferences.explicit_fields. The search.applied request reports the effective constraints. Only confirm applies a proposal.",
+                "description": "Use chat for an itinerary proposal, city with visit_id for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. For route searches, respect_form locks preferences.explicit_fields. The search.applied request reports the effective constraints, including ordered leg_windows and extended_stay when relevant. Only confirm applies a proposal.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4215,6 +4215,9 @@ const docTemplate = `{
                 "estimated": {
                     "type": "boolean"
                 },
+                "extended_stay": {
+                    "type": "boolean"
+                },
                 "fare_fen": {
                     "type": "integer"
                 },
@@ -4325,6 +4328,36 @@ const docTemplate = `{
                 },
                 "to": {
                     "$ref": "#/definitions/journey.Terminal"
+                }
+            }
+        },
+        "journey.LegWindow": {
+            "type": "object",
+            "properties": {
+                "arrive_from": {
+                    "type": "string",
+                    "example": "06:00"
+                },
+                "arrive_to": {
+                    "type": "string",
+                    "example": "09:59"
+                },
+                "depart_from": {
+                    "type": "string",
+                    "example": "18:00"
+                },
+                "depart_to": {
+                    "type": "string",
+                    "example": "23:59"
+                },
+                "overnight": {
+                    "type": "boolean"
+                },
+                "seats": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -4528,11 +4561,20 @@ const docTemplate = `{
                 "earliest": {
                     "type": "string"
                 },
+                "extended_stay": {
+                    "type": "boolean"
+                },
                 "hour_value": {
                     "type": "integer"
                 },
                 "latest": {
                     "type": "string"
+                },
+                "leg_windows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.LegWindow"
+                    }
                 },
                 "luggage": {
                     "type": "boolean"
@@ -4730,10 +4772,19 @@ const docTemplate = `{
                 "rail_rows": {
                     "type": "integer"
                 },
+                "seat_filtered": {
+                    "type": "integer"
+                },
+                "time_filtered": {
+                    "type": "integer"
+                },
                 "unavailable": {
                     "type": "integer"
                 },
                 "unique": {
+                    "type": "integer"
+                },
+                "wait_filtered": {
                     "type": "integer"
                 }
             }
@@ -4771,8 +4822,17 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "extended_stay": {
+                    "type": "boolean"
+                },
                 "latest": {
                     "type": "string"
+                },
+                "leg_windows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.LegWindow"
+                    }
                 },
                 "luggage": {
                     "type": "boolean"
