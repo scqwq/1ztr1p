@@ -3,11 +3,13 @@ package middleware
 import (
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 
 	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
 	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
+	"github.com/aimmetal-tech/1ztrip/server/internal/usermodel"
 	"github.com/gin-gonic/gin"
 )
 
@@ -63,6 +65,12 @@ func AuthMiddleware(authService *auth.Service) gin.HandlerFunc {
 
 		c.Set(ContextUserIDKey, claims.Subject)
 		c.Set(ContextUsernameKey, claims.Username)
+		id, err := strconv.ParseUint(claims.Subject, 10, strconv.IntSize)
+		if err != nil || id == 0 {
+			apiresponse.Abort(c, constants.CodeInvalidToken)
+			return
+		}
+		c.Request = c.Request.WithContext(usermodel.WithUser(c.Request.Context(), uint(id)))
 		c.Next()
 	}
 }

@@ -197,7 +197,6 @@ function requestBody(item, resume) {
     messages: [{ role: "user", content }],
     conversation_id: item.id || undefined,
     web_jev: item.settings.jev,
-    web_model: item.settings.model || undefined,
   };
 }
 

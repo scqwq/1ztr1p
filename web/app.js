@@ -7,6 +7,7 @@ import "./journeys.js";
 import "./overview.js";
 import "./shell.js";
 import "./city-planner.js";
+import { loadAdmin, loadModel, resetAccountSettings } from "./account.js";
 
 const dialog = byId("connection");
 let taskRefresh;
@@ -36,7 +37,9 @@ function setUser(user, token = "") {
   byId("account-menu").hidden = true;
   byId("bell").classList.remove("unread");
   byId("profile-name").textContent = user?.username || "";
-  state.settings = { model: "", jev: true, notify: true, ...accountStorage("settings", {}) };
+  const preferences = accountStorage("settings", {});
+  state.settings = { jev: preferences.jev ?? true, notify: preferences.notify ?? true };
+  resetAccountSettings(user);
   restoreChat();
   if (user) renderNotifications();
   clearInterval(taskRefresh);
@@ -66,10 +69,7 @@ function backendAddress() {
 async function loadSettings() {
   renderNotifications();
   const options = await api("/agent/v1/chat/options");
-  const choices = byId("model");
-  choices.replaceChildren(new Option("服务器默认", ""));
-  for (const name of options.models ?? []) choices.append(new Option(name, name));
-  choices.value = (options.models ?? []).includes(state.settings.model) ? state.settings.model : "";
+  await loadModel();
   byId("jev").checked = state.settings.jev;
   byId("jev").disabled = !options.jev;
   byId("jev-status").hidden = options.jev;
@@ -78,13 +78,17 @@ async function loadSettings() {
 
 async function navigate() {
   const requested = location.hash.slice(1);
-  const page = ["home", "chat", "plans", "map", "overview", "profile", "settings"].includes(requested)
+  const page = ["home", "chat", "plans", "map", "overview", "profile", "settings", "admin"].includes(requested)
     ? requested
     : "home";
   const main = document.querySelector("main");
   const old = document.querySelector("[data-page]:not([hidden])");
   if (old) old.dataset.scroll = main.scrollTop;
   state.page = page;
+  if (page === "admin") {
+    byId("page-title").textContent = "站点管理";
+    document.title = "简旅 · 站点管理";
+  }
   if (page !== "plans") byId("legacy-plans").close();
   document.dispatchEvent(new Event("trip:navigate"));
   for (const section of document.querySelectorAll("[data-page]"))
@@ -102,13 +106,14 @@ async function navigate() {
   await openWorkspace();
   if (state.page !== page) return;
   if (!state.user) {
-    if (["profile", "settings"].includes(page)) showLogin();
+    if (["profile", "settings", "admin"].includes(page)) showLogin();
     return;
   }
   if (page === "chat" && state.general) await refreshHistory();
 
   if (page === "plans") await refreshPlans();
   if (page === "settings") await loadSettings();
+  if (page === "admin") await loadAdmin();
   if (page === "profile") {
     renderNotifications();
     await refreshPlans(true);
@@ -131,7 +136,7 @@ byId("close").onclick = () => {
 };
 dialog.addEventListener("close", () => {
   byId("password").value = "";
-  if (!state.user && ["profile", "settings"].includes(state.page)) location.hash = "home";
+  if (!state.user && ["profile", "settings", "admin"].includes(state.page)) location.hash = "home";
 });
 dialog.addEventListener("cancel", (event) => {
   if (byId("close").disabled) event.preventDefault();
@@ -178,7 +183,7 @@ byId("logout").onclick = readable(async () => {
 
 byId("settings").onsubmit = (event) => {
   event.preventDefault();
-  state.settings = { model: byId("model").value, jev: byId("jev").checked, notify: byId("notify").checked };
+  state.settings = { jev: byId("jev").checked, notify: byId("notify").checked };
   state.mapKey = byId("map-key").value.trim();
   accountStorage("settings", null, state.settings);
   notice("设置已保存。", false);

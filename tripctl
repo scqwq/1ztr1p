@@ -1,0 +1,228 @@
+#!/bin/sh
+set -eu
+umask 077
+cd "$(dirname "$0")"
+root=$PWD
+state=.trip
+mkdir -p "$state/releases" logs
+exec 9>"$state/lock"
+flock -w 120 9 || { echo 'Another 1zTrip operation is in progress.' >&2; exit 1; }
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+
+setting() {
+    awk -v name="$1" '
+        $0 ~ "^[[:space:]]*" name "[[:space:]]*=" {
+            sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]+$/, "")
+            if ($0 ~ /^".*"$/ || $0 ~ /^\047.*\047$/) $0 = substr($0, 2, length($0)-2)
+            value=$0
+        }
+        END { print value }
+    ' "$2"
+}
+
+ensure_setting() {
+    [ -z "$(setting "$1" .env)" ] || return 0
+    tmp=$(mktemp "$state/env.XXXXXX")
+    awk -v name="$1" '$0 !~ "^[[:space:]]*" name "[[:space:]]*="' .env > "$tmp"
+    printf '%s="%s"\n' "$1" "$2" >> "$tmp"
+    mv -f "$tmp" .env
+}
+
+exists() { docker container inspect "$1" >/dev/null 2>&1; }
+
+dependencies() {
+    docker compose -p 1ztrip-dependencies --env-file "$state/dependencies.env" \
+        -f compose.dependencies.yaml "$@"
+}
+
+init() {
+    [ -f compose.dependencies.yaml ] && [ -f .env.example ] || fail 'Install compose.dependencies.yaml and .env.example beside tripctl.'
+    docker network inspect 1ztrip-net >/dev/null 2>&1 || docker network create 1ztrip-net
+    [ -f .env ] || cp .env.example .env
+    chmod 600 .env
+
+    dsn=$(setting POSTGRES_DSN .env)
+    redis_url=$(setting REDIS_URL .env)
+    if [ ! -f "$state/dependencies.env" ]; then
+        if [ -z "$dsn" ] && { exists 1ztrip-postgres || docker volume inspect 1ztrip-postgres-data >/dev/null 2>&1; }; then
+            fail 'Existing PostgreSQL data found. Set its original POSTGRES_DSN in .env before running init.'
+        fi
+        if [ -z "$redis_url" ] && exists 1ztrip-redis; then
+            fail 'Existing Redis found. Set its existing REDIS_URL in .env before running init.'
+        fi
+        pg_password=$(openssl rand -hex 24)
+        redis_password=$(openssl rand -hex 24)
+        tmp=$(mktemp "$state/dependencies.XXXXXX")
+        printf 'TRIP_POSTGRES_PASSWORD=%s\nTRIP_REDIS_PASSWORD=%s\n' "$pg_password" "$redis_password" > "$tmp"
+        mv -f "$tmp" "$state/dependencies.env"
+    fi
+    pg_password=$(setting TRIP_POSTGRES_PASSWORD "$state/dependencies.env")
+    redis_password=$(setting TRIP_REDIS_PASSWORD "$state/dependencies.env")
+    [ -n "$pg_password" ] && [ -n "$redis_password" ] || fail 'Dependency credentials are incomplete.'
+    managed_dsn="host=1ztrip-postgres user=trip password=$pg_password dbname=1ztrip port=5432 sslmode=disable TimeZone=Asia/Shanghai"
+    managed_redis="redis://default:$redis_password@1ztrip-redis:6379/0"
+
+    set --
+    if [ -z "$dsn" ] || [ "$dsn" = "$managed_dsn" ]; then
+        set -- "$@" postgres
+    elif exists 1ztrip-postgres; then
+        docker start 1ztrip-postgres >/dev/null
+    fi
+    if [ -z "$redis_url" ] || [ "$redis_url" = "$managed_redis" ]; then
+        set -- "$@" redis
+    elif exists 1ztrip-redis; then
+        docker start 1ztrip-redis >/dev/null
+    fi
+
+    if [ "$#" -gt 0 ]; then
+        dependencies up -d --wait --wait-timeout 90 "$@"
+    fi
+    ensure_setting POSTGRES_DSN "$managed_dsn"
+    ensure_setting REDIS_URL "$managed_redis"
+    [ -n "$(setting JWT_SECRET .env)" ] || ensure_setting JWT_SECRET "$(openssl rand -hex 32)"
+    [ -n "$(setting MODEL_CONFIG_ENCRYPTION_KEY .env)" ] || ensure_setting MODEL_CONFIG_ENCRYPTION_KEY "$(openssl rand -hex 32)"
+    touch "$state/initialized"
+    echo '1zTrip dependencies are ready. Configure any optional MCP credentials in .env.'
+}
+
+read_state() { [ ! -f "$state/$1" ] || cat "$state/$1"; }
+
+write_state() {
+    printf '%s\n' "$2" > "$state/$1.next"
+    mv -f "$state/$1.next" "$state/$1"
+}
+
+active() {
+    current=$(read_state active)
+    if [ -n "$current" ]; then
+        printf '%s\n' "$current"
+    elif [ -f compose.env ] && [ -f compose.yaml ]; then
+        printf '.\n'
+    fi
+}
+
+app() {
+    release=$1
+    shift
+    docker compose -p 1ztrip --project-directory "$root" \
+        --env-file "$release/compose.env" -f "$release/compose.yaml" "$@"
+}
+
+healthy() {
+    curl --fail --silent --show-error --output /dev/null \
+        --retry 12 --retry-delay 2 --retry-connrefused --retry-max-time 45 --max-time 4 \
+        http://127.0.0.1:18080/health
+}
+
+run_release() {
+    candidate=$1
+    previous=$(active)
+    if app "$candidate" up -d && healthy; then
+        write_state active "$candidate"
+        return 0
+    fi
+    app "$candidate" ps >&2 || :
+    if [ -n "$previous" ] && [ "$previous" != "$candidate" ] && [ ! -f "$state/stopped" ]; then
+        echo 'Release failed. Restoring the previous application.' >&2
+        app "$previous" up -d && healthy || echo 'Previous application failed its health check.' >&2
+    else
+        app "$candidate" stop server || :
+    fi
+    return 1
+}
+
+update() {
+    [ -f "$state/initialized" ] || fail 'Run sh tripctl init first.'
+    queued=$(read_state pending)
+    if [ -z "$queued" ] || [ "$queued" = "$(active)" ]; then
+        echo 'No newer release notification is pending.'
+        return
+    fi
+    app "$queued" pull server
+    if [ -f "$state/stopped" ]; then
+        write_state prepared "$queued"
+        echo 'Image downloaded. The service is stopped and will use it on start.'
+        return
+    fi
+    run_release "$queued"
+}
+
+receive() {
+    [ "$#" -eq 3 ] || fail 'Usage: sh tripctl receive RELEASE_ID IMAGE_NAME IMAGE_TAG'
+    printf '%s\n' "$1" | grep -Eq '^[0-9]+-[0-9]+$' || fail 'Invalid release ID.'
+    printf '%s\n' "$2" | grep -Eq '^ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+$' || fail 'Invalid image name.'
+    printf '%s\n' "$3" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$' || fail 'Invalid image tag.'
+    release_dir="$state/releases/$1"
+    latest=$(read_state pending)
+    latest=${latest##*/}
+    if [ -n "$latest" ] && [ "${1%-*}" -lt "${latest%-*}" ]; then
+        echo 'A newer release notification is already recorded.'
+        return
+    fi
+    [ -f "$release_dir/compose.yaml" ] || fail 'Missing uploaded Compose file.'
+    cat > "$release_dir/compose.env" <<EOF
+IMAGE_NAME=$2
+IMAGE_TAG=$3
+HOST_PORT=18080
+CONTAINER_PORT=18080
+APP_NETWORK=1ztrip-net
+EOF
+    app "$release_dir" config --quiet
+    write_state pending "$release_dir"
+    if [ -f "$state/auto-off" ]; then
+        echo 'Release recorded. Automatic updates are off.'
+    else
+        update
+    fi
+}
+
+auto_status() {
+    if [ -f "$state/auto-off" ]; then echo 'Automatic updates: off'; else echo 'Automatic updates: on'; fi
+    current=$(active)
+    queued=$(read_state pending)
+    if [ -n "$queued" ] && [ "$queued" != "$current" ]; then
+        printf 'Pending image: %s:%s\n' "$(setting IMAGE_NAME "$queued/compose.env")" "$(setting IMAGE_TAG "$queued/compose.env")"
+    fi
+}
+
+command=${1:-status}
+case "$command" in
+    init) init ;;
+    start)
+        candidate=$(active)
+        queued=$(read_state pending)
+        prepared=$(read_state prepared)
+        if [ -z "$candidate" ] || { [ -n "$queued" ] && [ "$queued" = "$prepared" ]; }; then
+            candidate=$queued
+        fi
+        [ -n "$candidate" ] || fail 'No application release has arrived yet.'
+        if [ "$candidate" != "$(active)" ] && [ "$candidate" != "$prepared" ]; then
+            app "$candidate" pull server
+        fi
+        run_release "$candidate"
+        rm -f "$state/stopped"
+        ;;
+    stop)
+        current=$(active)
+        if [ -n "$current" ]; then app "$current" stop server; fi
+        touch "$state/stopped"
+        ;;
+    status)
+        auto_status
+        current=$(active)
+        if [ -n "$current" ]; then app "$current" ps -a; else echo 'No active application release.'; fi
+        ;;
+    auto-on)
+        rm -f "$state/auto-off"
+        update
+        ;;
+    auto-off)
+        touch "$state/auto-off"
+        auto_status
+        ;;
+    auto-status) auto_status ;;
+    update) update ;;
+    receive) shift; receive "$@" ;;
+    *) fail 'Usage: sh tripctl {init|start|stop|status|auto-on|auto-off|auto-status|update}' ;;
+esac

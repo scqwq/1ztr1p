@@ -16,6 +16,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
+	"github.com/aimmetal-tech/1ztrip/server/internal/usermodel"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/compose"
@@ -69,11 +70,12 @@ type EinoChatService struct {
 	executor     *agentskill.Executor
 	webModels    []string
 	jevAvailable bool
+	userModels   *usermodel.Store
 	streamRunner func(context.Context, []*schema.Message, chan ChatChunk, chan error)
 }
 
-func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, agentCfg config.AgentConfig, dynamicSkillCfg config.DynamicSkillLoaderConfig, externalCfg config.ExternalMCPConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger) (*EinoChatService, error) {
-	chatModel, err := newFailoverChatModel(ctx, openAICfg, logger)
+func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, databaseCfg config.DatabaseConfig, agentCfg config.AgentConfig, dynamicSkillCfg config.DynamicSkillLoaderConfig, externalCfg config.ExternalMCPConfig, db *gorm.DB, redisClient *redis.Client, logger *slog.Logger, stores ...*usermodel.Store) (*EinoChatService, error) {
+	chatModel, err := configuredChatModel(ctx, openAICfg, logger, stores)
 	if err != nil {
 		return nil, fmt.Errorf("create failover chat model: %w", err)
 	}
@@ -155,7 +157,7 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 			}
 		}
 	}
-	return &EinoChatService{
+	service := &EinoChatService{
 		agent:        chatAgent,
 		role:         "chat",
 		specialists:  specialists,
@@ -168,7 +170,26 @@ func NewEinoChatService(ctx context.Context, openAICfg config.OpenAIConfig, data
 		executor:     agentskill.NewExecutor(),
 		webModels:    configuredModels(openAICfg),
 		jevAvailable: dynamicRouter != nil,
-	}, nil
+	}
+	if len(stores) != 0 {
+		service.userModels = stores[0]
+		service.webModels = nil
+	}
+	return service, nil
+}
+
+func (s *EinoChatService) UserModelName(ctx context.Context) (string, error) {
+	if s.userModels == nil {
+		return "", nil
+	}
+	settings, err := s.userModels.Settings(ctx, usermodel.UserID(ctx))
+	if err != nil {
+		return "", err
+	}
+	if !settings.HasAPIKey {
+		return "", usermodel.ErrNotConfigured
+	}
+	return settings.Model, nil
 }
 
 type roleKey struct{}

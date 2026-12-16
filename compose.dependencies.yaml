@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: 1ztrip-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: 1ztrip
+      POSTGRES_USER: trip
+      POSTGRES_PASSWORD: ${TRIP_POSTGRES_PASSWORD:?Run sh tripctl init}
+    volumes:
+      - data:/var/lib/postgresql/data
+    networks: [trip]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "trip", "-d", "1ztrip"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    user: redis
+    container_name: 1ztrip-redis
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${TRIP_REDIS_PASSWORD:?Run sh tripctl init}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    networks: [trip]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -qx PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  data:
+    name: 1ztrip-postgres-data
+
+networks:
+  trip:
+    external: true
+    name: 1ztrip-net

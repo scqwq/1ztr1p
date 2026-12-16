@@ -5,6 +5,7 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
 	"github.com/aimmetal-tech/1ztrip/server/internal/asyncjob"
+	"github.com/aimmetal-tech/1ztrip/server/internal/auth"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
@@ -49,6 +50,31 @@ type SavedJourneyListResponse struct {
 type ErrorResponse struct {
 	ErrCode constants.ErrCode `json:"errcode" example:"30003"`
 	ErrMsg  string            `json:"errmsg" example:"invalid json body"`
+	Data    any               `json:"data" swaggertype:"object"`
+}
+
+type ModelSettingsData struct {
+	Model     string `json:"model"`
+	BaseURL   string `json:"base_url"`
+	HasAPIKey bool   `json:"has_api_key"`
+	IsOwner   bool   `json:"is_owner,omitempty"`
+}
+
+type ModelSettingsResponse struct {
+	ErrCode constants.ErrCode `json:"errcode"`
+	ErrMsg  string            `json:"errmsg"`
+	Data    ModelSettingsData `json:"data"`
+}
+
+type AccountPageResponse struct {
+	ErrCode constants.ErrCode `json:"errcode"`
+	ErrMsg  string            `json:"errmsg"`
+	Data    auth.AccountPage  `json:"data"`
+}
+
+type EmptyResponse struct {
+	ErrCode constants.ErrCode `json:"errcode"`
+	ErrMsg  string            `json:"errmsg"`
 	Data    any               `json:"data" swaggertype:"object"`
 }
 

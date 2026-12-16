@@ -21,6 +21,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
+	"github.com/aimmetal-tech/1ztrip/server/internal/usermodel"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -100,6 +101,10 @@ func (h *ChatHandler) createCompletion(c *gin.Context, jsonWrapped bool) {
 	if err != nil {
 		writeCompletionRequestError(c, err)
 		return
+	}
+	if name := usermodel.ModelName(c.Request.Context()); name != "" {
+		req.Model = name
+		req.WebModel = ""
 	}
 	if req.WebModel != "" {
 		models, _ := h.webOptions()

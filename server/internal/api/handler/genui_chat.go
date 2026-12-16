@@ -11,6 +11,7 @@ import (
 	agentmemory "github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
+	"github.com/aimmetal-tech/1ztrip/server/internal/usermodel"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -42,6 +43,9 @@ func (h *GenuiChatHandler) CreateCompletion(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeCodeError(c, constants.CodeInvalidJSONBody)
 		return
+	}
+	if name := usermodel.ModelName(c.Request.Context()); name != "" {
+		req.Model = name
 	}
 	if req.ConversationID != nil {
 		if _, err := uuid.Parse(*req.ConversationID); err != nil {

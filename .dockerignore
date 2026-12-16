@@ -1,2 +1,4 @@
 server/mcp/**/node_modules
 **/.npm-cache
+.env
+.trip

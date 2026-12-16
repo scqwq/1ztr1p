@@ -18,6 +18,7 @@ var (
 	ErrDuplicateUsername  = errors.New("username already exists")
 	ErrInvalidCredentials = errors.New("invalid username or password")
 	ErrInvalidRequest     = errors.New("username and password are required")
+	ErrBanned             = errors.New("account is banned")
 )
 
 type Service struct {
@@ -28,7 +29,8 @@ type Service struct {
 }
 
 type Claims struct {
-	Username string `json:"username"`
+	Username       string `json:"username"`
+	SessionVersion uint   `json:"session_version,omitempty"`
 	jwt.StandardClaims
 }
 
@@ -94,12 +96,18 @@ func (s *Service) Login(username, password string) (model.AuthResponse, error) {
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
 		return model.AuthResponse{}, ErrInvalidCredentials
 	}
+	if user.Banned {
+		return model.AuthResponse{}, ErrBanned
+	}
 
 	return s.authResponse(user)
 }
 
 func (s *Service) ValidateToken(tokenString string) (*Claims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (any, error) {
+		if token.Method != jwt.SigningMethodHS256 {
+			return nil, ErrInvalidCredentials
+		}
 		return s.secret, nil
 	})
 	if err != nil {
@@ -110,8 +118,25 @@ func (s *Service) ValidateToken(tokenString string) (*Claims, error) {
 	if !ok || !token.Valid {
 		return nil, errors.New("invalid token")
 	}
+	if !s.activeSession(claims) {
+		return nil, ErrInvalidCredentials
+	}
 
 	return claims, nil
+}
+
+func (s *Service) activeSession(claims *Claims) bool {
+	// The standalone token verifier has no account store.
+	if s.db == nil {
+		return true
+	}
+	id, err := parseUserID(claims.Subject)
+	if err != nil || id == 0 {
+		return false
+	}
+	var user model.User
+	err = s.db.Select("id", "banned", "session_version").First(&user, id).Error
+	return err == nil && !user.Banned && user.SessionVersion == claims.SessionVersion
 }
 
 func (s *Service) ConversationIDsByToken(token string) ([]string, error) {
@@ -160,6 +185,9 @@ func (s *Service) RefreshToken(tokenString string) (model.AuthResponse, error) {
 	if err := s.db.First(&user, userID).Error; err != nil {
 		return model.AuthResponse{}, err
 	}
+	if user.Banned || user.SessionVersion != claims.SessionVersion {
+		return model.AuthResponse{}, ErrInvalidCredentials
+	}
 
 	return s.authResponse(user)
 }
@@ -182,7 +210,8 @@ func (s *Service) authResponse(user model.User) (model.AuthResponse, error) {
 func (s *Service) generateToken(user model.User) (string, error) {
 	now := s.now()
 	claims := Claims{
-		Username: user.Username,
+		Username:       user.Username,
+		SessionVersion: user.SessionVersion,
 		StandardClaims: jwt.StandardClaims{
 			Subject:   strconv.FormatUint(uint64(user.ID), 10),
 			IssuedAt:  now.Unix(),

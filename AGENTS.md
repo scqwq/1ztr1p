@@ -26,6 +26,8 @@ scripts/                # Repository setup scripts
 docs/                   # Project documentation maintained by hand
 images/                 # Shared image assets
 compose.yaml            # Server deployment compose file
+compose.dependencies.yaml # PostgreSQL and Redis for single-host deployment
+tripctl                 # Initialize, start, stop and update a server deployment
 ```
 
 Do not hand-edit generated Swagger artifacts in `server/docs/swagger/`. Update Swagger annotations in server code and regenerate them with the server Swagger script.
@@ -37,6 +39,7 @@ Whenever a backend HTTP API is added, removed, or changed, update the Swagger so
 Read the relevant document when a task calls for it:
 
 - [Current progress](docs/current-progress.md) — check which features use the backend and which still use local or mock data.
+- [Server deployment](docs/deployment.md) — initialize dependencies, release with Actions and grant site ownership.
 - [Server structure](docs/server-structure.md) — locate Go packages, request handlers, and async planning components.
 - [Chat API](docs/chat-api.md) — integrate authentication, chat, streaming, conversations, and async tasks.
 - [API error codes](docs/error-codes.md) — look up an error message, its HTTP status, or the expected response envelope.
@@ -81,7 +84,7 @@ go mod tidy
 go run .
 ```
 
-The server reads `.env` from the repository root or current directory. Required values include `OPENAI_API_KEY`, `POSTGRES_DSN`, and `JWT_SECRET`. `REDIS_URL` is optional for cache and rate limiting. `SERVER_PORT` defaults from configuration and can also be overridden with `go run . -port 18080`.
+The server reads `.env` from the repository root or current directory. Set `POSTGRES_DSN`, `JWT_SECRET`, and a 32-byte hex `MODEL_CONFIG_ENCRYPTION_KEY`. Users configure their own model, public HTTPS Base URL, and API key in Web or Android. The user-model transport checks the actual destination at dial time. `REDIS_URL` enables cache and rate limiting. `SERVER_PORT` can also be overridden with `go run . -port 18080`.
 
 Install 12306 MCP with `npm ci --prefix mcp/12306` from `server/`. The MCP project's `.npmrc` stores the install cache in `server/.npm-cache/` when run from there. Use Node.js 24 to match the Docker runtime. Keep its package lock in Git. The MCP entry point resolves from the repository root or `server/`. The Docker build installs the same dependencies.
 

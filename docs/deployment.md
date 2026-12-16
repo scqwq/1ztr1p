@@ -1,0 +1,57 @@
+# 1zTrip 服务器部署
+
+应用镜像内含 Go API、Web 页面及 12306 MCP。PostgreSQL 和 Redis 由 Docker Compose 启动，应用发布由 GitHub Actions 推送到 GHCR。
+
+## 首次初始化
+
+Ubuntu 需要 Docker Compose v2、`curl`、`openssl` 和 `flock`。给 SSH 部署用户准备可写的 `/opt/1ztrip` 和可用的 Docker 权限。把仓库中的 `tripctl`、`compose.dependencies.yaml`、`.env.example` 上传到该目录。用部署账号执行以下命令。
+
+```sh
+cd /opt/1ztrip
+sh tripctl init
+sh tripctl status
+```
+
+脚本为新部署建立 `1ztrip-net`、独立 PostgreSQL 数据卷和 Redis，并等待受管依赖通过健康检查。首次初始化时生成缺少的凭据。已经按旧流程配置 `1ztrip-postgres` 的服务器应保留现有 `.env`、数据库密码和数据卷，`init` 会使用已填写的连接配置。托管 PostgreSQL 或 Redis 也可以预先在 `.env` 中配置。保留 `.env` 和 `.trip/dependencies.env` 的私密备份。恢复数据库时需要一并恢复 `MODEL_CONFIG_ENCRYPTION_KEY`。
+
+在仓库的 Actions Secrets 设置 `SERVER_HOST`、`SERVER_SSH_KEY`、`SERVER_KNOWN_HOSTS`。SSH 默认用户为 `deploy`、端口为 `22`，如有变化设置 `SERVER_USER`、`SERVER_PORT`。从服务器可信终端读取 Host Key 的公钥并生成已知主机记录。
+
+```sh
+awk '{print "1ztrip-deploy " $1 " " $2}' /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+私有 GHCR 镜像需要以部署用户执行 `docker login ghcr.io`，凭据需要对该包具有读取权限。公开的包可匿名拉取。推送包含发布 Workflow 的 `v*.*.*` 标签后，Actions 构建镜像并通知服务器。初始化后的自动更新默认开启，服务器通过健康检查后记录当前版本。
+
+## 日常管理
+
+从 `/opt/1ztrip` 用部署用户执行命令。
+
+| 命令 | 行为 |
+| --- | --- |
+| `sh tripctl start` | 启动应用。若停站时已下载新的待发布版本，则启动该版本。 |
+| `sh tripctl stop` | 停止应用并记录停站状态，保留 PostgreSQL 和 Redis。 |
+| `sh tripctl status` | 查看应用、自动更新与待发布镜像状态。 |
+| `sh tripctl auto-on` | 开启自动更新，并立即处理最新收到的待发布版本。 |
+| `sh tripctl auto-off` | 暂停服务器自动应用新版本。Actions 继续构建镜像并传递发布通知。 |
+| `sh tripctl auto-status` | 查看自动更新开关与是否有待发布版本。 |
+| `sh tripctl update` | 手动处理最新收到的待发布版本，自动更新关闭时也可执行。 |
+
+停站期间收到新版本时，应用保持停止。处理更新会下载镜像，待手动开站再应用。正在运行时，新版本启动失败会尝试恢复上次通过健康检查的版本。如果 SSH 通知本身失败，在 GitHub Actions 重跑失败的部署任务，让服务器收到该版本。
+
+```sh
+curl -fsS http://127.0.0.1:18080/health
+docker logs --tail 100 1ztrip-server
+```
+
+Web 生产入口使用 HTTPS，代理保留请求的 Host 并允许流式响应。云安全组应限制 18080 的直接公网访问。注册账号后，在 Web 或 Android 配置支持流式和工具调用的 OpenAI 兼容模型。模型地址支持公共 HTTPS 端点，API Key 按账号加密保存。部署方的 MCP 密钥在服务器 `.env` 中配置。
+
+## 授予站主
+
+先注册普通账号，然后在服务器使用部署账号运行以下命令，将示例用户名换成实际用户名。输入 `yes` 确认。
+
+```sh
+docker exec -it 1ztrip-server /app/server owner grant alice
+docker exec -it 1ztrip-server /app/server owner transfer bob
+```
+
+首次用 `grant`，变更站主用 `transfer`。站主登录 Web 后，从账号菜单进入「站点管理」查看账号、封禁或恢复和查看使用统计。封禁会使该账号已有的登录令牌失效，恢复后用户需要重新登录。模型调用统计从安装此功能开始计数，包含同一轮对话内的多次上游调用。

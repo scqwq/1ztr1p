@@ -12,6 +12,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent/memory"
 	agenttools "github.com/aimmetal-tech/1ztrip/server/internal/agent/tools"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
+	"github.com/aimmetal-tech/1ztrip/server/internal/usermodel"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 	"gorm.io/gorm"
@@ -23,8 +24,8 @@ type GenuiChatService struct {
 	logger       *slog.Logger
 }
 
-func NewGenuiChatService(ctx context.Context, cfg config.OpenAIConfig, db *gorm.DB, logger *slog.Logger) (*GenuiChatService, error) {
-	chatModel, err := newFailoverChatModel(ctx, cfg, logger)
+func NewGenuiChatService(ctx context.Context, cfg config.OpenAIConfig, db *gorm.DB, logger *slog.Logger, stores ...*usermodel.Store) (*GenuiChatService, error) {
+	chatModel, err := configuredChatModel(ctx, cfg, logger, stores)
 	if err != nil {
 		return nil, fmt.Errorf("create genui failover chat model: %w", err)
 	}

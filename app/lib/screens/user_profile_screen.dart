@@ -3,6 +3,7 @@ import 'package:f_1ztrip/providers/message_center_provider.dart';
 import 'package:f_1ztrip/router/app_router.dart';
 import 'package:f_1ztrip/router/navigation.dart';
 import 'package:f_1ztrip/screens/message_center_screen.dart';
+import 'package:f_1ztrip/screens/model_settings_screen.dart';
 import 'package:f_1ztrip/screens/notification_settings_screen.dart';
 import 'package:f_1ztrip/screens/login_screen.dart';
 import 'package:f_1ztrip/widgets/travel_ui.dart';
@@ -66,6 +67,15 @@ class UserProfileScreen extends ConsumerWidget {
             const Gap(34),
             const _SectionTitle(title: '设置'),
             const Gap(10),
+            _ProfileActionTile(
+              icon: Icons.tune_rounded,
+              title: '模型配置',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ModelSettingsScreen(),
+                ),
+              ),
+            ),
             const _ProfileActionTile(
               icon: Icons.shield_outlined,
               title: '安全和隐私',

@@ -63,6 +63,26 @@ class ApiService {
 
   bool get isAuthenticated => _token != null;
 
+  Future<Map<String, dynamic>> getModelSettings() async =>
+      _envelopeDataMap(await _dio.get('/account/model'));
+
+  Future<Map<String, dynamic>> saveModelSettings({
+    required String model,
+    required String baseURL,
+    required String apiKey,
+  }) async => _envelopeDataMap(await _dio.put(
+    '/account/model',
+    data: {'model': model, 'base_url': baseURL, 'api_key': apiKey},
+  ));
+
+  Future<void> testModelSettings() async {
+    await _dio.post('/account/model/test');
+  }
+
+  Future<void> deleteModelSettings() async {
+    await _dio.delete('/account/model');
+  }
+
   Future<Map<String, dynamic>> register(
     String username,
     String password,

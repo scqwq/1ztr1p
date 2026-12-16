@@ -41,7 +41,7 @@ server/
 - `internal/app` 负责加载配置、初始化日志、连接 PostgreSQL/Redis、创建 Eino ChatService 与 GenUI 服务、装配 Gin router，并处理优雅退出。
 - PostgreSQL 是必需依赖，当前通过 GORM 自动迁移 `User`、`Conversation`、`Message`、`ToolCall`。
 - Redis 是可选依赖，用于工具结果缓存、会话缓存辅助和用户限流。Redis 不可用时服务会继续启动，但相关缓存/限流能力会降级。
-- `.env` 会从仓库根目录或当前目录加载。必需配置包括 `OPENAI_API_KEY`、`POSTGRES_DSN`、`JWT_SECRET`。
+- `.env` 会从仓库根目录或当前目录加载。必需配置包括 `POSTGRES_DSN`、`JWT_SECRET`、`MODEL_CONFIG_ENCRYPTION_KEY`。`internal/usermodel` 负责按账号保存模型配置、加密密钥并校验请求目标。
 - `SERVER_PORT` 决定默认监听端口，也可以通过 `go run . -port 18080` 覆盖。
 - Swagger UI 在 `ENABLE_SWAGGER=true` 或 Gin 非 release 模式时通过 `/swagger/*any` 暴露。
 

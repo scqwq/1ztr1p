@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
 	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 	"github.com/aimmetal-tech/1ztrip/server/internal/middleware"
+	"github.com/aimmetal-tech/1ztrip/server/internal/usermodel"
 	"github.com/aimmetal-tech/1ztrip/web"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
@@ -88,28 +90,29 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	workspace := &handler.WorkspaceHandler{Store: journeyStore, Chat: chatService, Planner: planner, Places: mapService}
 	journeyHandler := handler.NewJourneyHandler(planner, journeyStore)
 	userRateLimiter := middleware.UserRateLimitMiddleware(rateLimiter, 20, time.Minute, logger)
+	modelRequired := requireUserModel(chatService)
 
 	// 保留OpenAI Compatible接口
-	router.POST("/v1/chat/completions", middleware.AuthMiddleware(authService), userRateLimiter, chatHandler.CreateCompletion)
+	router.POST("/v1/chat/completions", middleware.AuthMiddleware(authService), userRateLimiter, modelRequired, chatHandler.CreateCompletion)
 
 	// 创建agent路由组
 	agentGroup := router.Group("/agent")
 	// 添加认证中间件
 	agentGroup.Use(middleware.AuthMiddleware(authService), userRateLimiter)
-	agentGroup.POST("/v1/chat/completions", chatHandler.CreateCompletion)
+	agentGroup.POST("/v1/chat/completions", modelRequired, chatHandler.CreateCompletion)
 	agentGroup.GET("/v1/chat/options", chatHandler.WebOptions)
 	agentGroup.POST("/v1/chat/stop", chatHandler.Stop)
-	agentGroup.POST("/v1/chat/completions/json", chatHandler.CreateJSONCompletion)
-	agentGroup.POST("/v1/chat/completions/async", asyncHandler.CreateChatCompletion)
-	agentGroup.POST("/trips/async", tripAsyncHandler.Create)
-	agentGroup.POST("/tickets/async", ticketAsyncHandler.Create)
+	agentGroup.POST("/v1/chat/completions/json", modelRequired, chatHandler.CreateJSONCompletion)
+	agentGroup.POST("/v1/chat/completions/async", modelRequired, asyncHandler.CreateChatCompletion)
+	agentGroup.POST("/trips/async", modelRequired, tripAsyncHandler.Create)
+	agentGroup.POST("/tickets/async", modelRequired, ticketAsyncHandler.Create)
 	router.GET("/app/journey-cities", journeyHandler.Cities)
 	agentGroup.POST("/journeys/search", journeyHandler.Search)
 	agentGroup.POST("/journeys/search/page", journeyHandler.Page)
 	work := agentGroup.Group("/workspaces/:id")
 	work.GET("", workspace.Read)
 	work.PUT("", workspace.Save)
-	work.POST("/assist", workspace.Assist)
+	work.POST("/assist", modelRequired, workspace.Assist)
 	work.POST("/confirm", workspace.Confirm)
 	work.POST("/cancel", workspace.Cancel)
 	agentGroup.GET("/journeys", journeyHandler.List)
@@ -119,7 +122,7 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	if len(genuiServices) > 0 && genuiServices[0] != nil {
 		// Register the GenUI endpoint for raw LLM streaming with A2UI tool calls.
 		genuiHandler := handler.NewGenuiChatHandler(genuiServices[0])
-		agentGroup.POST("/v1/chat/completions/genui", genuiHandler.CreateCompletion)
+		agentGroup.POST("/v1/chat/completions/genui", modelRequired, genuiHandler.CreateCompletion)
 	}
 
 	// 注册 ConversationHandler 负责处理将会话记录返回给前端的部分
@@ -133,7 +136,7 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	// 重命名指定会话
 	agentGroup.PATCH("/conversations/:conversation_id", convHandler.RenameConversation())
 
-	router.POST("/async", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.CreateChatCompletion)
+	router.POST("/async", middleware.AuthMiddleware(authService), userRateLimiter, modelRequired, asyncHandler.CreateChatCompletion)
 	router.GET("/async", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.Get)
 	router.GET("/async/tasks", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.List)
 	router.GET("/async/:async_id", middleware.AuthMiddleware(authService), userRateLimiter, asyncHandler.Get)
@@ -150,6 +153,29 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	}
 
 	return router
+}
+
+func requireUserModel(chatService agent.ChatService) gin.HandlerFunc {
+	service, ok := chatService.(interface {
+		UserModelName(context.Context) (string, error)
+	})
+	return func(c *gin.Context) {
+		if ok {
+			name, err := service.UserModelName(c.Request.Context())
+			if err != nil {
+				if errors.Is(err, usermodel.ErrNotConfigured) {
+					apiresponse.AbortWithMessage(c, constants.CodeBusinessError, usermodel.ErrNotConfigured.Error())
+					return
+				}
+				apiresponse.Abort(c, constants.CodeInternalServerError)
+				return
+			}
+			if name != "" {
+				c.Request = c.Request.WithContext(usermodel.WithModelName(c.Request.Context(), name))
+			}
+		}
+		c.Next()
+	}
 }
 
 func swaggerEnabled() bool {

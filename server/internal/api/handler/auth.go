@@ -134,6 +134,8 @@ func writeWebCookie(c *gin.Context, token string, maxAge int) {
 }
 func (h *AuthHandler) writeAuthError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, auth.ErrBanned):
+		writeCodeErrorMessage(c, constants.CodePermissionDenied, "此账号已被封禁")
 	case errors.Is(err, auth.ErrInvalidRequest):
 		writeCodeError(c, constants.CodeMissingRequiredParameter)
 	case errors.Is(err, auth.ErrDuplicateUsername):

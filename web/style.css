@@ -1273,6 +1273,24 @@ td {
 .preferences {
   max-width: 900px;
 }
+.model-settings {
+  display: grid;
+  gap: 12px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line);
+}
+.model-settings label { margin: 0; }
+.model-settings p { margin: 0; }
+.model-settings .actions { flex-wrap: wrap; }
+.admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  margin: 0 0 24px;
+}
+.admin-stats dd { margin: 4px 0 0; font-weight: 700; }
+#admin-users > li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+#admin-users > li span { overflow-wrap: anywhere; }
 .preferences > .row,
 #settings > label {
   padding: 20px 0;

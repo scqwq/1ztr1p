@@ -5,7 +5,7 @@ export const state = {
   base: integrated ? location.origin : "",
   token: "",
   mapKey: "",
-  settings: { model: "", jev: true, notify: true },
+  settings: { jev: true, notify: true },
   area: [],
   general: false,
   page: "home",

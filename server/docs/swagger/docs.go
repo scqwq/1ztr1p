@@ -15,6 +15,165 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/account/model": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "account"
+                ],
+                "summary": "Read this account's model settings and site owner status",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ModelSettingsResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "account"
+                ],
+                "summary": "Save this account's model settings",
+                "parameters": [
+                    {
+                        "description": "Model settings",
+                        "name": "settings",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/usermodel.Input"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.ModelSettingsResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "account"
+                ],
+                "summary": "Remove this account's model configuration",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.EmptyResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/account/model/test": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "account"
+                ],
+                "summary": "Test the current account's saved model",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.EmptyResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/users": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "List accounts and usage counters as site owner",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Page number, 50 accounts per page",
+                        "name": "page",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.AccountPageResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/users/{id}": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Ban or restore an existing account as site owner",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Account ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New ban state",
+                        "name": "moderation",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.ModerationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.EmptyResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/agent/conversations": {
             "get": {
                 "security": [
@@ -2349,6 +2508,20 @@ const docTemplate = `{
                 "ChunkTypeGenUI"
             ]
         },
+        "apidoc.AccountPageResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/auth.AccountPage"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
         "apidoc.AsyncSnapshot": {
             "type": "object",
             "properties": {
@@ -2655,6 +2828,20 @@ const docTemplate = `{
                 "errmsg": {
                     "type": "string",
                     "example": "success"
+                }
+            }
+        },
+        "apidoc.EmptyResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
                 }
             }
         },
@@ -3054,6 +3241,37 @@ const docTemplate = `{
                 "token_usage": {
                     "type": "integer",
                     "example": 128
+                }
+            }
+        },
+        "apidoc.ModelSettingsData": {
+            "type": "object",
+            "properties": {
+                "base_url": {
+                    "type": "string"
+                },
+                "has_api_key": {
+                    "type": "boolean"
+                },
+                "is_owner": {
+                    "type": "boolean"
+                },
+                "model": {
+                    "type": "string"
+                }
+            }
+        },
+        "apidoc.ModelSettingsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/apidoc.ModelSettingsData"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
                 }
             }
         },
@@ -3923,6 +4141,29 @@ const docTemplate = `{
                 }
             }
         },
+        "auth.AccountPage": {
+            "type": "object",
+            "properties": {
+                "async_tasks": {
+                    "type": "integer"
+                },
+                "banned": {
+                    "type": "integer"
+                },
+                "model_calls": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "users": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.User"
+                    }
+                }
+            }
+        },
         "constants.ErrCode": {
             "type": "integer",
             "enum": [
@@ -4121,6 +4362,17 @@ const docTemplate = `{
             "properties": {
                 "token": {
                     "type": "string"
+                }
+            }
+        },
+        "handler.ModerationRequest": {
+            "type": "object",
+            "required": [
+                "banned"
+            ],
+            "properties": {
+                "banned": {
+                    "type": "boolean"
                 }
             }
         },
@@ -5429,6 +5681,40 @@ const docTemplate = `{
                 "start_date": {
                     "type": "string",
                     "example": "2026-07-10"
+                }
+            }
+        },
+        "model.User": {
+            "type": "object",
+            "properties": {
+                "banned": {
+                    "type": "boolean"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "usermodel.Input": {
+            "type": "object",
+            "properties": {
+                "api_key": {
+                    "type": "string"
+                },
+                "base_url": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
                 }
             }
         }

@@ -19,6 +19,15 @@ definitions:
     - ChunkTypeText
     - ChunkTypeTool
     - ChunkTypeGenUI
+  apidoc.AccountPageResponse:
+    properties:
+      data:
+        $ref: '#/definitions/auth.AccountPage'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
   apidoc.AsyncSnapshot:
     properties:
       async_id:
@@ -216,6 +225,15 @@ definitions:
         example: 0
       errmsg:
         example: success
+        type: string
+    type: object
+  apidoc.EmptyResponse:
+    properties:
+      data:
+        type: object
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
         type: string
     type: object
   apidoc.ErrCodeCatalogResponse:
@@ -481,6 +499,26 @@ definitions:
       token_usage:
         example: 128
         type: integer
+    type: object
+  apidoc.ModelSettingsData:
+    properties:
+      base_url:
+        type: string
+      has_api_key:
+        type: boolean
+      is_owner:
+        type: boolean
+      model:
+        type: string
+    type: object
+  apidoc.ModelSettingsResponse:
+    properties:
+      data:
+        $ref: '#/definitions/apidoc.ModelSettingsData'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
     type: object
   apidoc.PaginationMeta:
     properties:
@@ -1047,6 +1085,21 @@ definitions:
       start_time:
         type: string
     type: object
+  auth.AccountPage:
+    properties:
+      async_tasks:
+        type: integer
+      banned:
+        type: integer
+      model_calls:
+        type: integer
+      total:
+        type: integer
+      users:
+        items:
+          $ref: '#/definitions/model.User'
+        type: array
+    type: object
   constants.ErrCode:
     enum:
     - 0
@@ -1206,6 +1259,13 @@ definitions:
     properties:
       token:
         type: string
+    type: object
+  handler.ModerationRequest:
+    properties:
+      banned:
+        type: boolean
+    required:
+    - banned
     type: object
   handler.PlanningReply:
     properties:
@@ -2077,12 +2137,128 @@ definitions:
         example: "2026-07-10"
         type: string
     type: object
+  model.User:
+    properties:
+      banned:
+        type: boolean
+      created_at:
+        type: string
+      id:
+        type: integer
+      updated_at:
+        type: string
+      username:
+        type: string
+    type: object
+  usermodel.Input:
+    properties:
+      api_key:
+        type: string
+      base_url:
+        type: string
+      model:
+        type: string
+    type: object
 info:
   contact: {}
   description: API documentation for JianTrip, the 1zTrip travel backend.
   title: 1zTrip API
   version: 1.0.0
 paths:
+  /account/model:
+    delete:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.EmptyResponse'
+      security:
+      - BearerAuth: []
+      summary: Remove this account's model configuration
+      tags:
+      - account
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.ModelSettingsResponse'
+      security:
+      - BearerAuth: []
+      summary: Read this account's model settings and site owner status
+      tags:
+      - account
+    put:
+      parameters:
+      - description: Model settings
+        in: body
+        name: settings
+        required: true
+        schema:
+          $ref: '#/definitions/usermodel.Input'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.ModelSettingsResponse'
+      security:
+      - BearerAuth: []
+      summary: Save this account's model settings
+      tags:
+      - account
+  /account/model/test:
+    post:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.EmptyResponse'
+      security:
+      - BearerAuth: []
+      summary: Test the current account's saved model
+      tags:
+      - account
+  /admin/users:
+    get:
+      parameters:
+      - description: Page number, 50 accounts per page
+        in: query
+        name: page
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.AccountPageResponse'
+      security:
+      - BearerAuth: []
+      summary: List accounts and usage counters as site owner
+      tags:
+      - admin
+  /admin/users/{id}:
+    patch:
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: New ban state
+        in: body
+        name: moderation
+        required: true
+        schema:
+          $ref: '#/definitions/handler.ModerationRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.EmptyResponse'
+      security:
+      - BearerAuth: []
+      summary: Ban or restore an existing account as site owner
+      tags:
+      - admin
   /agent/conversations:
     get:
       description: Returns paginated conversations for the authenticated user.

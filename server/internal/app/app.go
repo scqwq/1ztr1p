@@ -21,6 +21,7 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/database"
 	"github.com/aimmetal-tech/1ztrip/server/internal/logging"
 	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
+	"github.com/aimmetal-tech/1ztrip/server/internal/usermodel"
 )
 
 func Main() {
@@ -30,6 +31,13 @@ func Main() {
 	if err != nil {
 		slog.Error("load config failed", slog.Any("error", err))
 		os.Exit(1)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "owner" {
+		if err := runOwnerCommand(ctx, cfg, os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	serverAddr, err := serverAddrFromArgs(cfg.ServerAddr, os.Args[1:])
 	if err != nil {
@@ -75,7 +83,12 @@ func Main() {
 		}
 	}()
 
-	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, cfg.Agent, cfg.DynamicSkillLoader, cfg.ExternalMCP, db, redisClient, logger)
+	userModels, err := usermodel.NewStore(db, cfg.ModelConfigEncryptionKey)
+	if err != nil {
+		logger.Error("initialize user model storage", slog.Any("error", err))
+		os.Exit(1)
+	}
+	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, cfg.Agent, cfg.DynamicSkillLoader, cfg.ExternalMCP, db, redisClient, logger, userModels)
 	if err != nil {
 		logger.Error("create chat agent failed", slog.Any("error", err))
 		os.Exit(1)
@@ -86,7 +99,7 @@ func Main() {
 		}
 	}()
 
-	genuiService, err := agent.NewGenuiChatService(ctx, cfg.OpenAI, db, logger)
+	genuiService, err := agent.NewGenuiChatService(ctx, cfg.OpenAI, db, logger, userModels)
 	if err != nil {
 		logger.Error("create genui chat service failed", slog.Any("error", err))
 		os.Exit(1)
@@ -105,6 +118,7 @@ func Main() {
 		logger,
 	)
 	router := api.NewRouterWithAgentConfig(chatAgent, authService, logger, db, rateLimiter, mapService, cfg.Agent, genuiService)
+	api.RegisterAccountRoutes(router, authService, userModels, rateLimiter, logger)
 	server := &http.Server{
 		Addr:    cfg.ServerAddr,
 		Handler: router,

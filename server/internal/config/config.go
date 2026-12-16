@@ -9,15 +9,16 @@ import (
 )
 
 type Config struct {
-	ServerAddr         string
-	OpenAI             OpenAIConfig
-	Logging            LoggingConfig
-	Database           DatabaseConfig
-	Auth               AuthConfig
-	Agent              AgentConfig
-	DynamicSkillLoader DynamicSkillLoaderConfig
-	ExternalMCP        ExternalMCPConfig
-	Amap               AmapConfig
+	ServerAddr               string
+	OpenAI                   OpenAIConfig
+	ModelConfigEncryptionKey string
+	Logging                  LoggingConfig
+	Database                 DatabaseConfig
+	Auth                     AuthConfig
+	Agent                    AgentConfig
+	DynamicSkillLoader       DynamicSkillLoaderConfig
+	ExternalMCP              ExternalMCPConfig
+	Amap                     AmapConfig
 }
 
 type OpenAIRouteConfig struct {
@@ -102,7 +103,8 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		ServerAddr: ":" + envOrDefault("SERVER_PORT", "8080"),
+		ModelConfigEncryptionKey: os.Getenv("MODEL_CONFIG_ENCRYPTION_KEY"),
+		ServerAddr:               ":" + envOrDefault("SERVER_PORT", "8080"),
 		OpenAI: OpenAIConfig{
 			Routes: []OpenAIRouteConfig{
 				{
@@ -136,7 +138,7 @@ func Load() (Config, error) {
 		},
 		Database: DatabaseConfig{
 			PostgresDSN:                      os.Getenv("POSTGRES_DSN"),
-			RedisURL:                         envOrDefault("REDIS_URL", "redis://127.0.0.1:6379/0"),
+			RedisURL:                         os.Getenv("REDIS_URL"),
 			RedisToolResultTTLMinutes:        envIntOrDefault("REDIS_TOOL_RESULT_TTL_MINUTES", 20),
 			RedisConversationCacheTTLMinutes: envIntOrDefault("REDIS_CONVERSATION_CACHE_TTL_MINUTES", 20),
 			RedisConversationCacheMaxEntries: envIntOrDefault("REDIS_CONVERSATION_CACHE_MAX_ENTRIES", 20),
@@ -176,9 +178,6 @@ func Load() (Config, error) {
 	}
 
 	cfg.OpenAI.Routes = normalizeOpenAIRoutes(cfg.OpenAI.Routes)
-	if len(cfg.OpenAI.Routes) == 0 {
-		return Config{}, errors.New("at least one OpenAI route is required")
-	}
 	if cfg.Database.PostgresDSN == "" {
 		return Config{}, errors.New("POSTGRES_DSN is required")
 	}

@@ -748,6 +748,7 @@ func (m *Manager) generatePhaseSummary(parent context.Context, asyncID string, p
 	}
 	summaryCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	summaryCtx = agentmemory.WithChatRequestMeta(summaryCtx, agentmemory.ChatRequestMeta{UserID: snapshot.UserID})
 	if parent != nil {
 		stop := make(chan struct{})
 		go func() {

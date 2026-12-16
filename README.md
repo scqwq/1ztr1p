@@ -46,6 +46,10 @@ cd 1ztrip
 cp .env.example .env
 ```
 
+填好 `POSTGRES_DSN`、`JWT_SECRET` 和 `MODEL_CONFIG_ENCRYPTION_KEY`。后者可以用 `openssl rand -hex 32` 生成，并与数据库备份一起保存。注册登录后，进入 Web 或 Android 的设置填写模型名称、Base URL 和 API Key。
+
+首次上线、GitHub Actions 发布和站主授权见 [服务器部署](docs/deployment.md)。
+
 #### 第二步：启动后端服务
 
 ```bash
@@ -59,7 +63,7 @@ npm ci --prefix mcp/12306
 go run .
 ```
 
-使用示例配置时，API 地址为 `http://localhost:18080`。
+默认 API 地址为 `http://localhost:18080`。
 
 换机器时，在 `server/` 重新运行 `npm ci --prefix mcp/12306`。Go 启动后会直接通过 Node.js 运行项目内已安装的查票工具。Docker 部署在仓库根目录构建 `docker build -f server/Dockerfile -t 1ztrip .`，构建时会安装相同版本的依赖，运行时仍按现有部署配置提供 `.env` 和可连接的 PostgreSQL。
 

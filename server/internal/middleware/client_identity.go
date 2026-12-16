@@ -68,6 +68,12 @@ func isWebClientEndpoint(method, path string) bool {
 	switch path {
 	case "/auth/session":
 		return method == "GET"
+	case "/account/model":
+		return method == "GET" || method == "PUT" || method == "DELETE"
+	case "/account/model/test":
+		return method == "POST"
+	case "/admin/users":
+		return method == "GET"
 	case "/auth/login", "/auth/register", "/auth/logout", "/agent/v1/chat/completions", "/agent/v1/chat/stop", "/agent/trips/async", "/agent/tickets/async":
 		return method == "POST"
 	case "/agent/conversations", "/async/tasks", "/agent/v1/chat/options":
@@ -76,6 +82,9 @@ func isWebClientEndpoint(method, path string) bool {
 		return method == "GET" || method == "POST"
 	case "/agent/journeys/search", "/agent/journeys/search/page":
 		return method == "POST"
+	}
+	if id, ok := strings.CutPrefix(path, "/admin/users/"); ok {
+		return id != "" && !strings.Contains(id, "/") && method == "PATCH"
 	}
 	if rest, ok := strings.CutPrefix(path, "/agent/workspaces/"); ok {
 		id, action, nested := strings.Cut(rest, "/")

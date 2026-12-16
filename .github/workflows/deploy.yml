@@ -68,7 +68,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Upload Compose file and deploy through SSH
+      - name: Notify the server of the published release
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_PORT: ${{ secrets.SERVER_PORT || '22' }}
@@ -98,37 +98,10 @@ jobs:
             -o ServerAliveInterval=30
           )
           target="$SERVER_USER@$SERVER_HOST"
-          scp "${ssh_options[@]}" -- compose.yaml "$target:/opt/1ztrip/.compose.next.yaml"
-          ssh "${ssh_options[@]}" -T -- "$target" "bash -s -- '$IMAGE_NAME' '$IMAGE_TAG'" <<'REMOTE'
-          set -euo pipefail
-          cd /opt/1ztrip
-          if [ ! -f .env ] || [ ! -r .env ]; then
-            echo 'Create a readable /opt/1ztrip/.env before deploying.' >&2
-            exit 1
-          fi
-
-          mkdir -p logs
-          docker network inspect 1ztrip-net >/dev/null 2>&1 || docker network create 1ztrip-net
-
-          cat > .compose.next.env <<ENVEOF
-          IMAGE_NAME=$1
-          IMAGE_TAG=$2
-          HOST_PORT=18080
-          CONTAINER_PORT=18080
-          APP_NETWORK=1ztrip-net
-          ENVEOF
-
-          compose=(docker compose --env-file .compose.next.env -f .compose.next.yaml)
-          "${compose[@]}" pull
-          "${compose[@]}" up -d
-          if ! curl --fail --silent --show-error --output /dev/null \
-              --retry 15 --retry-delay 2 --retry-connrefused --retry-max-time 60 --max-time 4 \
-              http://127.0.0.1:18080/health; then
-            "${compose[@]}" ps >&2
-            exit 1
-          fi
-
-          mv -f .compose.next.yaml compose.yaml
-          mv -f .compose.next.env compose.env
-          printf 'Deployed %s:%s\n' "$1" "$2"
-          REMOTE
+          release="$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          dir="/opt/1ztrip/.trip/releases/$release"
+          ssh "${ssh_options[@]}" -T -- "$target" \
+            "cd /opt/1ztrip && test -f tripctl && test -f .trip/initialized && umask 077 && mkdir -p '$dir'"
+          scp "${ssh_options[@]}" -- compose.yaml "$target:$dir/compose.yaml"
+          ssh "${ssh_options[@]}" -T -- "$target" \
+            "cd /opt/1ztrip && sh tripctl receive '$release' '$IMAGE_NAME' '$IMAGE_TAG'"
