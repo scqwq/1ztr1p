@@ -52,7 +52,7 @@ Read the relevant document when a task calls for it:
 
 The backend currently supports:
 
-- JWT login, refresh, and logout. Public registration is off by default. The site owner issues one-time 15-minute invites. Web and Flutter send a password confirmation when registering.
+- JWT login, refresh, and logout. Public registration is off by default. The site owner issues single-use invites valid for six hours. Web and Flutter send a password confirmation when registering.
 - OpenAI-compatible chat at `/v1/chat/completions` and `/agent/v1/chat/completions`.
 - Multipart image upload for chat requests.
 - Conversation memory backed by PostgreSQL and Redis cache helpers.

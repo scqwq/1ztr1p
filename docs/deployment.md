@@ -60,4 +60,4 @@ docker exec -it 1ztrip-server /app/server owner transfer bob
 
 `/opt/1ztrip/.env` 中的 `PUBLIC_REGISTRATION_ENABLED` 默认为 `false`。要开放普通注册，填写 `true`，保存后用 `sh tripctl stop` 和 `sh tripctl start` 重启应用。关闭开关使用同样的步骤。已有账号可以继续登录。
 
-站主在 Web 的「站点管理」中生成并复制邀请码。每个码生成后 15 分钟内可用，成功注册一个账号后失效。Web 和 Android 都从「邀请码注册」提交邀请码与确认密码。普通注册也要求确认密码。
+站主在 Web 的「站点管理」中生成并复制邀请码。新生成的码在 6 小时内可用，成功注册一个账号后失效。Web 和 Android 都从「邀请码注册」提交邀请码与确认密码。普通注册也要求确认密码。

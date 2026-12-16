@@ -23,7 +23,7 @@ func NewAccountHandler(accounts *auth.Service, models *usermodel.Store) *Account
 }
 
 // IssueInvite godoc
-// @Summary Generate a single-use invite valid for 15 minutes
+// @Summary Generate a single-use invite valid for 6 hours
 // @Tags admin
 // @Security BearerAuth
 // @Success 201 {object} apidoc.IssuedInviteResponse

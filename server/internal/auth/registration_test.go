@@ -34,7 +34,7 @@ func TestInviteExpiresAndIsUsedOnlyAfterSuccessfulRegistration(t *testing.T) {
 		t.Fatalf("ordinary account issued invite: %v", err)
 	}
 	invite, err := svc.IssueInvite(ctx, owner)
-	if err != nil || !invite.ExpiresAt.Equal(now.Add(15*time.Minute)) {
+	if err != nil || !invite.ExpiresAt.Equal(now.Add(6*time.Hour)) {
 		t.Fatalf("issue invitation: expiration %v, error %v", invite.ExpiresAt, err)
 	}
 	var row model.RegistrationInvite
@@ -46,6 +46,7 @@ func TestInviteExpiresAndIsUsedOnlyAfterSuccessfulRegistration(t *testing.T) {
 		RegistrationRequest: registration("invite-owner", "test-password"),
 		InviteCode:          invite.Code,
 	}
+	now = now.Add(time.Hour)
 	if _, err := svc.RegisterWithInvite(ctx, req); !errors.Is(err, ErrDuplicateUsername) {
 		t.Fatalf("using duplicate username: %v", err)
 	}

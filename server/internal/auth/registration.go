@@ -17,7 +17,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const inviteLifetime = 15 * time.Minute
+const inviteLifetime = 6 * time.Hour
 
 var (
 	ErrPublicRegistrationDisabled = errors.New("public registration is disabled")

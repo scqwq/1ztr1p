@@ -2285,7 +2285,7 @@ paths:
             $ref: '#/definitions/apidoc.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Generate a single-use invite valid for 15 minutes
+      summary: Generate a single-use invite valid for 6 hours
       tags:
       - admin
   /admin/users:

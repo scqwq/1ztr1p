@@ -52,7 +52,7 @@ curl http://localhost:18080/auth/register/invite \
   -d '{"username":"demo","password":"secret","confirm_password":"secret","invite_code":"<邀请码>"}'
 ```
 
-站主可调用 `POST /admin/invites` 取得 `data.code` 和 `data.expires_at`。邀请码有效期为 15 分钟，成功创建一个账号后失效。创建账号失败时保留邀请码。
+站主可调用 `POST /admin/invites` 取得 `data.code` 和 `data.expires_at`。新邀请码有效期为 6 小时，成功创建一个账号后失效。创建账号失败时保留邀请码，已发出的邀请码继续按原到期时间处理。
 
 ```bash
 curl http://localhost:18080/auth/login \

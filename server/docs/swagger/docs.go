@@ -116,7 +116,7 @@ const docTemplate = `{
                 "tags": [
                     "admin"
                 ],
-                "summary": "Generate a single-use invite valid for 15 minutes",
+                "summary": "Generate a single-use invite valid for 6 hours",
                 "responses": {
                     "201": {
                         "description": "Created",
