@@ -14,11 +14,8 @@ concurrency:
 
 jobs:
   publish:
-    name: Build and publish to GHCR
+    name: Build and publish to ACR
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     outputs:
       image: ${{ steps.release.outputs.image }}
       version: ${{ steps.release.outputs.version }}
@@ -29,20 +26,27 @@ jobs:
 
       - name: Set image name and version
         id: release
+        env:
+          ACR_IMAGE: ${{ vars.ACR_IMAGE }}
         run: |
+          : "${ACR_IMAGE:?Set the ACR_IMAGE repository variable}"
+          if [[ ! "$ACR_IMAGE" =~ ^crpi-[a-z0-9]+\.[a-z0-9-]+\.personal\.cr\.aliyuncs\.com/[a-z0-9_.-]+/[a-z0-9_.-]+$ ]]; then
+            echo 'ACR_IMAGE must be the public ACR Personal Edition repository address without a scheme or tag.' >&2
+            exit 1
+          fi
           version=${GITHUB_REF_NAME#v}
           if [[ ! "$version" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
             echo 'The release tag is not a valid Docker image version.' >&2
             exit 1
           fi
-          printf 'image=ghcr.io/%s\nversion=%s\n' "${GITHUB_REPOSITORY,,}" "$version" >> "$GITHUB_OUTPUT"
+          printf 'image=%s\nregistry=%s\nversion=%s\n' "$ACR_IMAGE" "${ACR_IMAGE%%/*}" "$version" >> "$GITHUB_OUTPUT"
 
-      - name: Log in to GHCR
+      - name: Log in to ACR
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: ${{ steps.release.outputs.registry }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v6

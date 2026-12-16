@@ -152,7 +152,9 @@ update() {
 receive() {
     [ "$#" -eq 3 ] || fail 'Usage: sh tripctl receive RELEASE_ID IMAGE_NAME IMAGE_TAG'
     printf '%s\n' "$1" | grep -Eq '^[0-9]+-[0-9]+$' || fail 'Invalid release ID.'
-    printf '%s\n' "$2" | grep -Eq '^ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+$' || fail 'Invalid image name.'
+    case "$2" in *[!a-z0-9._/-]*) fail 'Invalid image name.' ;; esac
+    printf '%s\n' "$2" | grep -Eq '^(ghcr\.io|crpi-[a-z0-9]+\.[a-z0-9-]+\.personal\.cr\.aliyuncs\.com)/[a-z0-9_.-]+/[a-z0-9_.-]+$' ||
+        fail 'Invalid image name.'
     printf '%s\n' "$3" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$' || fail 'Invalid image tag.'
     release_dir="$state/releases/$1"
     latest=$(read_state pending)

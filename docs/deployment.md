@@ -1,6 +1,6 @@
 # 1zTrip 服务器部署
 
-应用镜像内含 Go API、Web 页面及 12306 MCP。PostgreSQL 和 Redis 由 Docker Compose 启动，应用发布由 GitHub Actions 推送到 GHCR。
+应用镜像内含 Go API、Web 页面及 12306 MCP。PostgreSQL 和 Redis 由 Docker Compose 启动，应用镜像由 GitHub Actions 发布到阿里云 ACR 个人版。
 
 ## 首次初始化
 
@@ -20,7 +20,15 @@ sh tripctl status
 awk '{print "1ztrip-deploy " $1 " " $2}' /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-私有 GHCR 镜像需要以部署用户执行 `docker login ghcr.io`，凭据需要对该包具有读取权限。公开的包可匿名拉取。推送包含发布 Workflow 的 `v*.*.*` 标签后，Actions 构建镜像并通知服务器。初始化后的自动更新默认开启，服务器通过健康检查后记录当前版本。
+## 配置 ACR 和发布
+
+在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 配置仓库变量 `ACR_IMAGE` 和 Secrets `ACR_USERNAME`、`ACR_PASSWORD`。变量填写完整的 ACR 个人版公网镜像地址，例如 `crpi-xxxx.cn-hangzhou.personal.cr.aliyuncs.com/scqwq/1ztrip`。地址只含域名、命名空间和仓库名。Secrets 使用阿里云 ACR「访问凭证」中的登录名和固定密码。
+
+在服务器用部署用户执行 `docker login --username scqwq crpi-xxxx.cn-hangzhou.personal.cr.aliyuncs.com`，用同一个公网仓库的访问凭证登录。Actions 和服务器分别用各自的 Docker 登录状态推送和拉取镜像。
+
+从 GHCR 迁移时，先以部署用户运行 `sh tripctl auto-off`，上传新版 `tripctl` 至临时文件 `tripctl.acr.new`。在 `/opt/1ztrip` 用 `sh -n tripctl.acr.new` 校验后备份旧脚本并替换。当前容器可以继续服务，历史 GHCR 发布记录仍可用于回滚。
+
+服务器脚本和 ACR 凭据准备好后，推送包含新版 Workflow 的新 `v*.*.*` 标签。Actions 会构建和推送镜像，再将版本登记到服务器。初始化后的自动更新默认开启。如果自动更新关闭，用 `sh tripctl auto-status` 确认待发布镜像是 ACR 的目标版本，再运行 `sh tripctl update`。服务器通过健康检查后记录当前版本。
 
 ## 日常管理
 
