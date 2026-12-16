@@ -22,10 +22,11 @@ var (
 )
 
 type Service struct {
-	db      *gorm.DB
-	secret  []byte
-	expires time.Duration
-	now     func() time.Time
+	db                        *gorm.DB
+	secret                    []byte
+	expires                   time.Duration
+	now                       func() time.Time
+	publicRegistrationEnabled bool
 }
 
 type Claims struct {
@@ -36,46 +37,12 @@ type Claims struct {
 
 func NewService(db *gorm.DB, cfg config.AuthConfig) *Service {
 	return &Service{
-		db:      db,
-		secret:  []byte(cfg.JWTSecret),
-		expires: time.Duration(cfg.JWTExpiresHours) * time.Hour,
-		now:     time.Now,
+		db:                        db,
+		secret:                    []byte(cfg.JWTSecret),
+		expires:                   time.Duration(cfg.JWTExpiresHours) * time.Hour,
+		now:                       time.Now,
+		publicRegistrationEnabled: cfg.PublicRegistrationEnabled,
 	}
-}
-
-// Register creates a new user and returns a signed JWT for that user.
-func (s *Service) Register(username, password string) (model.AuthResponse, error) {
-	username = strings.TrimSpace(username)
-	if username == "" || password == "" {
-		return model.AuthResponse{}, ErrInvalidRequest
-	}
-
-	var existing model.User
-	err := s.db.Where("username = ?", username).First(&existing).Error
-	if err == nil {
-		return model.AuthResponse{}, ErrDuplicateUsername
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return model.AuthResponse{}, err
-	}
-
-	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return model.AuthResponse{}, fmt.Errorf("hash password: %w", err)
-	}
-
-	user := model.User{
-		Username:     username,
-		PasswordHash: string(passwordHash),
-	}
-	if err := s.db.Create(&user).Error; err != nil {
-		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return model.AuthResponse{}, ErrDuplicateUsername
-		}
-		return model.AuthResponse{}, err
-	}
-
-	return s.authResponse(user)
 }
 
 // Login verifies credentials and returns a signed JWT for the user.
@@ -193,37 +160,27 @@ func (s *Service) RefreshToken(tokenString string) (model.AuthResponse, error) {
 }
 
 func (s *Service) authResponse(user model.User) (model.AuthResponse, error) {
-	token, err := s.generateToken(user)
-	if err != nil {
-		return model.AuthResponse{}, err
-	}
-	return model.AuthResponse{
-		Token: token,
-		User: model.AuthUserInfo{
-			ID:       user.ID,
-			Username: user.Username,
-		},
-	}, nil
-}
-
-// generateToken signs the JWT used by authenticated clients.
-func (s *Service) generateToken(user model.User) (string, error) {
 	now := s.now()
+	expiresAt := now.Add(s.expires).Truncate(time.Second)
 	claims := Claims{
 		Username:       user.Username,
 		SessionVersion: user.SessionVersion,
 		StandardClaims: jwt.StandardClaims{
 			Subject:   strconv.FormatUint(uint64(user.ID), 10),
 			IssuedAt:  now.Unix(),
-			ExpiresAt: now.Add(s.expires).Unix(),
+			ExpiresAt: expiresAt.Unix(),
 		},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString(s.secret)
 	if err != nil {
-		return "", fmt.Errorf("sign jwt: %w", err)
+		return model.AuthResponse{}, fmt.Errorf("sign jwt: %w", err)
 	}
-	return signed, nil
+	return model.AuthResponse{
+		Token:     signed,
+		User:      model.AuthUserInfo{ID: user.ID, Username: user.Username},
+		ExpiresAt: expiresAt,
+	}, nil
 }
 
 func parseUserID(raw string) (uint, error) {

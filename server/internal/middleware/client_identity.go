@@ -66,7 +66,7 @@ func shouldSkipClientIdentity(method, path string) bool {
 
 func isWebClientEndpoint(method, path string) bool {
 	switch path {
-	case "/auth/session":
+	case "/auth/session", "/auth/registration":
 		return method == "GET"
 	case "/account/model":
 		return method == "GET" || method == "PUT" || method == "DELETE"
@@ -74,7 +74,7 @@ func isWebClientEndpoint(method, path string) bool {
 		return method == "POST"
 	case "/admin/users":
 		return method == "GET"
-	case "/auth/login", "/auth/register", "/auth/logout", "/agent/v1/chat/completions", "/agent/v1/chat/stop", "/agent/trips/async", "/agent/tickets/async":
+	case "/auth/login", "/auth/register", "/auth/register/invite", "/auth/logout", "/admin/invites", "/agent/v1/chat/completions", "/agent/v1/chat/stop", "/agent/trips/async", "/agent/tickets/async":
 		return method == "POST"
 	case "/agent/conversations", "/async/tasks", "/agent/v1/chat/options":
 		return method == "GET"

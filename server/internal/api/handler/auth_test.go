@@ -20,8 +20,9 @@ func newTestAuthHandler(t *testing.T) *AuthHandler {
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{})
 
 	return NewAuthHandler(auth.NewService(db, config.AuthConfig{
-		JWTSecret:       "test-secret",
-		JWTExpiresHours: 1,
+		JWTSecret:                 "test-secret",
+		JWTExpiresHours:           1,
+		PublicRegistrationEnabled: true,
 	}))
 }
 
@@ -59,7 +60,7 @@ func TestAuthHandlerLoginWrapsSuccess(t *testing.T) {
 	router.POST("/auth/register", handler.Register)
 	router.POST("/auth/login", handler.Login)
 
-	registerReq := httptest.NewRequest(http.MethodPost, "/auth/register", strings.NewReader(`{"username":"alice","password":"password123"}`))
+	registerReq := httptest.NewRequest(http.MethodPost, "/auth/register", strings.NewReader(`{"username":"alice","password":"password123","confirm_password":"password123"}`))
 	registerReq.Header.Set("Content-Type", "application/json")
 	registerRec := httptest.NewRecorder()
 	router.ServeHTTP(registerRec, registerReq)

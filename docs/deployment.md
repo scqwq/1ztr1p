@@ -47,7 +47,7 @@ Web 生产入口使用公网 HTTPS 18080。反向代理保留原始 Host（含�
 
 ## 授予站主
 
-先注册普通账号，然后在服务器使用部署账号运行以下命令，将示例用户名换成实际用户名。输入 `yes` 确认。
+先准备一个已有账号，再由服务器上的部署账号授予站主。全新实例可以通过 SSH 隧道暂时启用普通注册，创建首个账号后关闭开关。将以下示例用户名换成实际用户名，输入 `yes` 确认。
 
 ```sh
 docker exec -it 1ztrip-server /app/server owner grant alice
@@ -55,3 +55,9 @@ docker exec -it 1ztrip-server /app/server owner transfer bob
 ```
 
 首次用 `grant`，变更站主用 `transfer`。站主登录 Web 后，从账号菜单进入「站点管理」查看账号、封禁或恢复和查看使用统计。封禁会使该账号已有的登录令牌失效，恢复后用户需要重新登录。模型调用统计从安装此功能开始计数，包含同一轮对话内的多次上游调用。
+
+## 控制注册
+
+`/opt/1ztrip/.env` 中的 `PUBLIC_REGISTRATION_ENABLED` 默认为 `false`。要开放普通注册，填写 `true`，保存后用 `sh tripctl stop` 和 `sh tripctl start` 重启应用。关闭开关使用同样的步骤。已有账号可以继续登录。
+
+站主在 Web 的「站点管理」中生成并复制邀请码。每个码生成后 15 分钟内可用，成功注册一个账号后失效。Web 和 Android 都从「邀请码注册」提交邀请码与确认密码。普通注册也要求确认密码。

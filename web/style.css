@@ -1289,6 +1289,12 @@ td {
   margin: 0 0 24px;
 }
 .admin-stats dd { margin: 4px 0 0; font-weight: 700; }
+.admin-invites {
+  padding-block: 12px;
+  margin-bottom: 20px;
+  border-block: 1px solid var(--line);
+}
+.admin-invites p { margin: 0; }
 #admin-users > li { padding: 12px 0; border-bottom: 1px solid var(--line); }
 #admin-users > li span { overflow-wrap: anywhere; }
 .preferences > .row,

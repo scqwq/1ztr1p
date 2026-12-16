@@ -60,7 +60,10 @@ func NewRouterWithAgentConfig(chatService agent.ChatService, authService *auth.S
 	// 注册authHandler并创建auth认证路由组
 	authHandler := handler.NewAuthHandler(authService)
 	authGroup := router.Group("/auth")
-	authGroup.POST("/register", authHandler.Register)
+	registrationRate := middleware.RegistrationRateLimitMiddleware(rateLimiter, 30, time.Minute, logger)
+	authGroup.GET("/registration", authHandler.RegistrationSettings)
+	authGroup.POST("/register", registrationRate, authHandler.Register)
+	authGroup.POST("/register/invite", registrationRate, authHandler.RegisterWithInvite)
 	authGroup.POST("/login", authHandler.Login)
 	authGroup.POST("/refresh", authHandler.Refresh)
 	authGroup.POST("/logout", authHandler.Logout)

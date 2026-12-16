@@ -44,7 +44,15 @@ void main() {
   testWidgets('login screen renders Chinese brand and toggles register mode', (
     tester,
   ) async {
-    await tester.pumpWidget(_wrap(const LoginScreen()));
+    await tester.pumpWidget(
+      _wrap(
+        const LoginScreen(),
+        overrides: [
+          apiServiceProvider.overrideWithValue(_RegistrationApi(publicOpen: true)),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
 
     expect(find.text('简旅'), findsOneWidget);
     expect(find.text('欢迎回来'), findsOneWidget);
@@ -56,12 +64,65 @@ void main() {
 
     expect(find.text('创建账号'), findsOneWidget);
     expect(find.text('注册并开始'), findsOneWidget);
+    expect(find.text('确认密码'), findsOneWidget);
+  });
+
+  testWidgets('invite registration stays available when public registration is closed', (
+    tester,
+  ) async {
+    final api = _RegistrationApi();
+    await tester.pumpWidget(
+      _wrap(
+        const LoginScreen(),
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('创建新账号'), findsNothing);
+    await tester.ensureVisible(find.text('邀请码注册'));
+    await tester.tap(find.text('邀请码注册'));
+    await tester.pump();
+    expect(find.text('邀请码'), findsOneWidget);
+    expect(find.text('确认密码'), findsOneWidget);
+
+    Future<void> enter(String label, String value) async {
+      final field = find.byWidgetPredicate(
+        (widget) => widget is TextField && widget.decoration?.labelText == label,
+      );
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+    }
+
+    await enter('用户名', 'beta-user');
+    await enter('邀请码', '0123456789abcdef0123456789abcdef');
+    await enter('密码', 'beta-password');
+    await enter('确认密码', 'wrong-password');
+    final submit = find.byKey(const Key('auth_submit_button'));
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pump();
+    expect(find.text('两次输入的密码不一致', skipOffstage: false), findsOneWidget);
+    expect(api.lastInviteCode, isNull);
+    await _cleanUpToasts(tester);
+
+    await enter('确认密码', 'beta-password');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(api.lastInviteCode, '0123456789abcdef0123456789abcdef');
+    expect(api.lastConfirmation, 'beta-password');
   });
 
   testWidgets('login validation uses toast without inline error details', (
     tester,
   ) async {
-    await tester.pumpWidget(_wrap(const LoginScreen()));
+    await tester.pumpWidget(
+      _wrap(
+        const LoginScreen(),
+        overrides: [apiServiceProvider.overrideWithValue(_RegistrationApi())],
+      ),
+    );
 
     await tester.ensureVisible(find.byKey(const Key('auth_submit_button')));
     await tester.tap(find.byKey(const Key('auth_submit_button')));
@@ -2234,6 +2295,29 @@ class _TestNotificationService extends LocalNotificationService {
     required String body,
     required String payload,
   }) async {}
+}
+
+class _RegistrationApi extends ApiService {
+  _RegistrationApi({this.publicOpen = false});
+
+  final bool publicOpen;
+  String? lastInviteCode;
+  String? lastConfirmation;
+
+  @override
+  Future<bool> publicRegistrationEnabled() async => publicOpen;
+
+  @override
+  Future<Map<String, dynamic>> register(
+    String username,
+    String password, {
+    required String confirmPassword,
+    String? inviteCode,
+  }) async {
+    lastInviteCode = inviteCode;
+    lastConfirmation = confirmPassword;
+    return {};
+  }
 }
 
 class _UnauthenticatedApi extends ApiService {

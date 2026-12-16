@@ -18,8 +18,37 @@ type AuthRequest struct {
 }
 
 type AuthResponse struct {
-	Token string       `json:"token"`
-	User  AuthUserInfo `json:"user"`
+	Token     string       `json:"token"`
+	User      AuthUserInfo `json:"user"`
+	ExpiresAt time.Time    `json:"-"`
+}
+
+type RegistrationRequest struct {
+	Username        string `json:"username"`
+	Password        string `json:"password"`
+	ConfirmPassword string `json:"confirm_password"`
+}
+
+type InviteRegistrationRequest struct {
+	RegistrationRequest
+	InviteCode string `json:"invite_code"`
+}
+
+type RegistrationSettings struct {
+	PublicRegistrationEnabled bool `json:"public_registration_enabled"`
+}
+
+type RegistrationInvite struct {
+	Digest    string `gorm:"size:64;primaryKey" json:"-"`
+	CreatedBy uint
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+	UsedBy    *uint
+}
+
+type IssuedInvite struct {
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type AuthUserInfo struct {

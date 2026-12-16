@@ -22,6 +22,25 @@ func NewAccountHandler(accounts *auth.Service, models *usermodel.Store) *Account
 	return &AccountHandler{accounts: accounts, models: models}
 }
 
+// IssueInvite godoc
+// @Summary Generate a single-use invite valid for 15 minutes
+// @Tags admin
+// @Security BearerAuth
+// @Success 201 {object} apidoc.IssuedInviteResponse
+// @Failure 403 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Router /admin/invites [post]
+func (h *AccountHandler) IssueInvite(c *gin.Context) {
+	ctx := c.Request.Context()
+	invite, err := h.accounts.IssueInvite(ctx, usermodel.UserID(ctx))
+	if err != nil {
+		writeModerationError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	writeSuccess(c, http.StatusCreated, invite)
+}
+
 // ModelSettings godoc
 // @Summary Read this account's model settings and site owner status
 // @Tags account

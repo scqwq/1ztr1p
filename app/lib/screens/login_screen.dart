@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:f_1ztrip/errors/app_error.dart';
@@ -14,24 +15,70 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
+enum _AuthMode { login, register, invite }
+
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
-  bool _isLogin = true;
+  final _confirmPasswordController = TextEditingController();
+  final _inviteController = TextEditingController();
+  _AuthMode _mode = _AuthMode.login;
+  bool _publicRegistration = false;
   bool _loading = false;
+
+  bool get _isLogin => _mode == _AuthMode.login;
+  bool get _isInvite => _mode == _AuthMode.invite;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRegistrationSettings();
+  }
+
+  Future<void> _loadRegistrationSettings() async {
+    try {
+      final enabled = await ref
+          .read(apiServiceProvider)
+          .publicRegistrationEnabled();
+      if (mounted) setState(() => _publicRegistration = enabled);
+    } catch (_) {
+      // Keep login and invite registration available if the lookup fails.
+    }
+  }
+
+  void _selectMode(_AuthMode mode) {
+    setState(() {
+      _mode = mode;
+      if (!_isInvite) _inviteController.clear();
+      if (_isLogin) _confirmPasswordController.clear();
+    });
+  }
 
   @override
   void dispose() {
     _usernameController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    _inviteController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
+    if (_loading) return;
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
+    final confirmPassword = _confirmPasswordController.text;
+    final inviteCode = _inviteController.text.trim();
     if (username.isEmpty || password.isEmpty) {
       showErrorMessageToast(context, '请输入用户名和密码');
+      return;
+    }
+    if (_isInvite && inviteCode.isEmpty) {
+      showErrorMessageToast(context, '请输入邀请码');
+      return;
+    }
+    if (!_isLogin && confirmPassword != password) {
+      showErrorMessageToast(context, '两次输入的密码不一致');
       return;
     }
 
@@ -42,9 +89,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (_isLogin) {
         await auth.login(username, password);
       } else {
-        await auth.register(username, password);
+        await auth.register(
+          username,
+          password,
+          confirmPassword: confirmPassword,
+          inviteCode: _isInvite ? inviteCode : null,
+        );
       }
     } catch (e, stackTrace) {
+      final response = e is DioException ? e.response : null;
+      final data = response?.data;
+      if (!_isLogin &&
+          (response?.statusCode == 400 || response?.statusCode == 403) &&
+          data is Map &&
+          data['errmsg'] is String) {
+        if (mounted) showErrorMessageToast(context, data['errmsg'] as String);
+        return;
+      }
       final error = AppError.from(
         e,
         area: _isLogin ? 'AUTH-LOGIN' : 'AUTH-REGISTER',
@@ -112,7 +173,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                _isLogin ? '欢迎回来' : '创建账号',
+                                _isLogin
+                                    ? '欢迎回来'
+                                    : _isInvite
+                                    ? '邀请码注册'
+                                    : '创建账号',
                                 style: Theme.of(context).textTheme.titleLarge
                                     ?.copyWith(fontWeight: FontWeight.w800),
                               ),
@@ -125,6 +190,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ),
                                 textInputAction: TextInputAction.next,
                               ),
+                              if (_isInvite) ...[
+                                const Gap(14),
+                                TextField(
+                                  controller: _inviteController,
+                                  decoration: const InputDecoration(
+                                    labelText: '邀请码',
+                                  ),
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  textInputAction: TextInputAction.next,
+                                ),
+                              ],
                               const Gap(14),
                               TextField(
                                 controller: _passwordController,
@@ -133,9 +210,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   prefixIcon: Icon(Icons.lock_rounded),
                                 ),
                                 obscureText: true,
-                                textInputAction: TextInputAction.done,
-                                onSubmitted: (_) => _submit(),
+                                textInputAction: _isLogin
+                                    ? TextInputAction.done
+                                    : TextInputAction.next,
+                                onSubmitted: _isLogin ? (_) => _submit() : null,
                               ),
+                              if (!_isLogin) ...[
+                                const Gap(14),
+                                TextField(
+                                  controller: _confirmPasswordController,
+                                  decoration: const InputDecoration(
+                                    labelText: '确认密码',
+                                  ),
+                                  obscureText: true,
+                                  textInputAction: TextInputAction.done,
+                                  onSubmitted: (_) => _submit(),
+                                ),
+                              ],
                               const Gap(20),
                               SizedBox(
                                 width: double.infinity,
@@ -155,13 +246,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                               const Gap(8),
                               Center(
-                                child: TextButton(
-                                  onPressed: _loading
-                                      ? null
-                                      : () => setState(() {
-                                          _isLogin = !_isLogin;
-                                        }),
-                                  child: Text(_isLogin ? '创建新账号' : '已有账号，去登录'),
+                                child: Wrap(
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    if (_isLogin) ...[
+                                      if (_publicRegistration)
+                                        TextButton(
+                                          onPressed: _loading
+                                              ? null
+                                              : () =>
+                                                  _selectMode(_AuthMode.register),
+                                          child: const Text('创建新账号'),
+                                        ),
+                                      TextButton(
+                                        onPressed: _loading
+                                            ? null
+                                            : () => _selectMode(_AuthMode.invite),
+                                        child: const Text('邀请码注册'),
+                                      ),
+                                    ] else
+                                      TextButton(
+                                        onPressed: _loading
+                                            ? null
+                                            : () => _selectMode(_AuthMode.login),
+                                        child: const Text('已有账号，去登录'),
+                                      ),
+                                  ],
                                 ),
                               ),
                             ],

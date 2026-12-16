@@ -24,4 +24,5 @@ func RegisterAccountRoutes(router *gin.Engine, accounts *auth.Service, models *u
 	admin := router.Group("/admin", authenticated, rateLimit)
 	admin.GET("/users", h.Users)
 	admin.PATCH("/users/:id", h.Moderate)
+	admin.POST("/invites", h.IssueInvite)
 }

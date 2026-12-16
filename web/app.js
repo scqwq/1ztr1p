@@ -1,4 +1,4 @@
-import { accountStorage, api, byId, integrated, notice, readable, state } from "./state.js";
+import { accountStorage, api, byId, integrated, notice, press, readable, state } from "./state.js";
 import { clearChat, refreshHistory, restoreChat } from "./chat.js";
 import { clearPlans, renderNotifications, refreshPlans } from "./plans.js";
 import { openMap, resetMap } from "./maps.js";
@@ -10,6 +10,11 @@ import "./city-planner.js";
 import { loadAdmin, loadModel, resetAccountSettings } from "./account.js";
 
 const dialog = byId("connection");
+const authForm = byId("auth");
+const authTabs = [...byId("auth-tabs").children];
+const publicRegister = authTabs.find((tab) => tab.value === "register");
+const authSubmit = authForm.querySelector(".primary");
+let registrationProbe = 0;
 let taskRefresh;
 
 function setUser(user, token = "") {
@@ -51,7 +56,9 @@ function setUser(user, token = "") {
 
 function showLogin() {
   byId("auth-status").textContent = "";
-  if (!dialog.open) dialog.showModal();
+  if (dialog.open) return;
+  dialog.showModal();
+  void refreshRegistrationSettings();
 }
 
 function backendAddress() {
@@ -64,6 +71,43 @@ function backendAddress() {
     throw new Error("请填写 Go 后端的基础地址。");
   }
   return url.origin;
+}
+
+function selectAuthMode(tab) {
+  const mode = tab.value;
+  const registration = mode !== "login";
+  const invite = mode === "register/invite";
+  for (const item of authTabs) press(item, item === tab);
+  authSubmit.value = mode;
+  authSubmit.textContent = registration ? "注册" : "登录";
+  byId("connection-title").textContent = registration ? "注册简旅" : "登录简旅";
+  byId("password").autocomplete = registration ? "new-password" : "current-password";
+  byId("confirm-password-field").hidden = !registration;
+  byId("confirm-password").required = registration;
+  byId("invite-code-field").hidden = !invite;
+  byId("invite-code").required = invite;
+  if (!registration) byId("confirm-password").value = "";
+  if (!invite) byId("invite-code").value = "";
+  byId("auth-status").textContent = "";
+}
+
+async function refreshRegistrationSettings() {
+  const probe = ++registrationProbe;
+  let enabled = false;
+  try {
+    const base = integrated ? state.base : backendAddress();
+    const settings = await api("/auth/registration", { base });
+    enabled = settings.public_registration_enabled === true;
+  } catch {
+    // Login and invite registration stay available if the settings request fails.
+  }
+  if (probe !== registrationProbe || !dialog.open) return;
+  publicRegister.hidden = !enabled;
+  if (!enabled && authSubmit.value === "register" && !authSubmit.disabled) {
+    const status = byId("auth-status").textContent;
+    selectAuthMode(authTabs[0]);
+    byId("auth-status").textContent = status;
+  }
 }
 
 async function loadSettings() {
@@ -122,6 +166,8 @@ async function navigate() {
 
 byId("base-field").hidden = integrated;
 if (integrated) byId("base").value = location.origin;
+byId("base").addEventListener("change", refreshRegistrationSettings);
+for (const tab of authTabs) tab.onclick = () => selectAuthMode(tab);
 byId("account").onclick = () => {
   if (state.user) byId("account-menu").hidden = !byId("account-menu").hidden;
   else showLogin();
@@ -135,15 +181,32 @@ byId("close").onclick = () => {
   if (!byId("close").disabled) dialog.close();
 };
 dialog.addEventListener("close", () => {
-  byId("password").value = "";
+  const username = byId("username").value;
+  const base = byId("base").value;
+  authForm.reset();
+  byId("username").value = username;
+  byId("base").value = base;
+  selectAuthMode(authTabs[0]);
   if (!state.user && ["profile", "settings", "admin"].includes(state.page)) location.hash = "home";
 });
 dialog.addEventListener("cancel", (event) => {
   if (byId("close").disabled) event.preventDefault();
 });
 
-byId("auth").onsubmit = async (event) => {
+authForm.onsubmit = async (event) => {
   event.preventDefault();
+  const action = authSubmit.value;
+  const password = byId("password").value;
+  const body = { username: byId("username").value.trim(), password };
+  if (action !== "login") {
+    body.confirm_password = byId("confirm-password").value;
+    if (password !== body.confirm_password) {
+      byId("auth-status").textContent = "两次输入的密码不一致";
+      byId("confirm-password").focus();
+      return;
+    }
+  }
+  if (action === "register/invite") body.invite_code = byId("invite-code").value.trim();
   const fields = Array.from(dialog.querySelectorAll("button,input"));
   fields.forEach((item) => {
     item.disabled = true;
@@ -151,11 +214,10 @@ byId("auth").onsubmit = async (event) => {
   byId("auth-status").textContent = "正在连接…";
   try {
     if (!integrated) state.base = backendAddress();
-    const action = byId("auth").querySelector("button").value === "register" ? "register" : "login";
     const response = await api("/auth/" + action, {
       method: "POST",
       webSession: true,
-      body: { username: byId("username").value.trim(), password: byId("password").value },
+      body,
     });
     const draft = byId("question").value,
       request = byId("scoped-question").value,
@@ -172,6 +234,7 @@ byId("auth").onsubmit = async (event) => {
     fields.forEach((item) => {
       item.disabled = false;
     });
+    if (dialog.open && action === "register") void refreshRegistrationSettings();
   }
 };
 

@@ -90,16 +90,6 @@ byId("show-tasks").onclick = () => {
 };
 byId("close-tasks").onclick = () => byId("legacy-plans").close();
 byId("base").oninvalid = () => (byId("base-field").open = true);
-for (const tab of byId("auth-tabs").children)
-  tab.onclick = () => {
-    for (const item of tab.parentElement.children) press(item, item === tab);
-    const submit = byId("auth").querySelector("button");
-    submit.value = tab.value;
-    submit.textContent = tab.textContent;
-    byId("connection-title").textContent = tab.textContent + "简旅";
-    byId("password").autocomplete = tab.value === "login" ? "current-password" : "new-password";
-    byId("auth-status").textContent = "";
-  };
 for (const el of document.querySelectorAll(".composer textarea")) {
   el.oninput = () => {
     el.style.height = "auto";

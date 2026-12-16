@@ -47,9 +47,19 @@ class AuthNotifier extends AsyncNotifier<bool> {
     state = const AsyncData(true);
   }
 
-  Future<void> register(String username, String password) async {
+  Future<void> register(
+    String username,
+    String password, {
+    required String confirmPassword,
+    String? inviteCode,
+  }) async {
     final api = ref.read(apiServiceProvider);
-    await api.register(username, password);
+    await api.register(
+      username,
+      password,
+      confirmPassword: confirmPassword,
+      inviteCode: inviteCode,
+    );
     _log.info('Register succeeded');
     state = const AsyncData(true);
   }

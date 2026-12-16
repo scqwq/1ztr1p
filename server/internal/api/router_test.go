@@ -83,7 +83,7 @@ func TestWebAssetsShareServerWithAPI(t *testing.T) {
 func TestWebClientCanReachAuthAndChat(t *testing.T) {
 	t.Setenv(middleware.ClientUserAgentTokenEnv, middleware.DefaultClientUserAgentToken)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	router := NewRouter(routerFakeChatService{}, nil, logger, nil, nil, nil)
+	router := NewRouter(routerFakeChatService{}, auth.NewService(nil, config.AuthConfig{}), logger, nil, nil, nil)
 
 	for _, test := range []struct {
 		method string
@@ -92,6 +92,8 @@ func TestWebClientCanReachAuthAndChat(t *testing.T) {
 	}{
 		{http.MethodPost, "/auth/login", http.StatusBadRequest},
 		{http.MethodPost, "/auth/register", http.StatusBadRequest},
+		{http.MethodPost, "/auth/register/invite", http.StatusBadRequest},
+		{http.MethodGet, "/auth/registration", http.StatusOK},
 		{http.MethodPost, "/agent/v1/chat/completions", http.StatusUnauthorized},
 		{http.MethodGet, "/agent/conversations", http.StatusUnauthorized},
 		{http.MethodPost, "/agent/journeys/search", http.StatusUnauthorized},
@@ -477,15 +479,20 @@ func newRouterTestAuthService(t *testing.T) *auth.Service {
 	db := testutil.OpenPostgresTx(t, &model.User{}, &model.Conversation{}, &model.Message{}, &model.AsyncPlanTask{})
 
 	return auth.NewService(db, config.AuthConfig{
-		JWTSecret:       "test-secret",
-		JWTExpiresHours: 1,
+		JWTSecret:                 "test-secret",
+		JWTExpiresHours:           1,
+		PublicRegistrationEnabled: true,
 	})
 }
 
 func registerRouterTestUser(t *testing.T, authService *auth.Service) string {
 	t.Helper()
 
-	resp, err := authService.Register("route-user-"+strings.NewReplacer("/", "-", " ", "-").Replace(t.Name()), "password123")
+	resp, err := authService.Register(context.Background(), model.RegistrationRequest{
+		Username:        "route-user-" + strings.NewReplacer("/", "-", " ", "-").Replace(t.Name()),
+		Password:        "password123",
+		ConfirmPassword: "password123",
+	})
 	if err != nil {
 		t.Fatalf("register test user: %v", err)
 	}

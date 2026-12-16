@@ -83,13 +83,25 @@ class ApiService {
     await _dio.delete('/account/model');
   }
 
+  Future<bool> publicRegistrationEnabled() async {
+    final resp = await _dio.get('/auth/registration');
+    return _envelopeDataMap(resp)['public_registration_enabled'] == true;
+  }
+
   Future<Map<String, dynamic>> register(
     String username,
-    String password,
-  ) async {
+    String password, {
+    required String confirmPassword,
+    String? inviteCode,
+  }) async {
     final resp = await _dio.post(
-      '/auth/register',
-      data: {'username': username, 'password': password},
+      inviteCode == null ? '/auth/register' : '/auth/register/invite',
+      data: {
+        'username': username,
+        'password': password,
+        'confirm_password': confirmPassword,
+        if (inviteCode != null) 'invite_code': inviteCode,
+      },
     );
     final data = _envelopeDataMap(resp);
     await _saveToken(data['token'] as String);

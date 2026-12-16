@@ -63,6 +63,9 @@ AGENT_TOOL_MAX_ATTEMPTS=4
 	if len(cfg.OpenAI.Routes) != 1 {
 		t.Fatalf("OpenAI.Routes len = %d, want 1", len(cfg.OpenAI.Routes))
 	}
+	if cfg.Auth.PublicRegistrationEnabled {
+		t.Fatal("public registration must be disabled by default")
+	}
 	if cfg.OpenAI.RouteTimeoutSeconds != 30 {
 		t.Fatalf("RouteTimeoutSeconds = %d, want 30", cfg.OpenAI.RouteTimeoutSeconds)
 	}
@@ -191,6 +194,7 @@ func clearConfigEnv(t *testing.T) {
 		"OPENAI_ROUTE_TIMEOUT_SECONDS",
 		"POSTGRES_DSN",
 		"JWT_SECRET",
+		"PUBLIC_REGISTRATION_ENABLED",
 		"ROLLINGGO_KEY",
 		"ROLLINGGO_FLIGHT_KEY",
 		"ROLLINGGO_HOTEL_MCP_URL",

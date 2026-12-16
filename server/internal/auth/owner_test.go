@@ -18,16 +18,16 @@ func TestOwnerTransferAndAccountRestoration(t *testing.T) {
 	if err := db.Model(&model.SiteOwner{ID: 1}).Update("user_id", nil).Error; err != nil {
 		t.Fatal(err)
 	}
-	svc := NewService(db, config.AuthConfig{JWTSecret: "owner-test", JWTExpiresHours: 1})
-	first, err := svc.Register("owner-test-a", "test-password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := svc.Register("owner-test-b", "test-password")
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx := context.Background()
+	svc := NewService(db, config.AuthConfig{JWTSecret: "owner-test", JWTExpiresHours: 1, PublicRegistrationEnabled: true})
+	first, err := svc.Register(ctx, registration("owner-test-a", "test-password"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.Register(ctx, registration("owner-test-b", "test-password"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := svc.SetOwner(ctx, first.User.Username, false); err != nil {
 		t.Fatal(err)
 	}

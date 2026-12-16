@@ -278,6 +278,15 @@ definitions:
         example: success
         type: string
     type: object
+  apidoc.IssuedInviteResponse:
+    properties:
+      data:
+        $ref: '#/definitions/model.IssuedInvite'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
   apidoc.JourneyCitiesResponse:
     properties:
       data:
@@ -534,6 +543,15 @@ definitions:
       total_pages:
         example: 3
         type: integer
+    type: object
+  apidoc.RegistrationSettingsResponse:
+    properties:
+      data:
+        $ref: '#/definitions/model.RegistrationSettings'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
     type: object
   apidoc.RenameConversationData:
     properties:
@@ -2064,6 +2082,38 @@ definitions:
       lng:
         type: number
     type: object
+  model.InviteRegistrationRequest:
+    properties:
+      confirm_password:
+        type: string
+      invite_code:
+        type: string
+      password:
+        type: string
+      username:
+        type: string
+    type: object
+  model.IssuedInvite:
+    properties:
+      code:
+        type: string
+      expires_at:
+        type: string
+    type: object
+  model.RegistrationRequest:
+    properties:
+      confirm_password:
+        type: string
+      password:
+        type: string
+      username:
+        type: string
+    type: object
+  model.RegistrationSettings:
+    properties:
+      public_registration_enabled:
+        type: boolean
+    type: object
   model.TicketAsyncRequest:
     properties:
       accept_transfer:
@@ -2218,6 +2268,26 @@ paths:
       summary: Test the current account's saved model
       tags:
       - account
+  /admin/invites:
+    post:
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/apidoc.IssuedInviteResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Generate a single-use invite valid for 15 minutes
+      tags:
+      - admin
   /admin/users:
     get:
       parameters:
@@ -3638,14 +3708,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates a user account and returns a JWT token.
+      description: Creates a user account when public registration is enabled.
       parameters:
-      - description: Registration credentials
+      - description: Registration credentials and password confirmation
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/model.AuthRequest'
+          $ref: '#/definitions/model.RegistrationRequest'
       - description: Web client identifier
         in: header
         name: X-1zTrip-Client
@@ -3665,11 +3735,74 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/apidoc.ErrorResponse'
       summary: Register user
+      tags:
+      - auth
+  /auth/register/invite:
+    post:
+      consumes:
+      - application/json
+      description: Creates the account and consumes the invitation together. Requires
+        a password confirmation.
+      parameters:
+      - description: Registration credentials and invite code
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.InviteRegistrationRequest'
+      - description: Web client identifier
+        in: header
+        name: X-1zTrip-Client
+        type: string
+      - description: Use cookie for a same-origin Web session
+        in: header
+        name: X-1zTrip-Session
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/apidoc.AuthResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/apidoc.ErrorResponse'
+      summary: Register with an invitation code
+      tags:
+      - auth
+  /auth/registration:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/apidoc.RegistrationSettingsResponse'
+      summary: Read the public registration switch
       tags:
       - auth
   /auth/session:

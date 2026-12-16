@@ -22,18 +22,44 @@ func ErrCodeCatalog() {}
 
 // Register documents user registration.
 // @Summary Register user
-// @Description Creates a user account and returns a JWT token.
+// @Description Creates a user account when public registration is enabled.
 // @Tags auth
 // @Accept json
 // @Produce json
-// @Param request body model.AuthRequest true "Registration credentials"
+// @Param request body model.RegistrationRequest true "Registration credentials and password confirmation"
 // @Param X-1zTrip-Client header string false "Web client identifier"
 // @Param X-1zTrip-Session header string false "Use cookie for a same-origin Web session"
 // @Success 201 {object} apidoc.AuthResponse
 // @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 403 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
 // @Failure 500 {object} apidoc.ErrorResponse
 // @Router /auth/register [post]
 func Register() {}
+
+// RegisterWithInvite documents invite-based registration.
+// @Summary Register with an invitation code
+// @Description Creates the account and consumes the invitation together. Requires a password confirmation.
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param request body model.InviteRegistrationRequest true "Registration credentials and invite code"
+// @Param X-1zTrip-Client header string false "Web client identifier"
+// @Param X-1zTrip-Session header string false "Use cookie for a same-origin Web session"
+// @Success 201 {object} apidoc.AuthResponse
+// @Failure 400 {object} apidoc.ErrorResponse
+// @Failure 403 {object} apidoc.ErrorResponse
+// @Failure 429 {object} apidoc.ErrorResponse
+// @Router /auth/register/invite [post]
+func RegisterWithInvite() {}
+
+// RegistrationSettings documents the public registration switch.
+// @Summary Read the public registration switch
+// @Tags auth
+// @Produce json
+// @Success 200 {object} apidoc.RegistrationSettingsResponse
+// @Router /auth/registration [get]
+func RegistrationSettings() {}
 
 // Login documents user login.
 // @Summary Login user

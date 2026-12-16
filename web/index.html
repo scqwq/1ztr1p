@@ -347,6 +347,22 @@
         <div id="admin-panel" hidden>
           <h2>使用统计</h2>
           <dl id="admin-stats" class="admin-stats"></dl>
+          <section class="admin-invites" aria-labelledby="admin-invite-title">
+            <div class="row">
+              <h2 id="admin-invite-title">邀请码</h2>
+              <button type="button" id="issue-invite">生成邀请码</button>
+            </div>
+            <div id="issued-invite" hidden>
+              <label>
+                新邀请码
+                <input id="issued-invite-code" readonly autocomplete="off" />
+              </label>
+              <div class="row">
+                <p id="issued-invite-expiry" role="status"></p>
+                <button type="button" id="copy-invite">复制邀请码</button>
+              </div>
+            </div>
+          </section>
           <h2>账号</h2>
           <ul id="admin-users" class="plain-list"></ul>
           <div class="actions">
@@ -509,17 +525,26 @@
         </button>
       </div>
       <div class="tabs" id="auth-tabs">
-        <button value="login" aria-pressed="true">登录</button>
-        <button value="register" aria-pressed="false">注册</button>
+        <button type="button" value="login" aria-pressed="true">登录</button>
+        <button type="button" value="register" aria-pressed="false" hidden>注册</button>
+        <button type="button" value="register/invite" aria-pressed="false">邀请码注册</button>
       </div>
       <form id="auth">
         <label>
           用户名
           <input id="username" autocomplete="username" required />
         </label>
+        <label id="invite-code-field" hidden>
+          邀请码
+          <input id="invite-code" maxlength="32" autocomplete="off" spellcheck="false" />
+        </label>
         <label>
           密码
           <input id="password" type="password" autocomplete="current-password" required />
+        </label>
+        <label id="confirm-password-field" hidden>
+          确认密码
+          <input id="confirm-password" type="password" autocomplete="new-password" />
         </label>
         <details id="base-field">
           <summary>高级设置</summary>

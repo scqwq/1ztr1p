@@ -52,8 +52,9 @@ type DatabaseConfig struct {
 }
 
 type AuthConfig struct {
-	JWTSecret       string
-	JWTExpiresHours int
+	JWTSecret                 string
+	JWTExpiresHours           int
+	PublicRegistrationEnabled bool
 }
 
 type AgentConfig struct {
@@ -144,8 +145,9 @@ func Load() (Config, error) {
 			RedisConversationCacheMaxEntries: envIntOrDefault("REDIS_CONVERSATION_CACHE_MAX_ENTRIES", 20),
 		},
 		Auth: AuthConfig{
-			JWTSecret:       os.Getenv("JWT_SECRET"),
-			JWTExpiresHours: envIntOrDefault("JWT_EXPIRES_IN_HOURS", 24),
+			JWTSecret:                 os.Getenv("JWT_SECRET"),
+			JWTExpiresHours:           envIntOrDefault("JWT_EXPIRES_IN_HOURS", 24),
+			PublicRegistrationEnabled: envBoolOrDefault("PUBLIC_REGISTRATION_ENABLED", false),
 		},
 		Agent: AgentConfig{
 			ToolTimeoutSeconds:              envIntOrDefault("AGENT_TOOL_TIMEOUT_SECONDS", 5),

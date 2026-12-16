@@ -7,6 +7,12 @@ const modelStatus = byId("model-status");
 const test = byId("test-model");
 const remove = byId("delete-model");
 
+function clearInvite() {
+  byId("issued-invite").hidden = true;
+  byId("issued-invite-code").value = "";
+  byId("issued-invite-expiry").textContent = "";
+}
+
 function showModel(settings = {}) {
   byId("model").value = settings.model || "";
   byId("model-url").value = settings.base_url || "";
@@ -20,6 +26,7 @@ function showModel(settings = {}) {
 export function resetAccountSettings(user) {
   page = 1;
   showModel();
+  clearInvite();
   byId("admin-link").hidden = true;
   byId("admin-panel").hidden = true;
   byId("admin-users").replaceChildren();
@@ -138,10 +145,36 @@ export async function loadAdmin(requested = page) {
   } catch (error) {
     if (state.user !== user || state.page !== "admin") return;
     panel.hidden = true;
+    clearInvite();
     if (error.status === 403) byId("admin-link").hidden = true;
     status.textContent = error.status === 403 ? "仅站主可以管理账号。" : error.message;
   }
 }
 
+byId("issue-invite").onclick = readable(async () => {
+  const user = state.user;
+  const invite = await api("/admin/invites", { method: "POST" });
+  if (state.user !== user || state.page !== "admin") return;
+  byId("issued-invite-code").value = invite.code;
+  const expires = new Date(invite.expires_at).toLocaleTimeString("zh-CN", { hour12: false });
+  byId("issued-invite-expiry").textContent = expires + " 到期，可注册一次";
+  byId("issued-invite").hidden = false;
+});
+
+byId("copy-invite").onclick = readable(async () => {
+  const field = byId("issued-invite-code");
+  try {
+    await navigator.clipboard.writeText(field.value);
+    notice("邀请码已复制。", false);
+  } catch {
+    field.focus();
+    field.select();
+    notice("请手动复制选中的邀请码。", false);
+  }
+});
+
+document.addEventListener("trip:navigate", () => {
+  if (state.page !== "admin") clearInvite();
+});
 byId("admin-prev").onclick = readable(() => loadAdmin(Math.max(1, page - 1)));
 byId("admin-next").onclick = readable(() => loadAdmin(page + 1));

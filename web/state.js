@@ -74,14 +74,14 @@ export function requireUser() {
   return false;
 }
 
-export function fetchAPI(path, { method = "GET", body, signal, map = false, webSession = false } = {}) {
-  if (!state.base) throw new Error("请先连接简旅后端。");
+export function fetchAPI(path, { method = "GET", body, signal, map = false, webSession = false, base = state.base } = {}) {
+  if (!base) throw new Error("请先连接简旅后端。");
   const headers = { "X-1zTrip-Client": "1zTrip Web" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (state.token) headers.Authorization = "Bearer " + state.token;
+  if (base === state.base && state.token) headers.Authorization = "Bearer " + state.token;
   if (webSession && integrated) headers["X-1zTrip-Session"] = "cookie";
   if (map && state.mapKey) headers["X-1zTrip-Map-Key"] = state.mapKey;
-  return fetch(state.base + path, {
+  return fetch(base + path, {
     method,
     headers,
     signal,

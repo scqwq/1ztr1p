@@ -34,16 +34,29 @@ Chat 错误仍使用简旅 envelope。Stream 错误会作为 SSE JSON payload �
 
 ## Authentication
 
-认证接口不需要 Bearer token，除 `refresh` 外。
+登录和注册可以在未登录时调用。获取当前注册开关用 `GET /auth/registration`，返回 `data.public_registration_enabled`。普通注册默认关闭，启用时使用下面的请求。命令行示例使用本地 Go 开发端口和项目的客户端标记。
 
 ```bash
 curl http://localhost:18080/auth/register \
+  -A "1zTrip CLI" \
   -H "Content-Type: application/json" \
-  -d '{"username":"demo","password":"secret"}'
+  -d '{"username":"demo","password":"secret","confirm_password":"secret"}'
 ```
+
+内测用户使用 `POST /auth/register/invite`。它与普通注册共用账号和密码校验，并额外接收 `invite_code`。
+
+```bash
+curl http://localhost:18080/auth/register/invite \
+  -A "1zTrip CLI" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"demo","password":"secret","confirm_password":"secret","invite_code":"<邀请码>"}'
+```
+
+站主可调用 `POST /admin/invites` 取得 `data.code` 和 `data.expires_at`。邀请码有效期为 15 分钟，成功创建一个账号后失效。创建账号失败时保留邀请码。
 
 ```bash
 curl http://localhost:18080/auth/login \
+  -A "1zTrip CLI" \
   -H "Content-Type: application/json" \
   -d '{"username":"demo","password":"secret"}'
 ```

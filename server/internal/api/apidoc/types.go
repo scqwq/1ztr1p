@@ -100,6 +100,18 @@ type AuthResponse struct {
 	Data    model.AuthResponse `json:"data"`
 }
 
+type RegistrationSettingsResponse struct {
+	ErrCode constants.ErrCode          `json:"errcode"`
+	ErrMsg  string                     `json:"errmsg"`
+	Data    model.RegistrationSettings `json:"data"`
+}
+
+type IssuedInviteResponse struct {
+	ErrCode constants.ErrCode  `json:"errcode"`
+	ErrMsg  string             `json:"errmsg"`
+	Data    model.IssuedInvite `json:"data"`
+}
+
 type WebSessionResponse struct {
 	ErrCode constants.ErrCode  `json:"errcode" example:"0"`
 	ErrMsg  string             `json:"errmsg"`
