@@ -5,36 +5,45 @@ on:
     tags:
       - 'v*.*.*'
 
-env:
-  ACR_REGISTRY: crpi-jaurwvbawqqf7cfi.cn-beijing.personal.cr.aliyuncs.com
-  ACR_NAMESPACE: aimmetal
-  ACR_REPO: 1ztrip
-  DEPLOY_DIR: /opt/1ztrip
-  IMAGE_NAME: crpi-jaurwvbawqqf7cfi.cn-beijing.personal.cr.aliyuncs.com/aimmetal/1ztrip
+permissions:
+  contents: read
+
+concurrency:
+  group: 1ztrip-production
+  cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
-    name: Build & Deploy
+  publish:
+    name: Build and publish to GHCR
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.release.outputs.image }}
+      version: ${{ steps.release.outputs.version }}
     steps:
-      # 1. Checkout code
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      # 2. Extract version from tag (e.g. v0.0.1 -> 0.0.1)
-      - name: Extract version
-        id: version
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+      - name: Set image name and version
+        id: release
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if [[ ! "$version" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            echo 'The release tag is not a valid Docker image version.' >&2
+            exit 1
+          fi
+          printf 'image=ghcr.io/%s\nversion=%s\n' "${GITHUB_REPOSITORY,,}" "$version" >> "$GITHUB_OUTPUT"
 
-      # 3. Log in to Alibaba Cloud ACR
-      - name: Log in to ACR
+      - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.ACR_REGISTRY }}
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      # 4. Build and push Docker image
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
@@ -42,101 +51,84 @@ jobs:
           file: server/Dockerfile
           push: true
           tags: |
-            ${{ env.IMAGE_NAME }}:${{ steps.version.outputs.VERSION }}
-            ${{ env.IMAGE_NAME }}:latest
+            ${{ steps.release.outputs.image }}:${{ steps.release.outputs.version }}
+            ${{ steps.release.outputs.image }}:latest
           labels: |
-            org.opencontainers.image.version=${{ steps.version.outputs.VERSION }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.release.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
 
-      # 5. Deploy to server via SSH
-      - name: Prepare deploy directory
-        uses: appleboy/ssh-action@v1.2.1
+  deploy:
+    name: Pull and deploy on the server
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Upload Compose file and deploy through SSH
         env:
-          DEPLOY_DIR: ${{ env.DEPLOY_DIR }}
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          port: ${{ secrets.SERVER_PORT }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          envs: DEPLOY_DIR
-          script: |
-            set -e
-            mkdir -p "${DEPLOY_DIR}/logs"
-            if [ ! -w "${DEPLOY_DIR}" ]; then
-              echo "${DEPLOY_DIR} is not writable by the SSH user. Fix ownership or permissions before deploying."
-              exit 1
-            fi
-            rm -f "${DEPLOY_DIR}/compose.yaml"
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT || '22' }}
+          SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+          IMAGE_NAME: ${{ needs.publish.outputs.image }}
+          IMAGE_TAG: ${{ needs.publish.outputs.version }}
+        run: |
+          : "${SERVER_HOST:?Configure SERVER_HOST}" "${SERVER_SSH_KEY:?Configure SERVER_SSH_KEY}" "${SERVER_KNOWN_HOSTS:?Configure SERVER_KNOWN_HOSTS}"
+          umask 077
+          credentials=$(mktemp -d)
+          trap 'rm -rf "$credentials"' EXIT
+          printf '%s\n' "$SERVER_SSH_KEY" > "$credentials/key"
+          printf '%s\n' "$SERVER_KNOWN_HOSTS" > "$credentials/known_hosts"
+          unset SERVER_SSH_KEY SERVER_KNOWN_HOSTS
 
-      - name: Upload compose file
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          port: ${{ secrets.SERVER_PORT }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          source: compose.yaml
-          target: ${{ env.DEPLOY_DIR }}
+          ssh_options=(
+            -i "$credentials/key"
+            -o "Port=$SERVER_PORT"
+            -o BatchMode=yes
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o HostKeyAlias=1ztrip-deploy
+            -o "UserKnownHostsFile=$credentials/known_hosts"
+            -o ConnectTimeout=15
+            -o ServerAliveInterval=30
+          )
+          target="$SERVER_USER@$SERVER_HOST"
+          scp "${ssh_options[@]}" -- compose.yaml "$target:/opt/1ztrip/.compose.next.yaml"
+          ssh "${ssh_options[@]}" -T -- "$target" "bash -s -- '$IMAGE_NAME' '$IMAGE_TAG'" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/1ztrip
+          if [ ! -f .env ] || [ ! -r .env ]; then
+            echo 'Create a readable /opt/1ztrip/.env before deploying.' >&2
+            exit 1
+          fi
 
-      - name: Deploy to server
-        uses: appleboy/ssh-action@v1.2.1
-        env:
-          ACR_REGISTRY: ${{ env.ACR_REGISTRY }}
-          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
-          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
-          DEPLOY_DIR: ${{ env.DEPLOY_DIR }}
-          IMAGE_NAME: ${{ env.IMAGE_NAME }}
-          IMAGE_TAG: ${{ steps.version.outputs.VERSION }}
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          port: ${{ secrets.SERVER_PORT }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          envs: >
-            ACR_REGISTRY,ACR_USERNAME,ACR_PASSWORD,
-            DEPLOY_DIR,IMAGE_NAME,IMAGE_TAG
-          script: |
-            set -e
+          mkdir -p logs
+          docker network inspect 1ztrip-net >/dev/null 2>&1 || docker network create 1ztrip-net
 
-            # Write compose interpolation variables separately from application secrets.
-            cat > "${DEPLOY_DIR}/compose.env" << ENVEOF
-            IMAGE_NAME=${IMAGE_NAME}
-            IMAGE_TAG=${IMAGE_TAG}
-            HOST_PORT=18080
-            CONTAINER_PORT=18080
-            APP_NETWORK=1ztrip-net
-            ENVEOF
+          cat > .compose.next.env <<ENVEOF
+          IMAGE_NAME=$1
+          IMAGE_TAG=$2
+          HOST_PORT=18080
+          CONTAINER_PORT=18080
+          APP_NETWORK=1ztrip-net
+          ENVEOF
 
-            if [ ! -f "${DEPLOY_DIR}/.env" ]; then
-              echo "Missing ${DEPLOY_DIR}/.env. Create it on the server before deploying."
-              exit 1
-            fi
+          compose=(docker compose --env-file .compose.next.env -f .compose.next.yaml)
+          "${compose[@]}" pull
+          "${compose[@]}" up -d
+          if ! curl --fail --silent --show-error --output /dev/null \
+              --retry 15 --retry-delay 2 --retry-connrefused --retry-max-time 60 --max-time 4 \
+              http://127.0.0.1:18080/health; then
+            "${compose[@]}" ps >&2
+            exit 1
+          fi
 
-            APP_NETWORK=1ztrip-net
-            docker network inspect "${APP_NETWORK}" >/dev/null 2>&1 || docker network create "${APP_NETWORK}"
-            for container in my-postgres redis; do
-              if docker ps -a --format '{{.Names}}' | grep -qx "${container}"; then
-                docker network connect "${APP_NETWORK}" "${container}" 2>/dev/null || true
-              fi
-            done
-
-            # Log in to ACR on server
-            echo "${ACR_PASSWORD}" | docker login ${ACR_REGISTRY} \
-              --username "${ACR_USERNAME}" \
-              --password-stdin
-
-            # Pull and start the tagged image with Docker Compose
-            docker compose \
-              --env-file "${DEPLOY_DIR}/compose.env" \
-              -f "${DEPLOY_DIR}/compose.yaml" \
-              pull
-
-            docker compose \
-              --env-file "${DEPLOY_DIR}/compose.env" \
-              -f "${DEPLOY_DIR}/compose.yaml" \
-              up -d
-
-            # Clean up old images
-            docker image prune -f
-
-            echo "Deployment complete."
+          mv -f .compose.next.yaml compose.yaml
+          mv -f .compose.next.env compose.env
+          printf 'Deployed %s:%s\n' "$1" "$2"
+          REMOTE
