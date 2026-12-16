@@ -4,7 +4,7 @@ services:
     container_name: 1ztrip-server
     restart: unless-stopped
     ports:
-      - "${HOST_PORT:-18080}:${CONTAINER_PORT:-18080}"
+      - "${HOST_PORT:-18081}:${CONTAINER_PORT:-18080}"
     volumes:
       - ./.env:/app/.env:ro
       - ./logs:/app/logs

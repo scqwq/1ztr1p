@@ -39,11 +39,11 @@ awk '{print "1ztrip-deploy " $1 " " $2}' /etc/ssh/ssh_host_ed25519_key.pub
 停站期间收到新版本时，应用保持停止。处理更新会下载镜像，待手动开站再应用。正在运行时，新版本启动失败会尝试恢复上次通过健康检查的版本。如果 SSH 通知本身失败，在 GitHub Actions 重跑失败的部署任务，让服务器收到该版本。
 
 ```sh
-curl -fsS http://127.0.0.1:18080/health
+curl -fsS http://127.0.0.1:18081/health
 docker logs --tail 100 1ztrip-server
 ```
 
-Web 生产入口使用 HTTPS，代理保留请求的 Host 并允许流式响应。云安全组应限制 18080 的直接公网访问。注册账号后，在 Web 或 Android 配置支持流式和工具调用的 OpenAI 兼容模型。模型地址支持公共 HTTPS 端点，API Key 按账号加密保存。部署方的 MCP 密钥在服务器 `.env` 中配置。
+Web 生产入口使用公网 HTTPS 18080。反向代理保留原始 Host（含端口）并允许流式响应，将请求转到宿主机 18081。应用容器内继续监听 18080，`tripctl` 统一以宿主机 18081 启动当前、待发布和回滚版本。18081 供内部转发，公网 80 供证书验证。注册账号后，在 Web 或 Android 配置支持流式和工具调用的 OpenAI 兼容模型。模型地址支持公共 HTTPS 端点，API Key 按账号加密保存。部署方的 MCP 密钥在服务器 `.env` 中配置。
 
 ## 授予站主
 

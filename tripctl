@@ -4,6 +4,7 @@ umask 077
 cd "$(dirname "$0")"
 root=$PWD
 state=.trip
+app_host_port=18081
 mkdir -p "$state/releases" logs
 exec 9>"$state/lock"
 flock -w 120 9 || { echo 'Another 1zTrip operation is in progress.' >&2; exit 1; }
@@ -105,14 +106,14 @@ active() {
 app() {
     release=$1
     shift
-    docker compose -p 1ztrip --project-directory "$root" \
+    HOST_PORT="$app_host_port" docker compose -p 1ztrip --project-directory "$root" \
         --env-file "$release/compose.env" -f "$release/compose.yaml" "$@"
 }
 
 healthy() {
     curl --fail --silent --show-error --output /dev/null \
         --retry 12 --retry-delay 2 --retry-connrefused --retry-max-time 45 --max-time 4 \
-        http://127.0.0.1:18080/health
+        "http://127.0.0.1:$app_host_port/health"
 }
 
 run_release() {
@@ -164,7 +165,7 @@ receive() {
     cat > "$release_dir/compose.env" <<EOF
 IMAGE_NAME=$2
 IMAGE_TAG=$3
-HOST_PORT=18080
+HOST_PORT=$app_host_port
 CONTAINER_PORT=18080
 APP_NETWORK=1ztrip-net
 EOF
