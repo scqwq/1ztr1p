@@ -16,9 +16,6 @@ jobs:
   publish:
     name: Build and publish to ACR
     runs-on: ubuntu-latest
-    outputs:
-      image: ${{ steps.release.outputs.image }}
-      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,10 +76,19 @@ jobs:
           SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
           SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
           SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
-          IMAGE_NAME: ${{ needs.publish.outputs.image }}
-          IMAGE_TAG: ${{ needs.publish.outputs.version }}
+          # The image path can contain the ACR login name, which Actions masks in job outputs.
+          IMAGE_NAME: ${{ vars.ACR_IMAGE }}
         run: |
-          : "${SERVER_HOST:?Configure SERVER_HOST}" "${SERVER_SSH_KEY:?Configure SERVER_SSH_KEY}" "${SERVER_KNOWN_HOSTS:?Configure SERVER_KNOWN_HOSTS}"
+          : "${SERVER_HOST:?Configure SERVER_HOST}" "${SERVER_SSH_KEY:?Configure SERVER_SSH_KEY}" "${SERVER_KNOWN_HOSTS:?Configure SERVER_KNOWN_HOSTS}" "${IMAGE_NAME:?Set the ACR_IMAGE repository variable}"
+          IMAGE_TAG=${GITHUB_REF_NAME#v}
+          if [[ ! "$IMAGE_NAME" =~ ^crpi-[a-z0-9]+\.[a-z0-9-]+\.personal\.cr\.aliyuncs\.com/[a-z0-9_.-]+/[a-z0-9_.-]+$ ]]; then
+            echo 'ACR_IMAGE must be the public ACR Personal Edition repository address without a scheme or tag.' >&2
+            exit 1
+          fi
+          if [[ ! "$IMAGE_TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            echo 'The release tag is not a valid Docker image version.' >&2
+            exit 1
+          fi
           umask 077
           credentials=$(mktemp -d)
           trap 'rm -rf "$credentials"' EXIT
