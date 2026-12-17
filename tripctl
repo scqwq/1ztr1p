@@ -111,9 +111,17 @@ app() {
 }
 
 healthy() {
-    curl --fail --silent --show-error --output /dev/null \
-        --retry 12 --retry-delay 2 --retry-connrefused --retry-max-time 45 --max-time 4 \
-        "http://127.0.0.1:$app_host_port/health"
+    health_url="http://127.0.0.1:$app_host_port/health"
+    retries=12
+    # A published port can accept connections before the application starts serving HTTP.
+    while [ "$retries" -gt 0 ]; do
+        if curl --fail --silent --output /dev/null --max-time 3 "$health_url"; then
+            return 0
+        fi
+        retries=$((retries - 1))
+        sleep 2
+    done
+    curl --fail --silent --show-error --output /dev/null --max-time 3 "$health_url"
 }
 
 run_release() {
