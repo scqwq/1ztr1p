@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -59,6 +60,7 @@ type sourceState struct {
 	preferredSeats      []string
 	origin, destination string
 	transport           Transport
+	availableSeats      map[Transport]map[string]struct{}
 }
 type sourceKey struct{}
 type callBudgetKey struct{}
@@ -68,6 +70,37 @@ func withCallBudget(ctx context.Context) context.Context {
 		return ctx
 	}
 	return scopedBudget(ctx, maxProviderCalls, make(chan struct{}, parallelCalls))
+}
+
+func (s *sourceState) recordSeats(mode Transport, names map[string]struct{}) {
+	if s == nil || len(names) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.availableSeats == nil {
+		s.availableSeats = make(map[Transport]map[string]struct{})
+	}
+	if s.availableSeats[mode] == nil {
+		s.availableSeats[mode] = make(map[string]struct{})
+	}
+	maps.Copy(s.availableSeats[mode], names)
+}
+
+func (s *sourceState) seatAvailability() *SeatAvailability {
+	if len(s.availableSeats) == 0 {
+		return nil
+	}
+	return &SeatAvailability{
+		Rail:   slices.Sorted(maps.Keys(s.availableSeats[Rail])),
+		Flight: slices.Sorted(maps.Keys(s.availableSeats[Flight])),
+	}
+}
+
+func addSeatName(names map[string]struct{}, name string) {
+	if name = strings.TrimSpace(name); name != "" && len([]rune(name)) <= 40 {
+		names[name] = struct{}{}
+	}
 }
 
 func (s *sourceState) warn(message string) {
@@ -212,7 +245,19 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 	s.countRows(q, len(rows))
 	s.mu.Unlock()
 	var legs []Leg
+	names := make(map[string]struct{})
 	for _, r := range rows {
+		dep, err := time.ParseInLocation("2006-01-02 15:04", q.Date.Format(time.DateOnly)+" "+r.Start, localTime)
+		hours, mins, ok := strings.Cut(r.Duration, ":")
+		h, e1 := strconv.Atoi(hours)
+		m, e2 := strconv.Atoi(mins)
+		if err != nil || !ok || e1 != nil || e2 != nil || h < 0 || h > 168 || m < 0 || m >= 60 {
+			continue
+		}
+		arr := dep.Add(time.Duration(h*60+m) * time.Minute)
+		if arr.Format("15:04") != r.End {
+			continue
+		}
 		offered := false
 		var preferred *seatQuote
 		fare := 0
@@ -225,6 +270,7 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 				continue
 			}
 			offered = true
+			addSeatName(names, price.SeatName)
 			if !s.acceptsSeat(q, price.SeatName) {
 				continue
 			}
@@ -241,19 +287,12 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 			s.mu.Unlock()
 			continue
 		}
-		dep, err := time.ParseInLocation("2006-01-02 15:04", q.Date.Format(time.DateOnly)+" "+r.Start, localTime)
-		hours, mins, ok := strings.Cut(r.Duration, ":")
-		h, e1 := strconv.Atoi(hours)
-		m, e2 := strconv.Atoi(mins)
-		if fare == 0 || err != nil || !ok || e1 != nil || e2 != nil || h < 0 || h > 168 || m < 0 || m >= 60 {
-			continue
-		}
-		arr := dep.Add(time.Duration(h*60+m) * time.Minute)
-		if arr.Format("15:04") != r.End {
+		if fare == 0 {
 			continue
 		}
 		legs = append(legs, Leg{preferred: preferred, ID: r.Train, Source: "12306", Seat: seat, Mode: Rail, From: Terminal{ID: r.FromCode, Name: r.From, City: q.Origin.ID}, To: Terminal{ID: r.ToCode, Name: r.To, City: q.Destination.ID}, Departs: dep, Arrives: arr, FareFen: fare})
 	}
+	s.recordSeats(Rail, names)
 	return legs, nil
 }
 func (p *MCPProvider) Search(ctx context.Context, q QuoteQuery) ([]Leg, error) {

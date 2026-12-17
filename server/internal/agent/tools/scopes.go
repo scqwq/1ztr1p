@@ -127,10 +127,15 @@ func estimateTravel(_ context.Context, input pointPair) (map[string]any, error) 
 }
 
 type visitChanges struct {
-	Hotel     *string       `json:"hotel,omitempty"`
-	HotelCost *int          `json:"hotel_cost,omitempty" jsonschema_description:"Total accommodation estimate in CNY. Omit when unknown."`
-	LocalCost *int          `json:"local_cost,omitempty" jsonschema_description:"Total local transportation estimate in CNY"`
-	Days      []journey.Day `json:"days,omitempty" jsonschema_description:"Only changed days. Include each stop's start/end and known opening times in HH:MM."`
+	Hotel       *string       `json:"hotel,omitempty" jsonschema_description:"Unconfirmed lodging suggestion or area. Omit for an existing confirmed location."`
+	Budget      *int          `json:"budget,omitempty" jsonschema_description:"City budget in CNY. Set only when the user changes this preference."`
+	Interests   *string       `json:"interests,omitempty"`
+	Pace        *string       `json:"pace,omitempty" jsonschema_description:"slow, normal, fast, or empty"`
+	EarliestOut *string       `json:"earliest_out,omitempty" jsonschema_description:"Earliest daily outing in HH:MM"`
+	LateStart   *bool         `json:"late_start,omitempty"`
+	HotelCost   *int          `json:"hotel_cost,omitempty" jsonschema_description:"Total accommodation estimate in CNY. Omit when unknown."`
+	LocalCost   *int          `json:"local_cost,omitempty" jsonschema_description:"Total local transportation estimate in CNY"`
+	Days        []journey.Day `json:"days,omitempty" jsonschema_description:"Only changed days. Include each stop's start/end and known opening times in HH:MM."`
 }
 
 func newVisitTool() (tool.InvokableTool, error) {
@@ -145,18 +150,37 @@ func newVisitTool() (tool.InvokableTool, error) {
 		if t.Visit != nil {
 			v = *t.Visit
 		}
+		editable := func(key string) bool { return !slices.Contains(t.CityLocked, key) }
 		v.Days = slices.Clone(v.Days)
-		if in.Hotel != nil && *in.Hotel != v.Hotel {
-			v.Hotel = *in.Hotel
+		if in.Hotel != nil && strings.TrimSpace(*in.Hotel) != v.Hotel && editable("hotel") && !v.FixedLodging() {
+			v.Hotel = strings.TrimSpace(*in.Hotel)
 			v.HotelPoint = nil
-			v.HotelCost = 0
+			v.LodgingMode, v.HotelAddress, v.HotelPOI = "", "", ""
+			if editable("hotel_cost") {
+				v.HotelCost = 0
+			}
 			v.AccessMinutes = 0
 			v.ArrivalMinutes = 0
 		}
-		if in.HotelCost != nil {
+		if in.Budget != nil && editable("budget") {
+			v.Budget = *in.Budget
+		}
+		if in.Interests != nil && editable("interests") {
+			v.Interests = *in.Interests
+		}
+		if in.Pace != nil && editable("pace") {
+			v.Pace = *in.Pace
+		}
+		if in.EarliestOut != nil && editable("earliest_out") {
+			v.EarliestOut = *in.EarliestOut
+		}
+		if in.LateStart != nil && editable("late_start") {
+			v.LateStart = *in.LateStart
+		}
+		if in.HotelCost != nil && editable("hotel_cost") {
 			v.HotelCost = *in.HotelCost
 		}
-		if in.LocalCost != nil {
+		if in.LocalCost != nil && editable("local_cost") {
 			v.LocalCost = *in.LocalCost
 		}
 		for _, d := range in.Days {
@@ -169,6 +193,7 @@ func newVisitTool() (tool.InvokableTool, error) {
 		}
 		slices.SortFunc(v.Days, func(a, b journey.Day) int { return strings.Compare(a.Date, b.Date) })
 		t.Visit = &v
-		return "已生成待校验草稿，等待用户核对。", nil
+		conditions, _ := json.Marshal(v.Conditions())
+		return "已生成待校验草稿。实际采用的条件：" + string(conditions), nil
 	})
 }

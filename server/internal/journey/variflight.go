@@ -151,6 +151,7 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 		return nil, errors.New("飞常准未返回可核验的报价")
 	}
 	var result []Leg
+	names := make(map[string]struct{})
 	state, _ := ctx.Value(sourceKey{}).(*sourceState)
 	if state != nil {
 		state.mu.Lock()
@@ -168,7 +169,8 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 		}
 		tax, e1 := f.Tax.Float64()
 		oil, e2 := f.Oilfee.Float64()
-		if e1 != nil || e2 != nil || !validFee(tax) || !validFee(oil) {
+		dep, arr := flightTime(f.Flightdeptimeplandate), flightTime(f.Flightarrtimeplandate)
+		if e1 != nil || e2 != nil || !validFee(tax) || !validFee(oil) || dep.IsZero() || !arr.After(dep) {
 			continue
 		}
 		offered := false
@@ -180,6 +182,7 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 				continue
 			}
 			offered = true
+			addSeatName(names, c.Classname)
 			if !state.acceptsSeat(q, c.Classname) {
 				continue
 			}
@@ -210,7 +213,8 @@ func (p *MCPProvider) variFlight(ctx context.Context, q QuoteQuery) ([]Leg, erro
 			FareFen: baseFen + taxFen + fuelFen,
 			From:    Terminal{ID: f.Flightdepcode, Name: f.Depaptcname, City: q.Origin.ID, Point: airportPoints[f.Flightdepcode]},
 			To:      Terminal{ID: f.Flightarrcode, Name: f.Arraptcname, City: q.Destination.ID, Point: airportPoints[f.Flightarrcode]},
-			Departs: flightTime(f.Flightdeptimeplandate), Arrives: flightTime(f.Flightarrtimeplandate)})
+			Departs: dep, Arrives: arr})
 	}
+	state.recordSeats(Flight, names)
 	return result, nil
 }

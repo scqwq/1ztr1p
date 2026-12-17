@@ -68,6 +68,7 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	if req.Mode == ModeTour {
 		err = q.touring(ctx, resolved, &result)
 		result.Stats = s.stats
+		result.AvailableSeats = s.seatAvailability()
 		result.Options = result.Tour
 		result.Check.Valid = len(result.Tour) > 0
 		result.Warnings = s.warnings
@@ -123,6 +124,7 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	}
 	s.stats.Unavailable = max(0, s.stats.RailRows+s.stats.FlightRows-s.stats.Unique-s.stats.Filtered-s.stats.Duplicates)
 	result.Stats = s.stats
+	result.AvailableSeats = s.seatAvailability()
 	pool := append(slices.Clone(result.Direct), result.Transfers...)
 	if req.Via != "" || len(resolved.area) != 0 {
 		pool = result.Transfers

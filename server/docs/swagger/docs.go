@@ -575,7 +575,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.\nleg_windows specifies one ordered clock window per ride. extended_stay allows up to 24 hours at a required via city. Ordinary connections retain the six-hour cap.\nFlight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.",
+                "description": "available_seats groups quoted inventory by rail and flight before seat filtering and cheapest-quote selection. It describes the queried source rows only.\nDeterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.\nleg_windows specifies one ordered clock window per ride. extended_stay allows up to 24 hours at a required via city. Ordinary connections retain the six-hour cap.\nFlight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1392,7 +1392,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Use chat for an itinerary proposal, city with visit_id for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. For route searches, respect_form locks preferences.explicit_fields. The search.applied request reports the effective constraints, including ordered leg_windows and extended_stay when relevant. Only confirm applies a proposal.",
+                "description": "Use chat for an itinerary proposal, city with visit_id and optional message for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. Set respect_form to lock visit.explicit_fields or preferences.explicit_fields. City responses report city_applied and city_locked. Route responses report search.applied. Only confirm applies a proposal.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4535,6 +4535,15 @@ const docTemplate = `{
         "handler.PlanningReply": {
             "type": "object",
             "properties": {
+                "city_applied": {
+                    "$ref": "#/definitions/journey.CityConditions"
+                },
+                "city_locked": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "itinerary": {
                     "$ref": "#/definitions/journey.ItineraryResult"
                 },
@@ -4610,6 +4619,35 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "journey.CityConditions": {
+            "type": "object",
+            "properties": {
+                "budget": {
+                    "type": "integer"
+                },
+                "earliest_out": {
+                    "type": "string"
+                },
+                "hotel": {
+                    "type": "string"
+                },
+                "hotel_cost": {
+                    "type": "integer"
+                },
+                "interests": {
+                    "type": "string"
+                },
+                "late_start": {
+                    "type": "boolean"
+                },
+                "local_cost": {
+                    "type": "integer"
+                },
+                "pace": {
                     "type": "string"
                 }
             }
@@ -5062,6 +5100,9 @@ const docTemplate = `{
                 "applied": {
                     "$ref": "#/definitions/journey.Request"
                 },
+                "available_seats": {
+                    "$ref": "#/definitions/journey.SeatAvailability"
+                },
                 "check": {
                     "$ref": "#/definitions/journey.Check"
                 },
@@ -5194,6 +5235,23 @@ const docTemplate = `{
                 },
                 "wait_filtered": {
                     "type": "integer"
+                }
+            }
+        },
+        "journey.SeatAvailability": {
+            "type": "object",
+            "properties": {
+                "flight": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "rail": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -5373,11 +5431,23 @@ const docTemplate = `{
                 "earliest_out": {
                     "type": "string"
                 },
+                "explicit_fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "hotel": {
+                    "type": "string"
+                },
+                "hotel_address": {
                     "type": "string"
                 },
                 "hotel_cost": {
                     "type": "integer"
+                },
+                "hotel_poi": {
+                    "type": "string"
                 },
                 "hotel_point": {
                     "$ref": "#/definitions/model.GeoPoint"
@@ -5396,6 +5466,14 @@ const docTemplate = `{
                 },
                 "local_cost": {
                     "type": "integer"
+                },
+                "lodging_mode": {
+                    "type": "string",
+                    "enum": [
+                        "place",
+                        "area",
+                        "manual"
+                    ]
                 },
                 "pace": {
                     "type": "string"

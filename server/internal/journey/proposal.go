@@ -119,9 +119,10 @@ type TransferChoice struct {
 type DraftTurn struct {
 	Transfers []TransferChoice
 	sync.Mutex
-	Next  *Workspace
-	City  *CityContext
-	Visit *Visit
+	Next       *Workspace
+	City       *CityContext
+	CityLocked []string
+	Visit      *Visit
 }
 type draftKey struct{}
 

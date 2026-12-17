@@ -51,7 +51,7 @@ func TestLiveWorkspaceAgents(t *testing.T) {
 	}
 	h := WorkspaceHandler{Chat: svc}
 	cc := journey.CityContext{Name: "杭州", Visit: journey.Visit{ID: "a", City: "hangzhou", Arrive: date + "T10:00", Leave: date + "T20:00", Budget: 800, Interests: "西湖、午餐"}}
-	v, out, err := h.planVisit(ctx, cc, "请规划当天在西湖附近游玩和用餐，调用工具生成待确认的每日安排。")
+	v, out, err := h.planVisit(ctx, cc, "请规划当天在西湖附近游玩和用餐，调用工具生成待确认的每日安排。", nil)
 	if err != nil || len(v.Visit.Days) == 0 {
 		t.Error("missing draft")
 	} else {

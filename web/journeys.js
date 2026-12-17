@@ -22,7 +22,10 @@ import {
   describeWindows,
   normalizeWindows,
   stayLabel,
+  routeBounds,
+  routeSegments,
 } from "./route-conditions.js";
+import { seatPicker } from "./seat-picker.js";
 import { setJourneyMap, focusJourneyMap } from "./maps.js";
 
 const clock = new Intl.DateTimeFormat("zh-CN", {
@@ -293,21 +296,7 @@ function draw(previousSummary) {
     );
     return;
   }
-  const legs = stops.map((v, i) => ({
-    key: v.id,
-    a: i ? stops[i - 1].city : w.origin,
-    b: v.city,
-    earliest: i ? stops[i - 1].leave : w.depart_at,
-    latest: v.arrive,
-  }));
-  if (w.return)
-    legs.push({
-      key: "return",
-      a: stops.at(-1).city,
-      b: w.origin,
-      earliest: w.return_by === "depart" ? w.return_at : stops.at(-1).leave,
-      latest: w.return_by === "arrive" ? w.return_at : "",
-    });
+  const legs = routeSegments(w);
   const leg = legs.find((l) => l.key === selected) || legs[0];
   selected = leg.key;
   const segment = choices(
@@ -329,11 +318,12 @@ function draw(previousSummary) {
   const selectedFields = explicitFields(prefs, w.hour_value);
   const earliest = leg.earliest || "",
     latest = leg.latest || "";
+  const timeWindow = routeBounds(leg, prefs);
   if (earliest || latest)
     form.append(
       node(
         "p",
-        [
+        "行程限制 · " + [
           earliest ? "最早出发 " + earliest.replace("T", " ") : "",
           latest ? "最晚抵达 " + latest.replace("T", " ") : "",
         ]
@@ -347,7 +337,8 @@ function draw(previousSummary) {
     input(
       "date",
       prefs.date ||
-        (leg.key === "return" && w.return_by === "arrive" ? latest : earliest || latest).slice(0, 10),
+        (leg.key === "return" && w.return_by === "arrive" && timeWindow.latest
+          ? timeWindow.latest : timeWindow.earliest || timeWindow.latest).slice(0, 10),
     ),
   );
   day.required = true;
@@ -518,8 +509,10 @@ function draw(previousSummary) {
     invalidate();
   };
   const conditions = document.createDocumentFragment();
-  const depart = field(conditions, "最早出发", input("datetime-local", prefs.earliest || ""));
-  const arrive = field(conditions, "最晚抵达", input("datetime-local", prefs.latest || ""));
+  const extraDeparture = prefs.earliest && prefs.earliest > earliest ? prefs.earliest : "";
+  const extraArrival = prefs.latest && (!latest || prefs.latest < latest) ? prefs.latest : "";
+  const depart = field(conditions, earliest ? "再限定最早出发" : "最早出发", input("datetime-local", extraDeparture));
+  const arrive = field(conditions, latest ? "再限定最晚抵达" : "最晚抵达", input("datetime-local", extraArrival));
   depart.min = earliest;
   arrive.max = latest;
   const budget = field(
@@ -529,12 +522,7 @@ function draw(previousSummary) {
   );
   budget.min = 0;
   budget.step = "0.01";
-  const seats = field(
-    conditions,
-    "可选席别或舱位",
-    input("text", (prefs.seats?.length ? prefs.seats : prefs.preferred_seats || []).join("、")),
-  );
-  seats.placeholder = "二等座、经济舱";
+  const seats = seatPicker("可选席别或舱位", prefs.seats?.length ? prefs.seats : prefs.preferred_seats);
   const softSeat = field(conditions, "优先这些席别，保留其他选择", input("checkbox"));
   softSeat.checked = !!prefs.preferred_seats?.length;
   softSeat.parentNode.className = "check";
@@ -589,25 +577,23 @@ function draw(previousSummary) {
     }
     const overnight = field(row, "次日到达", input("checkbox"));
     overnight.parentNode.className = "check";
-    const seat = field(row, "本程席别", input("text"));
-    seat.placeholder = "不限，例如卧铺、二等座";
+    const seat = seatPicker("本程席别或舱位");
+    row.append(seat.element);
     function set(w = {}) {
       for (const [key, el] of Object.entries(controls)) el.value = w[key] || "";
       overnight.checked = !!w.overnight;
-      seat.value = (w.seats || []).join("、");
+      seat.set(w.seats);
     }
     set(prefs.leg_windows?.[i]);
     return {
       row,
       title,
+      seat,
       set,
       read: () => ({
         ...Object.fromEntries(Object.entries(controls).map(([k, v]) => [k, v.value])),
         overnight: overnight.checked,
-        seats: seat.value
-          .split(/[,，、]/)
-          .map((s) => s.trim())
-          .filter(Boolean),
+        seats: seat.read(),
       }),
     };
   });
@@ -668,7 +654,10 @@ function draw(previousSummary) {
     arrive.parentNode,
     flags.avoid_early.parentNode,
   );
-  group("席别与行李", seats.parentNode, softSeat.parentNode, flags.luggage.parentNode);
+  const seatInventory = node("p", null, "seat-inventory");
+  seatInventory.setAttribute("role", "status");
+  seatInventory.hidden = true;
+  group("席别与行李", seats.element, softSeat.parentNode, seatInventory, flags.luggage.parentNode);
   group(
     "更多偏好",
     flags.prefer_direct.parentNode,
@@ -692,7 +681,6 @@ function draw(previousSummary) {
     [depart, "earliest"],
     [arrive, "latest"],
     [budget, "budget_fen"],
-    [seats, "seats"],
     [softSeat, "seats"],
     [minWait, "min_wait"],
     [maxWait, "max_wait"],
@@ -701,12 +689,20 @@ function draw(previousSummary) {
     ...Object.entries(flags).map(([name, el]) => [el, name]),
   ]);
   function recordInput(el) {
-    const key = controlsByField.get(el);
+    const key = seats.element.contains(el) ? "seats"
+      : rides.some((r) => r.seat.element.contains(el)) ? "leg_windows" : controlsByField.get(el);
     if (!key) return;
+    if (key === "seats") {
+      if (seats.read().length) selectedFields.add(key);
+      else {
+        softSeat.checked = false;
+        selectedFields.delete(key);
+      }
+      return;
+    }
     if (key !== "leg_windows" && el.type !== "checkbox" && !el.value.trim()) selectedFields.delete(key);
     else selectedFields.add(key);
     if (el === via && !el.value.trim()) softVia.checked = false;
-    if (el === seats && !el.value.trim()) softSeat.checked = false;
   }
 
   grid.className = "order";
@@ -714,6 +710,9 @@ function draw(previousSummary) {
     return !transfer.checked ? 1 : extended.checked ? 2 : Number(maxChanges.value) + 1;
   }
   function summarize() {
+    const selectedSeats = seats.read();
+    seats.setTransport(transport);
+    for (const { seat } of rides) seat.setTransport(transport);
     const stay = transfer.checked && extended.checked;
     extended.parentNode.hidden = !transfer.checked;
     via.placeholder = stay ? "请选择停留城市" : "自动选择";
@@ -741,7 +740,8 @@ function draw(previousSummary) {
       perRide.checked && "分程设置",
       transfer.checked && mapArea.length && "限定选区",
       budget.value && "≤ ¥" + budget.value,
-      seats.value && (softSeat.checked ? "优先" : "") + seats.value,
+      selectedSeats.length > 3 ? "已选 " + selectedSeats.length + " 种席别"
+        : selectedSeats.length && (softSeat.checked ? "优先" : "") + selectedSeats.join("、"),
       transfer.checked && mixed.checked && "优先空铁联运",
       flags.luggage.checked && "大件行李",
       flags.avoid_early.checked && "避开早班",
@@ -750,7 +750,7 @@ function draw(previousSummary) {
     ];
     softVia.parentNode.hidden = stay || !transfer.checked || !via.value.trim();
     mixed.parentNode.hidden = !transfer.checked || !!transport;
-    softSeat.parentNode.hidden = !seats.value.trim();
+    softSeat.parentNode.hidden = !selectedSeats.length;
     assistantFields();
     tags.replaceChildren(...labels.filter(Boolean).map((t) => node("span", t, "tag")));
     for (const el of [via, minWait, maxWait]) el.parentNode.hidden = !transfer.checked;
@@ -765,10 +765,7 @@ function draw(previousSummary) {
     const boundaries = selectedBoundaries();
     if (boundaries.length && !boundaryPolygon(boundaries).length)
       throw new Error("请在起终点连线两侧各选一座边界城市。");
-    const classes = seats.value
-      .split(/[,，、]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const classes = seats.read();
     const stop = transfer.checked ? cityID(via.value) : "";
     if (transfer.checked && extended.checked && !stop) throw new Error("请选择停留城市。");
     const transferFields = [
@@ -815,7 +812,7 @@ function draw(previousSummary) {
     arrive.value = values.latest;
     budget.value = values.budget_fen ? values.budget_fen / 100 : "";
     softSeat.checked = !!values.preferred_seats.length;
-    seats.value = (softSeat.checked ? values.preferred_seats : values.seats).join("、");
+    seats.set(softSeat.checked ? values.preferred_seats : values.seats);
     transfer.checked = values.transfer;
     extended.checked = values.extended_stay;
     perRide.checked = values.leg_windows.length > 0;
@@ -835,7 +832,7 @@ function draw(previousSummary) {
     for (const key of changed) {
       if (
         (key === "via" && !via.value) ||
-        (key === "seats" && !seats.value) ||
+        (key === "seats" && !seats.read().length) ||
         (key === "area" && !showBoundaries && !freeArea.length) ||
         (!values[key] && ["earliest", "latest", "min_wait", "max_wait", "budget_fen"].includes(key))
       )
@@ -995,6 +992,7 @@ function draw(previousSummary) {
     results.style.minHeight = "";
     results.replaceChildren();
     status.textContent = "";
+    seatInventory.hidden = true;
     submit.disabled = false;
   }
   form.oninput = (event) => {
@@ -1039,11 +1037,19 @@ function draw(previousSummary) {
             destination: leg.b,
             dates: [prefs.date],
             hour_value: Number(hour.value),
-            earliest: prefs.earliest || earliest,
-            latest: prefs.latest || latest,
+            ...routeBounds(leg, prefs),
           },
         }));
       if (requestID !== generation) return;
+      if (r.available_seats) {
+        seats.discover(r.available_seats);
+        for (const { seat } of rides) seat.discover(r.available_seats);
+        const seatsFound = [...(r.available_seats.rail || []), ...(r.available_seats.flight || [])];
+        if (seatsFound.length) {
+          seatInventory.textContent = "本次票源有票 · " + seatsFound.join("、");
+          seatInventory.hidden = false;
+        }
+      }
       if (r.replanned) results.append(node("p", "已扩大中转城市搜索范围。"));
       if (answer?.message) {
         const message = node("div", null, "answer");
@@ -1054,7 +1060,7 @@ function draw(previousSummary) {
         const applied = routeValues(r.applied, earliest, latest);
         const changes = changedFields({ ...prefs, hour_value: Number(hour.value) }, applied);
         const row = node("div", null, "applied-conditions");
-        row.append(node("span", "本次条件 · " + describeConditions(applied, cityName)));
+        row.append(node("span", "本次条件 · " + describeConditions({ ...applied, earliest: r.applied.earliest, latest: r.applied.latest }, cityName)));
         for (const text of describeWindows(applied)) row.append(node("div", text));
         if (changes.length) {
           const apply = action("应用本次条件", () => {

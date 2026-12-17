@@ -42,8 +42,12 @@ func (c CityContext) Review() VisitReview {
 	v := c.Visit
 	r := VisitReview{Check: Check{Valid: true}, KnownCost: v.HotelCost + v.LocalCost}
 	reject := func(code, msg, date string) { r.reject(Issue{Code: code, Message: msg, Date: date}) }
+	if err := c.validateInputs(); err != nil {
+		reject("visit_inputs", err.Error(), "")
+	}
 	start, _ := time.ParseInLocation(wallTimeLayout, v.Arrive, localTime)
 	end, _ := time.ParseInLocation(wallTimeLayout, v.Leave, localTime)
+	hasLodging := v.Hotel != "" || v.FixedLodging()
 	if c.Arrival != nil && c.Arrival.Time.After(start) {
 		start = c.Arrival.Time.In(localTime)
 	}
@@ -53,13 +57,16 @@ func (c CityContext) Review() VisitReview {
 	if !start.IsZero() && !end.IsZero() && !start.Before(end) {
 		reject("stay_window", "抵达和离开时间没有可用间隔", "")
 	}
-	if v.Hotel != "" && v.HotelCost == 0 {
+	if hasLodging && v.HotelCost == 0 {
 		r.warn("住宿费用待核实")
+	}
+	if hasLodging && !pointKnown(v.HotelPoint) {
+		r.warn("住宿位置待核实")
 	}
 	if v.LocalCost == 0 {
 		r.warn("市内交通费待核实")
 	}
-	if c.Arrival != nil && v.Hotel != "" {
+	if c.Arrival != nil && hasLodging {
 		minutes := v.ArrivalMinutes
 		if minutes == 0 {
 			minutes = TravelEstimate(c.Arrival.Terminal.Point, v.HotelPoint)
@@ -93,7 +100,7 @@ func (c CityContext) Review() VisitReview {
 		if end.IsZero() || deadline.Before(end) {
 			end = deadline
 		}
-		if v.Hotel != "" {
+		if hasLodging {
 			r.AccessMinutes = v.AccessMinutes
 			if r.AccessMinutes == 0 {
 				r.AccessMinutes = TravelEstimate(v.HotelPoint, c.Departure.Terminal.Point)

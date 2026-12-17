@@ -132,3 +132,31 @@ export function describeConditions(p, city) {
     .filter(Boolean)
     .join(" · ");
 }
+export function routeSegments(trip) {
+  const stops = trip.visits || [];
+  const segments = stops.map((visit, index) => ({
+    key: visit.id,
+    a: index ? stops[index - 1].city : trip.origin,
+    b: visit.city,
+    earliest: (index ? stops[index - 1].leave : trip.depart_at) || "",
+    latest: visit.arrive || "",
+  }));
+  if (trip.return && stops.length) {
+    const last = stops.at(-1);
+    segments.push({
+      key: "return", a: last.city, b: trip.origin,
+      ...routeBounds(
+        { earliest: last.leave },
+        trip.return_by === "arrive" ? { latest: trip.return_at } : { earliest: trip.return_at },
+      ),
+    });
+  }
+  return segments;
+}
+
+export function routeBounds(segment, preferences) {
+  return {
+    earliest: [segment.earliest || "", preferences.earliest || ""].sort().at(-1),
+    latest: [segment.latest, preferences.latest].filter(Boolean).sort()[0] || "",
+  };
+}

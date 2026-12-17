@@ -118,3 +118,20 @@ func TestWorkspaceMinuteTimesAndCityBoundaries(t *testing.T) {
 		t.Fatal("minute before earliest departure accepted")
 	}
 }
+
+func TestLegacyRouteRetainsSearchLimits(t *testing.T) {
+	req := Request{
+		Origin: "beijing", Destination: "shanghai", Dates: []string{"2027-01-10"}, Mode: ModeDirect,
+		Earliest: "2027-01-10T09:00", Latest: "2027-01-10T15:30", Transport: Rail, HourValue: 65,
+	}
+	w := legacyWorkspace(req)
+	rc, err := w.RouteContext(w.Visits[0].ID, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range []Request{rc.Request, w.routeRequest()} {
+		if got.Earliest != req.Earliest || got.Latest != req.Latest || got.Transport != req.Transport || got.HourValue != req.HourValue {
+			t.Fatalf("legacy fields lost: %+v", got)
+		}
+	}
+}

@@ -203,6 +203,26 @@ func itinerarySummary(parts []SegmentResult) ItineraryResult {
 
 func (c CityContext) validateInputs() error {
 	v := c.Visit
+	if !slices.Contains([]string{"", "place", "area", "manual"}, v.LodgingMode) ||
+		len(v.HotelAddress) > 600 || len(v.HotelPOI) > 160 ||
+		v.HotelPoint != nil && !v.HotelPoint.Valid() {
+		return errors.New("住宿位置无效")
+	}
+	if v.LodgingMode == "place" && (v.Hotel == "" || v.HotelAddress == "" || v.HotelPOI == "" || !pointKnown(v.HotelPoint)) {
+		return errors.New("请选择包含地址的住宿地点")
+	}
+	if v.LodgingMode == "area" && (v.Hotel == "" || v.HotelPoint != nil || v.HotelAddress != "" || v.HotelPOI != "") ||
+		v.LodgingMode == "manual" && (v.HotelAddress == "" && !pointKnown(v.HotelPoint) || v.HotelPOI != "") {
+		return errors.New("请填写住宿区域、详细地址或选择地图位置")
+	}
+	if len(v.ExplicitFields) > len(cityFields) {
+		return errors.New("城市规划条件无效")
+	}
+	for _, field := range v.ExplicitFields {
+		if !slices.Contains(cityFields, field) {
+			return errors.New("城市规划条件无效")
+		}
+	}
 	for _, clock := range []string{v.EarliestOut, v.CheckIn, v.CheckOut} {
 		if clock != "" {
 			if _, err := time.Parse("15:04", clock); err != nil {
@@ -215,7 +235,7 @@ func (c CityContext) validateInputs() error {
 			return fmt.Errorf("接驳与预留时间应在 0 到 1440 分钟之间")
 		}
 	}
-	if v.HotelCost < 0 || v.LocalCost < 0 || v.HotelCost > 10000000 || v.LocalCost > 10000000 {
+	if v.Budget < 0 || v.HotelCost < 0 || v.LocalCost < 0 || v.HotelCost > 10000000 || v.LocalCost > 10000000 {
 		return errors.New("费用超出范围")
 	}
 	if !slices.Contains([]string{"", "slow", "normal", "fast"}, v.Pace) {

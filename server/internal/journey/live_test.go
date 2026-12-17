@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ func TestLiveSearchKeepsFlightWhenRailIsUnavailable(t *testing.T) {
 	}{Code: 200}
 	tax, oil := json.Number("50"), json.Number("100")
 	flight := vfFlight{Flightno: "TEST1", Depcitycode: "BJS", Arrcitycode: "SHA", Flightdepcode: "PEK", Flightarrcode: "SHA", Flightdeptimeplandate: day.Add(8 * time.Hour).Unix(), Flightarrtimeplandate: day.Add(10 * time.Hour).Unix(), Tax: &tax, Oilfee: &oil}
-	if err := json.Unmarshal([]byte(`[{"price":100,"seatnum":0},{"price":400,"seatnum":3,"classname":"Economy"}]`), &flight.Cabins); err != nil {
+	if err := json.Unmarshal([]byte(`[{"price":100,"seatnum":0,"classname":"SoldOut"},{"price":400,"seatnum":3,"classname":"Economy"},{"price":1200,"seatnum":1,"classname":"Business"}]`), &flight.Cabins); err != nil {
 		t.Fatal(err)
 	}
 	payload.Data = []vfFlight{flight}
@@ -45,10 +46,13 @@ func TestLiveSearchKeepsFlightWhenRailIsUnavailable(t *testing.T) {
 	result.Data = append(result.Data, json.RawMessage(`{"Tax":[],"Flightno":"broken"}`))
 	data, _ = json.Marshal(result)
 	p := NewPlanner(NewMCPProvider([]tool.BaseTool{fixtureTool{"getFlightPriceByCities", "Flight prices: " + string(data)}, fixtureTool{"searchFlights", "{}"}}), LiveConnector{})
-	req := Request{Mode: ModeDirect, Origin: "beijing", Destination: "shanghai", Dates: []string{"2027-01-10"}, Latest: "2027-01-10T10:00"}
+	req := Request{Mode: ModeDirect, Origin: "beijing", Destination: "shanghai", Dates: []string{"2027-01-10"}, Latest: "2027-01-10T10:00", Preferences: Preferences{Seats: []string{"Economy"}}}
 	r, err := p.Search(context.Background(), req)
 	if err != nil || r.Simulated || len(r.Warnings) != 1 || len(r.Options) != 1 || r.Options[0].FareFen != 55000 {
 		t.Fatalf("partial results = %+v, err = %v", r, err)
+	}
+	if r.AvailableSeats == nil || !slices.Equal(r.AvailableSeats.Flight, []string{"Business", "Economy"}) {
+		t.Fatalf("flight inventory = %+v", r.AvailableSeats)
 	}
 	p.Publish(1, &r)
 	page, err := p.Page(1, PageRequest{Snapshot: r.Snapshot, Category: "flight", Page: 1})

@@ -57,7 +57,7 @@ func TestLocalRepairBoundedAndNoDatabaseWrite(t *testing.T) {
 				_, err := proposal.InvokableRun(ctx, string(body))
 				return agent.ChatResult{Content: "draft"}, err
 			}}}
-			next, out, err := h.planVisit(ctx, cc, "plan")
+			next, out, err := h.planVisit(ctx, cc, "plan", nil)
 			if err != nil || out.Review == nil || out.Proposal != nil || next.Visit.Days[0].Plan != "keep" {
 				t.Fatal(out, err)
 			}
@@ -126,5 +126,61 @@ func TestVisitProposalNeedsConfirmation(t *testing.T) {
 	var count int64
 	if err := db.Model(&model.JourneyWrite{}).Where("user_id = ?", u.ID).Count(&count).Error; err != nil || count != 0 {
 		t.Fatal("staging consumed quota", err)
+	}
+}
+
+func TestCityPlannerPreferencePriorityAndConfirmedLodging(t *testing.T) {
+	ctx := t.Context()
+	selected, err := tools.ForRole("city", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proposal tool.InvokableTool
+	for _, candidate := range selected {
+		info, _ := candidate.Info(ctx)
+		if info.Name == "propose_visit_changes" {
+			proposal = candidate.(tool.InvokableTool)
+		}
+	}
+	if proposal == nil {
+		t.Fatal("city proposal tool missing")
+	}
+	visit := journey.Visit{
+		ID: "one", City: "hangzhou", Arrive: "2027-01-10T08:00", Leave: "2027-01-11T17:00",
+		Hotel: "已选分店", LodgingMode: "place", HotelAddress: "中山路 2 号", HotelPOI: "poi-2",
+		HotelPoint: &model.GeoPoint{Lng: 120.15, Lat: 30.25},
+		Budget:     600, EarliestOut: "08:00", ExplicitFields: []string{"budget", "earliest_out", "late_start"},
+	}
+	for _, tt := range []struct {
+		name       string
+		respect    bool
+		wantBudget int
+		wantOut    string
+		wantLate   bool
+	}{
+		{"description", false, 800, "10:00", true},
+		{"form", true, 600, "08:00", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			question := "预算 800，每天 10 点出门，想看博物馆"
+			h := WorkspaceHandler{Chat: fakeChatService{chatFunc: func(ctx context.Context, msgs []*schema.Message) (agent.ChatResult, error) {
+				if msgs[1].Content != question || !strings.Contains(msgs[0].Content, visit.HotelAddress) {
+					t.Fatalf("wrong planning context: %v", msgs)
+				}
+				_, err := proposal.InvokableRun(ctx, `{"hotel":"同名的其他分店","budget":800,"earliest_out":"10:00","late_start":true,"interests":"博物馆"}`)
+				return agent.ChatResult{Content: "preview"}, err
+			}}}
+			got, reply, err := h.planVisit(ctx, journey.CityContext{Visit: visit}, question, visit.CityLocks(tt.respect))
+			if err != nil || reply.Review == nil || !reply.Review.Valid || reply.CityApplied == nil {
+				t.Fatalf("planning failed: %+v %v", reply, err)
+			}
+			v := got.Visit
+			if v.Budget != tt.wantBudget || v.EarliestOut != tt.wantOut || v.LateStart != tt.wantLate || v.Interests != "博物馆" {
+				t.Fatalf("wrong effective preferences: %+v", v)
+			}
+			if v.Hotel != visit.Hotel || v.HotelAddress != visit.HotelAddress || v.HotelPoint != visit.HotelPoint || v.Arrive != visit.Arrive || v.Leave != visit.Leave {
+				t.Fatalf("fixed lodging or stay changed: %+v", v)
+			}
+		})
 	}
 }

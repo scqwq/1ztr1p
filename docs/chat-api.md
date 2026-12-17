@@ -328,11 +328,13 @@ The `/assist` request accepts `revision`. A mismatched saved version returns 409
 | Mode | Input | Server workflow and output |
 | --- | --- | --- |
 | `chat` | `message`, optional recent `history` | ReAct with the selected itinerary or `new`. `propose_journey` stages a preview. Use `visits` for sightseeing stays and `transfer_cities` for required connections by one-based destination visit index. |
-| `city` | `visit_id` and optional matching `visit` form | Only that stay and adjacent departure/arrival details are supplied. Returns `review`, `replanned` and a proposal when checks pass. A failed second check leaves the previous preview untouched. |
+| `city` | `visit_id`, optional matching `visit` form, `message` and `respect_form` | Only that stay and adjacent departure/arrival details are supplied. Returns `city_applied`, `city_locked`, `review`, and a proposal when checks pass. A failed second check leaves the previous preview untouched. |
 | `route` | `segment_id`, optional `preferences`, `respect_form`, `hour_value`, `door` and `message` | The user may opt into providing adjacent lodging via `door`. The Agent can refine conditions before the shared live search. The server returns `search` with checked offers, applied constraints, warnings and diagnostic issues. |
 | `all` | Saved itinerary ID | No LLM. `itinerary.segments` contains the independent search results. Only a complete set has a usable overall total. |
 
-For city planning, amounts are whole CNY and time allowances are minutes. The optional `earliest_out` is a hard HH:MM limit. `late_start` is a soft preference. The visit tool can change accommodation, local costs and the supplied days. It has no access to ticket changes. Hotel-to-terminal time uses a supplied duration or a coordinate estimate. Missing data produces a warning. The city workflow can retry once to repair a failed day or lodging choice.
+For city planning, `message` can refine preferences before searching. With `respect_form`, `visit.explicit_fields` locks `hotel`, `budget`, `interests`, `pace`, `earliest_out`, `late_start`, `hotel_cost`, or `local_cost`, including explicit false values. The stay bounds and confirmed lodging apply in either mode. The effective `earliest_out` is a hard HH:MM limit. Amounts are whole CNY and time allowances are minutes. The city workflow can retry once to repair a failed day or lodging choice.
+
+Use `lodging_mode: place` for a selected map result with `hotel`, `hotel_address`, `hotel_poi` and `hotel_point`. Use `manual` for a user-supplied address or map point. Use `area` with `hotel` as the preferred area. A name with no mode is an unconfirmed hint. Hotel-to-terminal time uses a supplied duration or an estimate from the confirmed coordinates. Missing location or quotes remain unverified.
 
 For route assistance, `respect_form` defaults to false. Natural language can replace a conflicting preference, including the date, while retaining other values. When true, `preferences.explicit_fields` locks only fields the user selected, including explicit false values. Send an empty array for untouched defaults. The segment endpoints, departure floor and arrival deadline always apply. The model can supply a missing date.
 
@@ -345,6 +347,7 @@ Route preferences and manual search accept two additional fields. Use the same n
 - `extended_stay` requires transfer mode, one required `via` city and a single connection. The ordinary 360-minute ceiling remains in effect otherwise. For an extended stay, `min_wait` and `max_wait` bound elapsed minutes between arrival and departure, including ground travel and boarding. The ceiling and default maximum are 1440 minutes. A half-day request defaults to 240–720 minutes. For longer visits, split the trip into separate segments.
 - `leg_windows` specifies an exact, ordered list of one to three rides. The four optional inclusive HH:MM clock limits use Beijing time. `overnight` requires arrival on the next calendar day. A leg's seats must also satisfy the overall seat constraints. The generic seat 卧铺 includes conventional and EMU berths. An explicit seat class stays exact.
 - `stats.seat_filtered` and `stats.time_filtered` describe rejected rows. `stats.wait_filtered` counts connection candidates outside the wait interval, independent of row counts. The connection carries `extended_stay` when applicable.
+- `available_seats.rail` and `available_seats.flight` list in-stock seat names observed in the queried source rows before seat filtering. A listed name can still be excluded by other itinerary constraints.
 
 Example request for a half-day in Beijing, with departure from Beijing after 16:00 and two morning arrivals:
 

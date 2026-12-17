@@ -52,7 +52,7 @@ func WorkspaceRead() {}
 func WorkspaceSave() {}
 
 // @Summary Discuss an itinerary, plan one visit, search a segment with AI or aggregate all segments
-// @Description Use chat for an itinerary proposal, city with visit_id for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. For route searches, respect_form locks preferences.explicit_fields. The search.applied request reports the effective constraints, including ordered leg_windows and extended_stay when relevant. Only confirm applies a proposal.
+// @Description Use chat for an itinerary proposal, city with visit_id and optional message for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. Set respect_form to lock visit.explicit_fields or preferences.explicit_fields. City responses report city_applied and city_locked. Route responses report search.applied. Only confirm applies a proposal.
 // @Tags journeys
 // @Security BearerAuth
 // @Accept json

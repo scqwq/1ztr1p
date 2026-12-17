@@ -993,6 +993,89 @@ td {
 #city-work .review-checks {
   white-space: pre-line;
 }
+.city-assistant {
+  margin-block: 20px;
+}
+.city-assistant textarea {
+  resize: vertical;
+}
+.city-assistant .answer:empty,
+.lodging-status:empty,
+.lodging-results:empty {
+  display: none;
+}
+.lodging-fields,
+.seat-options {
+  min-width: 0;
+  border: 0;
+  margin: 12px 0;
+  padding: 0;
+}
+.lodging-fields legend,
+.seat-options legend {
+  padding: 0;
+  font-weight: 600;
+}
+.lodging-search,
+.seat-extra .actions {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.lodging-search label,
+.seat-extra label {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.lodging-search button,
+.seat-extra .actions button {
+  margin-bottom: 6px;
+}
+.lodging-status,
+.seat-inventory {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.lodging-results {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.lodging-results li + li {
+  border-top: 1px solid var(--line);
+}
+.lodging-results button {
+  display: grid;
+  justify-content: stretch;
+  width: 100%;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.preview-map.picking .maplibregl-canvas {
+  cursor: crosshair;
+}
+.seat-group + .seat-group {
+  margin-top: 10px;
+}
+.seat-checks {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 14px;
+}
+.seat-checks .check {
+  min-width: 0;
+  margin: 0;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+.seat-options .seat-extra {
+  margin: 6px 0 0;
+  border: 0;
+  padding-inline: 0;
+}
 #route-work textarea {
   width: 100%;
   resize: vertical;

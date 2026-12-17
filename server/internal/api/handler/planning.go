@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,20 +14,20 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
-	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
-	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 type PlanningReply struct {
-	Message   string                   `json:"message"`
-	Proposal  *journey.Proposal        `json:"proposal,omitempty"`
-	Review    *journey.VisitReview     `json:"review,omitempty"`
-	Itinerary *journey.ItineraryResult `json:"itinerary,omitempty"`
-	Search    *journey.Result          `json:"search,omitempty"`
-	Replanned bool                     `json:"replanned,omitempty"`
+	Message     string                   `json:"message"`
+	Proposal    *journey.Proposal        `json:"proposal,omitempty"`
+	Review      *journey.VisitReview     `json:"review,omitempty"`
+	Itinerary   *journey.ItineraryResult `json:"itinerary,omitempty"`
+	Search      *journey.Result          `json:"search,omitempty"`
+	CityApplied *journey.CityConditions  `json:"city_applied,omitempty"`
+	CityLocked  []string                 `json:"city_locked,omitempty"`
+	Replanned   bool                     `json:"replanned,omitempty"`
 }
 
 func scopedMessages(task string, data any, question string) []*schema.Message {
@@ -98,36 +99,31 @@ func (h *WorkspaceHandler) resolveAccess(ctx context.Context, cc *journey.CityCo
 			a.Terminal = connector.Resolve(ctx, a.Terminal, a.Mode)
 		}
 	}
-	if cc.Visit.Hotel != "" && cc.Visit.HotelPoint == nil {
-		result, err := h.Places.SearchPois(ctx, mapsearch.PoiSearchRequest{CityName: cc.Name, Query: cc.Visit.Hotel, Limit: 4})
-		if err != nil {
-			return
-		}
-		for _, p := range result.Pois {
-			if p.Name == cc.Visit.Hotel && strings.TrimSuffix(p.CityName, "市") == cc.Name {
-				cc.Visit.HotelPoint = &model.GeoPoint{Lng: p.Lng, Lat: p.Lat}
-				break
-			}
-		}
-	}
 }
 
-func (h *WorkspaceHandler) planVisit(ctx context.Context, cc journey.CityContext, question string) (journey.CityContext, PlanningReply, error) {
+func (h *WorkspaceHandler) planVisit(ctx context.Context, cc journey.CityContext, question string, locked []string) (journey.CityContext, PlanningReply, error) {
+	if !cc.Visit.FixedLodging() {
+		cc.Visit.HotelPoint = nil
+	}
 	h.resolveAccess(ctx, &cc)
 	ctx = agent.WithRole(ctx, "city")
 	ctx = config.WithChatPreferences(ctx, config.ChatPreferences{SkipHistoryWrite: true})
 	task := "按本次停留与相邻到离站安排，先查必要的酒店、景点、餐饮、天气和当地交通，再按天安排。首日考虑寄存与入住，末日考虑退房取行李、赶车或安检。逐站给出 HH:MM 起止时间、已知开闭时间、费用和可靠坐标。缺少坐标可用 0 表示待核实。每站之间预留充足交通，步行 1 公里约 15 分钟，较远按 10 分钟加每公里 3 分钟估算。首尾不排超出时间窗的活动。只用 propose_visit_changes 生成提案，不修改已选交通。完整日程放进工具参数。最终用简短 Markdown 说明主要安排与待核实事项，不重复逐项日程、费用清单、工具过程或客套话"
+	task += "。先根据用户文字和 locked_fields 确定条件，再查询。保留锁定字段和用户未要求修改的设置。只有用户确认的门店、详细地址或地图点是确定的住宿位置；area 只是选区，空 lodging_mode 的名称只是线索。未确认门店时可以推荐候选并说明接驳待确认。只有门店地址与实际住宿日期均核实后才填写该店的查询报价。"
+	question = strings.TrimSpace(question)
 	if question == "" {
 		question = "请规划当前城市的每日路线和住宿。"
 	}
 	initial := cc.Review()
-	var response PlanningReply
+	response := PlanningReply{CityLocked: locked}
+	request := question
 	for attempt := 0; attempt < 2; attempt++ {
-		turn := &journey.DraftTurn{City: &cc}
+		turn := &journey.DraftTurn{City: &cc, CityLocked: locked}
 		data := struct {
-			Scope journey.CityContext `json:"scope"`
-			Check journey.VisitReview `json:"check"`
-		}{cc, initial}
+			Scope  journey.CityContext `json:"scope"`
+			Check  journey.VisitReview `json:"check"`
+			Locked []string            `json:"locked_fields"`
+		}{cc, initial, locked}
 		reply, err := h.Chat.Chat(journey.WithDraftTurn(ctx, turn), scopedMessages(task, data, question))
 		if err != nil {
 			if attempt == 0 {
@@ -148,7 +144,6 @@ func (h *WorkspaceHandler) planVisit(ctx context.Context, cc journey.CityContext
 			candidate = localRepair(cc.Visit, candidate, initial)
 		}
 		cc.Visit = candidate
-		h.resolveAccess(ctx, &cc)
 		review := cc.Review()
 		response.Review = &review
 		initial = review
@@ -156,8 +151,10 @@ func (h *WorkspaceHandler) planVisit(ctx context.Context, cc journey.CityContext
 			break
 		}
 		response.Replanned = true
-		question = "根据 issues 中的时间和所需分钟数，缩短游玩、调整开始时间或舍弃低优先级地点。仅修正冲突日期或住宿，保留已确认的时间与交通。调用 propose_visit_changes。无法满足时说明原因并建议到路线规划比较班次。"
+		question = request + "\n根据已列出的冲突调整对应日期或住宿，保留本轮条件。调用 propose_visit_changes。无法满足时说明原因。"
 	}
+	applied := cc.Visit.Conditions()
+	response.CityApplied = &applied
 	return cc, response, nil
 }
 
@@ -167,6 +164,7 @@ func localRepair(old, next journey.Visit, review journey.VisitReview) journey.Vi
 		switch issue.Code {
 		case "early_checkout", "budget_exceeded", "last_day", "insufficient_time":
 			old.Hotel, old.HotelPoint, old.HotelCost = next.Hotel, next.HotelPoint, next.HotelCost
+			old.LodgingMode, old.HotelAddress, old.HotelPOI = next.LodgingMode, next.HotelAddress, next.HotelPOI
 			old.AccessMinutes, old.ArrivalMinutes = next.AccessMinutes, next.ArrivalMinutes
 			old.LocalCost = next.LocalCost
 		}
@@ -200,10 +198,7 @@ func (h *WorkspaceHandler) assistCity(c *gin.Context, owner uint, base journey.R
 		// A repeated planning request sends the persisted form again. Preserve
 		// the pending proposal for fields the user did not change in that form.
 		if saved, ok := base.Workspace.Visit(in.VisitID); ok && token != uuid.Nil {
-			v = mergeVisitForm(*saved, cc.Visit, v)
-		}
-		if v.Hotel != cc.Visit.Hotel {
-			v.HotelPoint = nil
+			v = mergeVisitForm(*saved, cc.Visit, v, v.CityLocks(in.RespectForm))
 		}
 		cc.Visit = v
 		test := current.Clone()
@@ -216,7 +211,7 @@ func (h *WorkspaceHandler) assistCity(c *gin.Context, owner uint, base journey.R
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 120*time.Second)
 	defer cancel()
-	next, response, err := h.planVisit(ctx, cc, in.Message)
+	next, response, err := h.planVisit(ctx, cc, in.Message, cc.Visit.CityLocks(in.RespectForm))
 	if err != nil {
 		writeCodeErrorMessage(c, constants.CodeThirdPartyServiceError, "城市规划暂不可用，请稍后重试")
 		return
@@ -236,10 +231,12 @@ func (h *WorkspaceHandler) assistCity(c *gin.Context, owner uint, base journey.R
 	writeSuccess(c, http.StatusOK, response)
 }
 
-func mergeVisitForm(saved, pending, form journey.Visit) journey.Visit {
-	if form.Hotel == saved.Hotel {
+func mergeVisitForm(saved, pending, form journey.Visit, locked []string) journey.Visit {
+	if form.Hotel == saved.Hotel && form.LodgingMode == saved.LodgingMode && form.HotelAddress == saved.HotelAddress &&
+		form.HotelPOI == saved.HotelPOI && reflect.DeepEqual(form.HotelPoint, saved.HotelPoint) && !slices.Contains(locked, "hotel") {
 		form.Hotel = pending.Hotel
 		form.HotelPoint = pending.HotelPoint
+		form.LodgingMode, form.HotelAddress, form.HotelPOI = pending.LodgingMode, pending.HotelAddress, pending.HotelPOI
 		if form.AccessMinutes == saved.AccessMinutes {
 			form.AccessMinutes = pending.AccessMinutes
 		}
@@ -247,10 +244,10 @@ func mergeVisitForm(saved, pending, form journey.Visit) journey.Visit {
 			form.ArrivalMinutes = pending.ArrivalMinutes
 		}
 	}
-	if form.HotelCost == saved.HotelCost {
+	if form.HotelCost == saved.HotelCost && !slices.Contains(locked, "hotel_cost") {
 		form.HotelCost = pending.HotelCost
 	}
-	if form.LocalCost == saved.LocalCost {
+	if form.LocalCost == saved.LocalCost && !slices.Contains(locked, "local_cost") {
 		form.LocalCost = pending.LocalCost
 	}
 	if len(form.Days) == 0 && len(saved.Days) == 0 || reflect.DeepEqual(form.Days, saved.Days) {

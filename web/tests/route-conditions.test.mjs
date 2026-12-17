@@ -7,7 +7,23 @@ import {
   describeConditions,
   describeWindows,
   stayLabel,
+  routeBounds,
+  routeSegments,
 } from "../route-conditions.js";
+
+test("route constraints inherit the trip and survive a missing or weaker return time", () => {
+  const trip = {
+    origin: "beijing", depart_at: "2027-01-10T09:00", return: true, return_by: "depart",
+    visits: [{ id: "a", city: "shanghai", arrive: "2027-01-10T14:00", leave: "2027-01-12T18:00" }],
+  };
+  const [outbound, back] = routeSegments(trip);
+  assert.deepEqual(routeBounds(outbound, { earliest: "2027-01-10T08:00", latest: "2027-01-10T15:00" }),
+    { earliest: "2027-01-10T09:00", latest: "2027-01-10T14:00" });
+  assert.equal(back.earliest, "2027-01-12T18:00");
+  assert.equal(routeSegments({ ...trip, return_at: "2027-01-12T19:00" }).at(-1).earliest, "2027-01-12T19:00");
+  const last = routeSegments({ ...trip, return_by: "arrive", return_at: "2027-01-13T08:00" }).at(-1);
+  assert.deepEqual(routeBounds(last, {}), { earliest: "2027-01-12T18:00", latest: "2027-01-13T08:00" });
+});
 
 test("unchecked choices remain explicit while untouched defaults remain editable", () => {
   assert.deepEqual([...explicitFields({ transfer: false, order: "value", max_transfers: 1 }, 40)], []);

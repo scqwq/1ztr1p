@@ -55,6 +55,10 @@ type Visit struct {
 	HotelCost       int             `json:"hotel_cost,omitempty"`
 	LocalCost       int             `json:"local_cost,omitempty"`
 	HotelPoint      *model.GeoPoint `json:"hotel_point,omitempty"`
+	LodgingMode     string          `json:"lodging_mode,omitempty" enums:"place,area,manual"`
+	HotelAddress    string          `json:"hotel_address,omitempty"`
+	HotelPOI        string          `json:"hotel_poi,omitempty"`
+	ExplicitFields  []string        `json:"explicit_fields"`
 	ID              string          `json:"id"`
 	City            string          `json:"city"`
 	Arrive          string          `json:"arrive,omitempty" jsonschema_description:"YYYY-MM-DDTHH:MM in Beijing time"`
@@ -261,7 +265,11 @@ func resolveCity(value string) (City, bool) {
 	return City{}, false
 }
 func legacyWorkspace(req Request) Workspace {
-	w := Workspace{Title: titleFor(req), Origin: req.Origin, HourValue: 40, Routes: map[string]SegmentPrefs{}}
+	hourValue := req.HourValue
+	if hourValue == 0 {
+		hourValue = 40
+	}
+	w := Workspace{Title: titleFor(req), Origin: req.Origin, HourValue: hourValue, Routes: map[string]SegmentPrefs{}}
 	ids := append(append([]string{}, req.Stopovers...), req.Destination)
 	for i, id := range ids {
 		if id == "" {
@@ -270,6 +278,7 @@ func legacyWorkspace(req Request) Workspace {
 		key := fmt.Sprintf("visit-%d", i+1)
 		w.Visits = append(w.Visits, Visit{ID: key, City: id})
 		pref := SegmentPrefs{Preferences: req.Preferences, Via: req.Via, Order: req.Order, Transfer: req.Mode == ModeTransfer, Boundaries: req.Boundaries, Area: req.Area}
+		pref.Earliest, pref.Latest, pref.Transport = req.Earliest, req.Latest, req.Transport
 		if i < len(req.Dates) {
 			pref.Date = req.Dates[i]
 		}
@@ -301,6 +310,7 @@ func (w Workspace) routeRequest() Request {
 		}
 		if i == 0 {
 			req.Preferences = pref.Preferences
+			req.Earliest, req.Latest, req.Transport = pref.Earliest, pref.Latest, pref.Transport
 			if pref.Order != "" {
 				req.Order = pref.Order
 			}
@@ -349,6 +359,9 @@ func mergeLegacyRoute(w Workspace, req Request) Workspace {
 		w.Routes[v.ID] = pref
 	}
 	w.Origin = req.Origin
+	if req.HourValue != 0 {
+		w.HourValue = req.HourValue
+	}
 	w.Visits = incoming.Visits
 	return w
 }

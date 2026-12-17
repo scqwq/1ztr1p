@@ -139,11 +139,17 @@ type SearchStats struct {
 	Failures     int            `json:"failures"`
 	Limited      bool           `json:"limited"`
 }
+type SeatAvailability struct {
+	Rail   []string `json:"rail,omitempty"`
+	Flight []string `json:"flight,omitempty"`
+}
+
 type Result struct {
-	Snapshot  string         `json:"snapshot,omitempty"`
-	Counts    map[string]int `json:"counts,omitempty"`
-	ExpiresAt *time.Time     `json:"expires_at,omitempty"`
-	Stats     SearchStats    `json:"stats"`
+	Snapshot       string            `json:"snapshot,omitempty"`
+	Counts         map[string]int    `json:"counts,omitempty"`
+	ExpiresAt      *time.Time        `json:"expires_at,omitempty"`
+	Stats          SearchStats       `json:"stats"`
+	AvailableSeats *SeatAvailability `json:"available_seats,omitempty"`
 
 	Check           Check     `json:"check"`
 	Replanned       bool      `json:"replanned,omitempty"`

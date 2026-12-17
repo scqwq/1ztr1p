@@ -1,6 +1,7 @@
 import { renderHome } from "./home.js";
 import { message as chatMessage } from "./markdown.js";
 import { refreshHistory } from "./chat.js";
+import { routeSegments } from "./route-conditions.js";
 
 import {
   ask,
@@ -421,17 +422,14 @@ byId("scoped-form").onsubmit = readable(async (e) => {
 });
 export function conflicts(w) {
   const warnings = [];
-  let earliest = w.depart_at;
   const wall = (value) => new Date(new Date(value).getTime() + 8 * 3600000).toISOString().slice(0, 16);
-  function check(key, latest) {
+  for (const { key, earliest, latest } of routeSegments(w)) {
     const legs = w.tickets?.[key]?.legs;
-    if (!legs?.length) return;
+    if (!legs?.length) continue;
     if ((earliest && wall(legs[0].departs) < earliest) || (latest && wall(legs.at(-1).arrives) > latest))
       warnings.push("已选 " + legs.map((l) => l.id).join(" → ") + " 与当前时间要求冲突，请重新选票。");
   }
   for (const visit of w.visits || []) {
-    check(visit.id, visit.arrive);
-    earliest = visit.leave;
     for (const day of visit.days || []) {
       let end = "";
       for (const stop of day.stops || []) {
@@ -446,10 +444,6 @@ export function conflicts(w) {
         (visit.leave && d.date > visit.leave.slice(0, 10))
       )
         warnings.push(cityName(visit.city) + " " + d.date + " 的安排超出停留日期。");
-  }
-  if (w.return) {
-    if (w.return_by === "depart") earliest = w.return_at;
-    check("return", w.return_by === "arrive" ? w.return_at : "");
   }
   return warnings;
 }
@@ -472,7 +466,8 @@ function summary(w) {
       ["离开", v.leave],
       ["预算", v.budget],
       ["偏好", v.interests],
-      ["住宿名称或区域", v.hotel],
+      ["住宿", v.hotel && (v.lodging_mode === "area" ? "区域 · " + v.hotel : v.hotel)],
+      ["住宿地址", v.hotel_address],
       ["游玩节奏", { normal: "适中", slow: "轻松", fast: "紧凑" }[v.pace]],
       ["最早出门", v.earliest_out],
       ["偏好晚起", v.late_start ? "是" : ""],
@@ -484,7 +479,7 @@ function summary(w) {
       ["住宿至离站（分钟）", v.access_minutes],
       ["退房取行李（分钟）", v.checkout_minutes],
       ["候车或安检（分钟）", v.boarding_minutes],
-      ["住宿位置", v.hotel_point ? [v.hotel_point.lng, v.hotel_point.lat].join(", ") : ""],
+      ["地图位置", v.lodging_mode === "manual" && v.hotel_point ? [v.hotel_point.lng, v.hotel_point.lat].join(", ") : ""],
     ])
       fields.set(prefix + label, value);
     for (const d of v.days || [])
