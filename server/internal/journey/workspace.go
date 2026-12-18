@@ -43,6 +43,8 @@ type SegmentPrefs struct {
 	Notes          string           `json:"notes,omitempty"`
 }
 type Visit struct {
+	Lodgings        []LodgingStay   `json:"lodgings"`
+	Baggage         []BaggageDay    `json:"baggage"`
 	Pace            string          `json:"pace,omitempty"`
 	EarliestOut     string          `json:"earliest_out,omitempty"`
 	LateStart       bool            `json:"late_start,omitempty"`

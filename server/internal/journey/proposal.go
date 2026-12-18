@@ -120,6 +120,7 @@ type DraftTurn struct {
 	Transfers []TransferChoice
 	sync.Mutex
 	Next       *Workspace
+	Base       *Workspace
 	City       *CityContext
 	CityLocked []string
 	Visit      *Visit

@@ -1,13 +1,59 @@
 package tools
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
 	"github.com/cloudwego/eino/components/tool"
 	"slices"
 	"testing"
 	"time"
 )
+
+func TestWorkspaceAndCityToolsPatchDatesAndPreserveLodging(t *testing.T) {
+	visit := journey.Visit{ID: "one", City: "hangzhou", Arrive: "2027-01-10T10:00", Leave: "2027-01-12T18:00",
+		Lodgings: []journey.LodgingStay{{ID: "a", From: "2027-01-10", To: "2027-01-12", Hotel: "已选门店", LodgingMode: "manual", HotelAddress: "中山路 2 号"}},
+		Baggage:  []journey.BaggageDay{{Date: "2027-01-10", Mode: "carry"}},
+	}
+	base := journey.Workspace{Origin: "beijing", Title: "周末", Visits: []journey.Visit{visit}}
+	workspace, err := NewJourneyProposalTool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	city, err := newVisitTool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, inv := range []tool.InvokableTool{workspace, city} {
+		info, err := inv.Info(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		shape, err := info.ParamsOneOf.ToJSONSchema()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := json.Marshal(shape)
+		if !bytes.Contains(data, []byte(`"lodging_changes"`)) || !bytes.Contains(data, []byte(`"baggage_changes"`)) {
+			t.Fatalf("tool schema missing new patch fields: %s", data)
+		}
+	}
+	draft := &journey.DraftTurn{Base: &base}
+	_, err = workspace.InvokableRun(journey.WithDraftTurn(t.Context(), draft), `{"visit_updates":[{"visit_id":"one","days":[{"date":"2027-01-11","plan":"西湖"}]}]}`)
+	if err != nil || draft.Next == nil || draft.Next.Visits[0].Lodgings[0].HotelAddress != "中山路 2 号" || len(draft.Next.Visits[0].Baggage) != 1 || len(base.Visits[0].Days) != 0 {
+		t.Fatalf("workspace edit: %+v %v", draft.Next, err)
+	}
+	_, err = workspace.InvokableRun(journey.WithDraftTurn(t.Context(), draft), `{"visits":[{"id":"one","city":"杭州"}]}`)
+	if err != nil || len(draft.Next.Visits[0].Lodgings) != 1 || draft.Next.Visits[0].Lodgings[0].HotelAddress != "中山路 2 号" || len(draft.Next.Visits[0].Days) != 1 {
+		t.Fatalf("workspace city alias: %+v %v", draft.Next, err)
+	}
+	draft = &journey.DraftTurn{City: &journey.CityContext{Visit: visit}}
+	_, err = city.InvokableRun(journey.WithDraftTurn(t.Context(), draft), `{"lodging_changes":[{"id":"a","hotel":"改到了别处"}],"baggage_changes":[{"date":"2027-01-12","mode":"store","lodging_id":"a","pickup_minutes":15}]}`)
+	if err != nil || draft.Visit == nil || draft.Visit.Lodgings[0].Hotel != "已选门店" || draft.Visit.BaggageOn("2027-01-10").Mode != "carry" || draft.Visit.BaggageOn("2027-01-12").PickupMinutes != 15 {
+		t.Fatalf("city edit: %+v %v", draft.Visit, err)
+	}
+}
 
 func TestRuntimeToolPermissions(t *testing.T) {
 	var catalog []tool.BaseTool

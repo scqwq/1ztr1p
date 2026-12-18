@@ -3,6 +3,7 @@ package journey
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,10 +12,22 @@ import (
 
 type VisitReview struct {
 	Check
-	LatestCheckout string `json:"latest_checkout,omitempty"`
-	AccessMinutes  int    `json:"access_minutes,omitempty"`
-	Estimated      bool   `json:"estimated,omitempty"`
-	KnownCost      int    `json:"known_cost"`
+	LatestCheckout     string            `json:"latest_checkout,omitempty"`
+	AccessMinutes      int               `json:"access_minutes,omitempty"`
+	Estimated          bool              `json:"estimated,omitempty"`
+	KnownCost          int               `json:"known_cost"`
+	TerminalBy         string            `json:"terminal_by,omitempty"`
+	LeaveForTerminalBy string            `json:"leave_for_terminal_by,omitempty"`
+	PickupBy           string            `json:"pickup_by,omitempty"`
+	LodgingTransfers   []LodgingTransfer `json:"lodging_transfers,omitempty"`
+}
+
+type LodgingTransfer struct {
+	FromID    string `json:"from_id"`
+	ToID      string `json:"to_id"`
+	Date      string `json:"date"`
+	Minutes   int    `json:"minutes,omitempty"`
+	Estimated bool   `json:"estimated,omitempty"`
 }
 
 func pointKnown(p *model.GeoPoint) bool { return p != nil && p.Valid() && (p.Lat != 0 || p.Lng != 0) }
@@ -40,13 +53,14 @@ func parseClock(date, value string) time.Time {
 }
 func (c CityContext) Review() VisitReview {
 	v := c.Visit
-	r := VisitReview{Check: Check{Valid: true}, KnownCost: v.HotelCost + v.LocalCost}
+	r := VisitReview{Check: Check{Valid: true}, KnownCost: v.LodgingCost() + v.LocalCost}
 	reject := func(code, msg, date string) { r.reject(Issue{Code: code, Message: msg, Date: date}) }
 	if err := c.validateInputs(); err != nil {
 		reject("visit_inputs", err.Error(), "")
 	}
 	start, _ := time.ParseInLocation(wallTimeLayout, v.Arrive, localTime)
 	end, _ := time.ParseInLocation(wallTimeLayout, v.Leave, localTime)
+	legacy := v.Lodgings == nil && v.Baggage == nil
 	hasLodging := v.Hotel != "" || v.FixedLodging()
 	if c.Arrival != nil && c.Arrival.Time.After(start) {
 		start = c.Arrival.Time.In(localTime)
@@ -57,16 +71,30 @@ func (c CityContext) Review() VisitReview {
 	if !start.IsZero() && !end.IsZero() && !start.Before(end) {
 		reject("stay_window", "抵达和离开时间没有可用间隔", "")
 	}
-	if hasLodging && v.HotelCost == 0 {
+	if legacy && hasLodging && v.HotelCost == 0 {
 		r.warn("住宿费用待核实")
 	}
-	if hasLodging && !pointKnown(v.HotelPoint) {
+	if legacy && hasLodging && !pointKnown(v.HotelPoint) {
 		r.warn("住宿位置待核实")
 	}
 	if v.LocalCost == 0 {
 		r.warn("市内交通费待核实")
 	}
-	if c.Arrival != nil && hasLodging {
+	if !legacy {
+		r.LodgingTransfers = v.lodgingTransfers()
+		for _, stay := range v.Lodgings {
+			if stay.Cost == 0 {
+				r.warn("部分住宿费用待核实")
+			}
+			if !stay.Fixed() || !pointKnown(stay.HotelPoint) {
+				r.warn("部分住宿位置待核实")
+			}
+		}
+		if c.Arrival != nil {
+			start = c.reviewArrival(start, &r)
+		}
+	}
+	if legacy && c.Arrival != nil && hasLodging {
 		minutes := v.ArrivalMinutes
 		if minutes == 0 {
 			minutes = TravelEstimate(c.Arrival.Terminal.Point, v.HotelPoint)
@@ -87,6 +115,7 @@ func (c CityContext) Review() VisitReview {
 		}
 	}
 	var latest time.Time
+	var terminalBy time.Time
 	if c.Departure != nil {
 		departure := c.Departure.Time.In(localTime)
 		buffer := v.BoardingMinutes
@@ -97,10 +126,12 @@ func (c CityContext) Review() VisitReview {
 			}
 		}
 		deadline := departure.Add(-time.Duration(buffer) * time.Minute)
+		terminalBy = deadline
+		r.TerminalBy = deadline.Format(wallTimeLayout)
 		if end.IsZero() || deadline.Before(end) {
 			end = deadline
 		}
-		if hasLodging {
+		if legacy && hasLodging {
 			r.AccessMinutes = v.AccessMinutes
 			if r.AccessMinutes == 0 {
 				r.AccessMinutes = TravelEstimate(v.HotelPoint, c.Departure.Terminal.Point)
@@ -133,6 +164,12 @@ func (c CityContext) Review() VisitReview {
 			}
 		}
 	}
+	var finalPoint *model.GeoPoint
+	var finalEnd time.Time
+	departureDay := ""
+	if c.Departure != nil {
+		departureDay = c.Departure.Time.In(localTime).Format(time.DateOnly)
+	}
 	if !start.IsZero() && !end.IsZero() && !start.Before(end) {
 		reject("insufficient_time", "寄存、接驳和候车后时间不足", "")
 	}
@@ -144,6 +181,18 @@ func (c CityContext) Review() VisitReview {
 			r.warn("部分每日安排缺少分时地点，需核实行程衔接")
 		}
 		previous := v.HotelPoint
+		if !legacy {
+			stay, _ := v.LodgingOn(d.Date, true)
+			previous = nil
+			if stay.Fixed() {
+				previous = stay.HotelPoint
+			}
+			if c.Arrival != nil && d.Date == c.Arrival.Time.In(localTime).Format(time.DateOnly) {
+				if b := v.BaggageOn(d.Date); b.Mode == "store" {
+					previous = v.BaggagePoint(b)
+				}
+			}
+		}
 		var previousEnd time.Time
 		for _, place := range d.Stops {
 			r.KnownCost += place.Cost
@@ -198,12 +247,129 @@ func (c CityContext) Review() VisitReview {
 				reject("last_day", "最后一天游玩后返回住宿取行李，再到车站或机场的时间不足", d.Date)
 			}
 		}
+		if !previousEnd.IsZero() && d.Date == departureDay {
+			finalPoint, finalEnd = previous, previousEnd
+		}
+	}
+	if !legacy && c.Departure != nil {
+		c.reviewDeparture(terminalBy, finalPoint, finalEnd, &r)
 	}
 	if v.Budget > 0 && r.KnownCost > v.Budget {
 		reject("budget_exceeded", fmt.Sprintf("已知费用 %d 元超过本城预算 %d 元", r.KnownCost, v.Budget), "")
 	}
 	return r
 }
+
+func (v Visit) lodgingTransfers() []LodgingTransfer {
+	stays := slices.Clone(v.Lodgings)
+	slices.SortStableFunc(stays, func(a, b LodgingStay) int { return strings.Compare(a.From, b.From) })
+	var transfers []LodgingTransfer
+	for i := 1; i < len(stays); i++ {
+		a, b := stays[i-1], stays[i]
+		if a.To == "" || a.To != b.From {
+			continue
+		}
+		item := LodgingTransfer{FromID: a.ID, ToID: b.ID, Date: b.From, Minutes: b.TransferMinutes}
+		if item.Minutes == 0 && a.Fixed() && b.Fixed() {
+			item.Minutes = TravelEstimate(a.HotelPoint, b.HotelPoint)
+			item.Estimated = item.Minutes > 0
+		}
+		transfers = append(transfers, item)
+	}
+	return transfers
+}
+func (c CityContext) reviewArrival(start time.Time, r *VisitReview) time.Time {
+	v := c.Visit
+	arrival := c.Arrival.Time.In(localTime)
+	date := arrival.Format(time.DateOnly)
+	stay, hasStay := v.LodgingOn(date, false)
+	bag := v.BaggageOn(date)
+	point := stay.HotelPoint
+	if !stay.Fixed() {
+		point = nil
+	}
+	if bag.Mode == "store" {
+		point = v.BaggagePoint(bag)
+	}
+	minutes := v.ArrivalMinutes
+	if minutes == 0 {
+		minutes = TravelEstimate(c.Arrival.Terminal.Point, point)
+		if minutes > 0 {
+			r.warn("到站后的接驳按位置估算")
+		} else if hasStay || bag.Mode == "store" {
+			r.warn("到站后的接驳用时待核实")
+		}
+	}
+	ready := arrival.Add(time.Duration(minutes) * time.Minute)
+	if bag.Mode == "store" {
+		if drop := parseClock(date, bag.DropAt); !drop.IsZero() {
+			if drop.Before(ready) {
+				r.reject(Issue{Code: "baggage_drop", Date: date, Message: "预计到达寄存点时已过计划的寄存时间"})
+			} else {
+				ready = drop
+			}
+		}
+		ready = ready.Add(time.Duration(bag.DropMinutes) * time.Minute)
+	}
+	if ready.After(start) {
+		return ready
+	}
+	return start
+}
+
+func (c CityContext) reviewDeparture(deadline time.Time, lastPoint *model.GeoPoint, lastEnd time.Time, r *VisitReview) {
+	v := c.Visit
+	date := c.Departure.Time.In(localTime).Format(time.DateOnly)
+	bag := v.BaggageOn(date)
+	stay, _ := v.LodgingOn(date, true)
+	point := lastPoint
+	if lastEnd.IsZero() && stay.Fixed() {
+		point = stay.HotelPoint
+	}
+	if bag.Mode == "store" {
+		point = v.BaggagePoint(bag)
+	}
+	minutes := v.AccessMinutes
+	if minutes == 0 {
+		minutes = TravelEstimate(point, c.Departure.Terminal.Point)
+		r.Estimated = minutes > 0
+	}
+	r.AccessMinutes = minutes
+	if minutes == 0 {
+		r.warn("离站接驳用时待核实")
+	}
+	leave := deadline.Add(-time.Duration(minutes) * time.Minute)
+	if minutes > 0 {
+		r.LeaveForTerminalBy = leave.Format(wallTimeLayout)
+	}
+	ready := lastEnd
+	if bag.Mode == "store" {
+		if !lastEnd.IsZero() {
+			walk := TravelEstimate(lastPoint, point)
+			if walk == 0 {
+				r.warn("最后一个活动至寄存点的用时待核实")
+			}
+			ready = ready.Add(time.Duration(walk) * time.Minute)
+		}
+		pickupBy := leave.Add(-time.Duration(bag.PickupMinutes) * time.Minute)
+		if minutes > 0 {
+			r.PickupBy = pickupBy.Format(wallTimeLayout)
+		}
+		pickup := parseClock(date, bag.PickupAt)
+		if pickup.IsZero() {
+			pickup = pickupBy
+		}
+		if pickup.After(pickupBy) || !ready.IsZero() && ready.After(pickup) {
+			r.reject(Issue{Code: "last_day", Date: date, Message: "活动结束、取行李和离站的时间冲突"})
+		}
+	} else if !ready.IsZero() && ready.After(leave) {
+		r.reject(Issue{Code: "last_day", Date: date, Message: "最后一个活动至车站或机场的时间不足"})
+	}
+	if earliest := parseClock(date, v.EarliestOut); !earliest.IsZero() && leave.Before(earliest) {
+		r.reject(Issue{Code: "early_checkout", Date: date, Message: "最晚离站接驳时间早于允许出门时间"})
+	}
+}
+
 func (r VisitReview) Summary() string {
 	parts := []string{fmt.Sprintf("已知费用 ¥%d", r.KnownCost)}
 	if r.LatestCheckout != "" {

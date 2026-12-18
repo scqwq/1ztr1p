@@ -2,6 +2,7 @@ import { renderHome } from "./home.js";
 import { message as chatMessage } from "./markdown.js";
 import { refreshHistory } from "./chat.js";
 import { routeSegments } from "./route-conditions.js";
+import { visitLodgings } from "./visit-lodging.js";
 
 import {
   ask,
@@ -466,22 +467,30 @@ function summary(w) {
       ["离开", v.leave],
       ["预算", v.budget],
       ["偏好", v.interests],
-      ["住宿", v.hotel && (v.lodging_mode === "area" ? "区域 · " + v.hotel : v.hotel)],
-      ["住宿地址", v.hotel_address],
       ["游玩节奏", { normal: "适中", slow: "轻松", fast: "紧凑" }[v.pace]],
       ["最早出门", v.earliest_out],
       ["偏好晚起", v.late_start ? "是" : ""],
-      ["入住时间", v.check_in],
-      ["退房截止", v.check_out],
-      ["住宿总费（元）", v.hotel_cost],
       ["市内交通费（元）", v.local_cost],
       ["到站至住宿（分钟）", v.arrival_minutes],
       ["住宿至离站（分钟）", v.access_minutes],
       ["退房取行李（分钟）", v.checkout_minutes],
       ["候车或安检（分钟）", v.boarding_minutes],
-      ["地图位置", v.lodging_mode === "manual" && v.hotel_point ? [v.hotel_point.lng, v.hotel_point.lat].join(", ") : ""],
     ])
       fields.set(prefix + label, value);
+    for (const [index, stay] of visitLodgings(v).entries()) {
+      fields.set(prefix + "住宿 " + (index + 1), [stay.hotel, stay.hotel_address,
+        [stay.from, stay.to].filter(Boolean).join(" 至 "), stay.check_in && "入住 " + stay.check_in,
+        stay.check_out && "退房 " + stay.check_out, stay.cost && "¥" + stay.cost,
+        stay.transfer_minutes && "换宿接驳 " + stay.transfer_minutes + " 分钟",
+        stay.hotel_point && !stay.hotel_address && stay.hotel_point.lng + ", " + stay.hotel_point.lat].filter(Boolean).join(" · "));
+    }
+    for (const bag of v.baggage || []) {
+      const stay = visitLodgings(v).find((s) => s.id === bag.lodging_id);
+      const choice = { carry: "随身携带", store: "寄存后取回", undecided: "待决定" }[bag.mode];
+      fields.set(prefix + bag.date + " 行李", [choice, stay?.hotel || bag.location || bag.address,
+        bag.drop_at && "寄存 " + bag.drop_at, bag.pickup_at && "取回 " + bag.pickup_at,
+        bag.drop_minutes && "寄存 " + bag.drop_minutes + " 分钟", bag.pickup_minutes && "取回 " + bag.pickup_minutes + " 分钟"].filter(Boolean).join(" · "));
+    }
     for (const d of v.days || [])
       fields.set(
         prefix + d.date,

@@ -1076,6 +1076,64 @@ td {
   border: 0;
   padding-inline: 0;
 }
+.rail-reference ul {
+  padding: 0;
+  list-style: none;
+}
+.rail-reference li {
+  display: grid;
+  gap: 3px;
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+.stay-timeline .timeline {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0 0 0 18px;
+}
+.stay-timeline .timeline-step {
+  position: relative;
+  border-left: 1px solid var(--line);
+  padding: 0 0 16px 14px;
+}
+.stay-timeline .timeline-step::before {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--em);
+  top: 7px;
+  left: -4px;
+}
+.stay-timeline .timeline-step:last-child {
+  border-color: transparent;
+  padding-bottom: 0;
+}
+.timeline-step > label {
+  margin-top: 8px;
+}
+.timeline-time:empty {
+  display: none;
+}
+.timeline-time {
+  margin-block: 6px;
+}
+.stay-list .stay-editor {
+  padding-inline: 0;
+}
+.baggage-day + .baggage-day {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.baggage-day > button {
+  margin-block: 6px;
+}
+@media (max-width: 767px) {
+  .stay-timeline .timeline { padding-left: 5px; }
+  .stay-timeline .timeline-step { padding-left: 12px; }
+}
 #route-work textarea {
   width: 100%;
   resize: vertical;

@@ -2,7 +2,7 @@ package journey
 
 import "slices"
 
-var cityFields = []string{"hotel", "budget", "interests", "pace", "earliest_out", "late_start", "hotel_cost", "local_cost"}
+var cityFields = []string{"hotel", "budget", "interests", "pace", "earliest_out", "late_start", "hotel_cost", "local_cost", "lodgings", "baggage", "arrival_minutes", "access_minutes", "boarding_minutes"}
 
 type CityConditions struct {
 	Hotel       string `json:"hotel,omitempty"`
@@ -18,7 +18,7 @@ type CityConditions struct {
 func (v Visit) Conditions() CityConditions {
 	return CityConditions{
 		Hotel: v.Hotel, Budget: v.Budget, Interests: v.Interests, Pace: v.Pace,
-		EarliestOut: v.EarliestOut, LateStart: v.LateStart, HotelCost: v.HotelCost, LocalCost: v.LocalCost,
+		EarliestOut: v.EarliestOut, LateStart: v.LateStart, HotelCost: v.LodgingCost(), LocalCost: v.LocalCost,
 	}
 }
 
@@ -33,6 +33,8 @@ func (v Visit) CityLocks(respect bool) []string {
 			"hotel": v.Hotel != "", "budget": v.Budget != 0, "interests": v.Interests != "",
 			"pace": v.Pace != "", "earliest_out": v.EarliestOut != "", "late_start": v.LateStart,
 			"hotel_cost": v.HotelCost != 0, "local_cost": v.LocalCost != 0,
+			"lodgings": len(v.Lodgings) > 0, "baggage": len(v.Baggage) > 0, "arrival_minutes": v.ArrivalMinutes != 0,
+			"access_minutes": v.AccessMinutes != 0, "boarding_minutes": v.BoardingMinutes != 0,
 		}
 		for _, field := range cityFields {
 			if legacy[field] {

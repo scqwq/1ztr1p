@@ -15,6 +15,7 @@ func JourneyCities() {}
 // JourneySearch documents the provider-backed planner.
 // @Summary Compare direct, transfer, or multi-city journeys
 // @Description available_seats groups quoted inventory by rail and flight before seat filtering and cheapest-quote selection. It describes the queried source rows only.
+// @Description rail_notices covers rail travel dates outside the regular presale period. References come from recent queried dates, carry no inventory or price, and cannot be selected as quotes.
 // @Description Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.
 // @Description leg_windows specifies one ordered clock window per ride. extended_stay allows up to 24 hours at a required via city. Ordinary connections retain the six-hour cap.
 // @Description Flight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.

@@ -40,6 +40,7 @@ type WorkspaceMessageResponse struct {
 func WorkspaceRead() {}
 
 // @Summary Save a manual revision of an itinerary
+// @Description A visit may contain dated lodgings and per-date baggage plans. Null lodgings preserves the legacy single-location representation. An empty array clears it.
 // @Tags journeys
 // @Security BearerAuth
 // @Accept json
@@ -52,6 +53,7 @@ func WorkspaceRead() {}
 func WorkspaceSave() {}
 
 // @Summary Discuss an itinerary, plan one visit, search a segment with AI or aggregate all segments
+// @Description City reviews can report station and baggage pickup deadlines and lodging-transfer estimates. Route assistance receives relevant access points only when door is enabled.
 // @Description Use chat for an itinerary proposal, city with visit_id and optional message for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. Set respect_form to lock visit.explicit_fields or preferences.explicit_fields. City responses report city_applied and city_locked. Route responses report search.applied. Only confirm applies a proposal.
 // @Tags journeys
 // @Security BearerAuth

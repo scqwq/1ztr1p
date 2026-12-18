@@ -407,7 +407,7 @@ func searchTickets(ctx context.Context, c TicketPlanConstraints, mode journey.Mo
 		plans = append(plans, plan)
 		session.Remember(plan.PlanID, o, *result.Applied)
 	}
-	return map[string]any{"ok": len(plans) > 0, "plans": plans, "warnings": result.Warnings, "issues": result.Check.Issues, "constraints": result.Applied}, nil
+	return map[string]any{"ok": len(plans) > 0, "plans": plans, "warnings": result.Warnings, "issues": result.Check.Issues, "constraints": result.Applied, "rail_notices": result.RailNotices}, nil
 }
 func ValidateTicketPlan(ctx context.Context, p ValidateTicketPlanParams) (map[string]any, error) {
 	c := p.Constraints

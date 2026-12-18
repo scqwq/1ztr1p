@@ -221,6 +221,7 @@ func TestLiveBudgetConcurrencyAndCancellation(t *testing.T) {
 	}
 	p := NewPlanner(NewMCPProvider([]tool.BaseTool{source("get-station-code-of-citys", "{}"), source("get-tickets", "[]"), source("getFlightPriceByCities", `{"code":200,"data":[]}`)}), LiveConnector{})
 	r := directQuery()
+	p.now = fixtureTime(r.Dates[0])
 	r.Mode = ModeTransfer
 	res, err := p.Search(scopedBudget(t.Context(), 12, make(chan struct{}, parallelCalls)), r)
 	if err != nil || calls.Load() != 12 || !res.Stats.Limited || peak.Load() <= 1 || peak.Load() > parallelCalls {
@@ -241,6 +242,7 @@ func TestItineraryBudgetIsolation(t *testing.T) {
 		w.Routes[id] = SegmentPrefs{Date: "2027-02-03", Transfer: true, Transport: Rail}
 	}
 	planner := NewPlanner(NewMCPProvider([]tool.BaseTool{fixtureTool{"get-station-code-of-citys", "{}"}, fixtureTool{"get-tickets", `[{"start_train_code":"T1","from_station_telecode":"A","to_station_telecode":"B","start_time":"08:00","arrive_time":"09:00","lishi":"01:00","prices":[{"num":2,"price":1}]}]`}}), LiveConnector{})
+	planner.now = fixtureTime("2027-02-03")
 	res := planner.SearchItinerary(t.Context(), w)
 	if len(res.Segments) != 12 {
 		t.Fatal(len(res.Segments))

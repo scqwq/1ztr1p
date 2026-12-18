@@ -109,7 +109,7 @@ func (h *WorkspaceHandler) planVisit(ctx context.Context, cc journey.CityContext
 	ctx = agent.WithRole(ctx, "city")
 	ctx = config.WithChatPreferences(ctx, config.ChatPreferences{SkipHistoryWrite: true})
 	task := "按本次停留与相邻到离站安排，先查必要的酒店、景点、餐饮、天气和当地交通，再按天安排。首日考虑寄存与入住，末日考虑退房取行李、赶车或安检。逐站给出 HH:MM 起止时间、已知开闭时间、费用和可靠坐标。缺少坐标可用 0 表示待核实。每站之间预留充足交通，步行 1 公里约 15 分钟，较远按 10 分钟加每公里 3 分钟估算。首尾不排超出时间窗的活动。只用 propose_visit_changes 生成提案，不修改已选交通。完整日程放进工具参数。最终用简短 Markdown 说明主要安排与待核实事项，不重复逐项日程、费用清单、工具过程或客套话"
-	task += "。先根据用户文字和 locked_fields 确定条件，再查询。保留锁定字段和用户未要求修改的设置。只有用户确认的门店、详细地址或地图点是确定的住宿位置；area 只是选区，空 lodging_mode 的名称只是线索。未确认门店时可以推荐候选并说明接驳待确认。只有门店地址与实际住宿日期均核实后才填写该店的查询报价。"
+	task += "。先根据用户文字和 locked_fields 确定条件，再查询。使用 lodgings 的日期范围和 ID 区分换宿前后；使用 baggage 按天区分随身携带、寄存或待决定。只有用户选择寄存时才排寄存和取回；直接去车站时从最后活动或已选住宿出发。只用 lodging_changes 和 baggage_changes 提议明确变更，保留已确认的门店和其他日期。未知费用保持待核实。"
 	question = strings.TrimSpace(question)
 	if question == "" {
 		question = "请规划当前城市的每日路线和住宿。"
@@ -167,6 +167,8 @@ func localRepair(old, next journey.Visit, review journey.VisitReview) journey.Vi
 			old.LodgingMode, old.HotelAddress, old.HotelPOI = next.LodgingMode, next.HotelAddress, next.HotelPOI
 			old.AccessMinutes, old.ArrivalMinutes = next.AccessMinutes, next.ArrivalMinutes
 			old.LocalCost = next.LocalCost
+			old.Lodgings = next.Lodgings
+			old.Baggage = next.Baggage
 		}
 		for i, d := range old.Days {
 			if issue.Date != d.Date && issue.Code != "budget_exceeded" {
@@ -232,6 +234,27 @@ func (h *WorkspaceHandler) assistCity(c *gin.Context, owner uint, base journey.R
 }
 
 func mergeVisitForm(saved, pending, form journey.Visit, locked []string) journey.Visit {
+	savedLodgings := saved.Lodgings
+	if savedLodgings == nil && form.Lodgings != nil {
+		savedLodgings = []journey.LodgingStay{}
+		if stay, ok := saved.LodgingOn("", false); ok || saved.CheckIn != "" || saved.CheckOut != "" || saved.HotelCost != 0 {
+			if !ok {
+				from, _, _ := strings.Cut(saved.Arrive, "T")
+				to, _, _ := strings.Cut(saved.Leave, "T")
+				stay = journey.LodgingStay{ID: "legacy", From: from, To: to, CheckIn: saved.CheckIn, CheckOut: saved.CheckOut, Cost: saved.HotelCost}
+			}
+			if !stay.Fixed() {
+				stay.HotelPoint = nil
+			}
+			savedLodgings = append(savedLodgings, stay)
+		}
+	}
+	if reflect.DeepEqual(form.Lodgings, savedLodgings) && !slices.Contains(locked, "lodgings") && pending.Lodgings != nil {
+		form.Lodgings = pending.Lodgings
+	}
+	if (len(form.Baggage) == 0 && len(saved.Baggage) == 0 || reflect.DeepEqual(form.Baggage, saved.Baggage)) && !slices.Contains(locked, "baggage") {
+		form.Baggage = pending.Baggage
+	}
 	if form.Hotel == saved.Hotel && form.LodgingMode == saved.LodgingMode && form.HotelAddress == saved.HotelAddress &&
 		form.HotelPOI == saved.HotelPOI && reflect.DeepEqual(form.HotelPoint, saved.HotelPoint) && !slices.Contains(locked, "hotel") {
 		form.Hotel = pending.Hotel

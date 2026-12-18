@@ -575,7 +575,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "available_seats groups quoted inventory by rail and flight before seat filtering and cheapest-quote selection. It describes the queried source rows only.\nDeterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.\nleg_windows specifies one ordered clock window per ride. extended_stay allows up to 24 hours at a required via city. Ordinary connections retain the six-hour cap.\nFlight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.",
+                "description": "available_seats groups quoted inventory by rail and flight before seat filtering and cheapest-quote selection. It describes the queried source rows only.\nrail_notices covers rail travel dates outside the regular presale period. References come from recent queried dates, carry no inventory or price, and cannot be selected as quotes.\nDeterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.\nleg_windows specifies one ordered clock window per ride. extended_stay allows up to 24 hours at a required via city. Ordinary connections retain the six-hour cap.\nFlight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1317,6 +1317,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "A visit may contain dated lodgings and per-date baggage plans. Null lodgings preserves the legacy single-location representation. An empty array clears it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1392,7 +1393,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Use chat for an itinerary proposal, city with visit_id and optional message for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. Set respect_form to lock visit.explicit_fields or preferences.explicit_fields. City responses report city_applied and city_locked. Route responses report search.applied. Only confirm applies a proposal.",
+                "description": "City reviews can report station and baggage pickup deadlines and lodging-transfer estimates. Route assistance receives relevant access points only when door is enabled.\nUse chat for an itinerary proposal, city with visit_id and optional message for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. Set respect_form to lock visit.explicit_fields or preferences.explicit_fields. City responses report city_applied and city_locked. Route responses report search.applied. Only confirm applies a proposal.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4586,6 +4587,46 @@ const docTemplate = `{
                 }
             }
         },
+        "journey.BaggageDay": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "drop_at": {
+                    "type": "string"
+                },
+                "drop_minutes": {
+                    "type": "integer"
+                },
+                "location": {
+                    "type": "string"
+                },
+                "lodging_id": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": [
+                        "carry",
+                        "store",
+                        "undecided"
+                    ]
+                },
+                "pickup_at": {
+                    "type": "string"
+                },
+                "pickup_minutes": {
+                    "type": "integer"
+                },
+                "point": {
+                    "$ref": "#/definitions/model.GeoPoint"
+                }
+            }
+        },
         "journey.Check": {
             "type": "object",
             "properties": {
@@ -4807,6 +4848,72 @@ const docTemplate = `{
                 }
             }
         },
+        "journey.LodgingStay": {
+            "type": "object",
+            "properties": {
+                "check_in": {
+                    "type": "string"
+                },
+                "check_out": {
+                    "type": "string"
+                },
+                "cost": {
+                    "type": "integer"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "hotel": {
+                    "type": "string"
+                },
+                "hotel_address": {
+                    "type": "string"
+                },
+                "hotel_poi": {
+                    "type": "string"
+                },
+                "hotel_point": {
+                    "$ref": "#/definitions/model.GeoPoint"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lodging_mode": {
+                    "type": "string",
+                    "enum": [
+                        "place",
+                        "area",
+                        "manual"
+                    ]
+                },
+                "to": {
+                    "type": "string"
+                },
+                "transfer_minutes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "journey.LodgingTransfer": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "estimated": {
+                    "type": "boolean"
+                },
+                "from_id": {
+                    "type": "string"
+                },
+                "minutes": {
+                    "type": "integer"
+                },
+                "to_id": {
+                    "type": "string"
+                }
+            }
+        },
         "journey.Mode": {
             "type": "string",
             "enum": [
@@ -4952,6 +5059,61 @@ const docTemplate = `{
                     "$ref": "#/definitions/journey.Record"
                 },
                 "token": {
+                    "type": "string"
+                }
+            }
+        },
+        "journey.RailNotice": {
+            "type": "object",
+            "properties": {
+                "destination": {
+                    "type": "string"
+                },
+                "expected_sale_on": {
+                    "type": "string"
+                },
+                "origin": {
+                    "type": "string"
+                },
+                "references": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.RailReference"
+                    }
+                },
+                "travel_date": {
+                    "type": "string"
+                }
+            }
+        },
+        "journey.RailReference": {
+            "type": "object",
+            "properties": {
+                "arrival_days": {
+                    "type": "integer"
+                },
+                "arrives": {
+                    "type": "string"
+                },
+                "departs": {
+                    "type": "string"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "observed_on": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "target_listed": {
+                    "type": "boolean"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "train": {
                     "type": "string"
                 }
             }
@@ -5141,6 +5303,12 @@ const docTemplate = `{
                 },
                 "queried_at": {
                     "type": "string"
+                },
+                "rail_notices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.RailNotice"
+                    }
                 },
                 "replanned": {
                     "type": "boolean"
@@ -5404,6 +5572,12 @@ const docTemplate = `{
                 "arrive": {
                     "type": "string"
                 },
+                "baggage": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.BaggageDay"
+                    }
+                },
                 "boarding_minutes": {
                     "type": "integer"
                 },
@@ -5475,6 +5649,12 @@ const docTemplate = `{
                         "manual"
                     ]
                 },
+                "lodgings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.LodgingStay"
+                    }
+                },
                 "pace": {
                     "type": "string"
                 }
@@ -5499,6 +5679,21 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "latest_checkout": {
+                    "type": "string"
+                },
+                "leave_for_terminal_by": {
+                    "type": "string"
+                },
+                "lodging_transfers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/journey.LodgingTransfer"
+                    }
+                },
+                "pickup_by": {
+                    "type": "string"
+                },
+                "terminal_by": {
                     "type": "string"
                 },
                 "valid": {

@@ -10,6 +10,7 @@ import (
 )
 
 const routeInstructions = `先调用 write_plan。constraints 只填用户本次明确表达的变更，不复制表单，不填默认值。起终点和行程到离时间不可更改。
+如有 from_access 或 to_access，使用其中已确认的地址或坐标分析接驳。lodging_hint 只有区域或候选名称。大件行李偏好不决定市内寄存。rail_notices 里的近期班次只用于远期参考，不能作为可选报价。
 允许中转用 allow_transfer=true，仅直达用 direct_only=true，偏好直达用 prefer_direct。必经或指定城市用 via；“最好、尽量经过”只用 preferred_via，不能变成必经。空铁联运用 prefer_air_rail=true。交通方式 rail 或 flight；两者均可时在 clear_fields 加 transport。限定席别用 seat_types，优先席别用 preferred_seats。
 日期可改，用 travel_date（YYYY-MM-DD），时间用完整北京时间 YYYY-MM-DDTHH:MM。预算用人民币元 max_budget_cny。排序用 price、time 或 value。取消已有约束或明确取消勾选时用 clear_fields（例如 budget_fen、via、area、luggage、avoid_early），不要猜测。
 严格区分普通中转（最多360分钟）、用户明确指定的一次长时间停留（extended_stay=true，via 必填，最多1440分钟）和需拆分的多日旅行。停留半天用240至720分钟。两晚睡卧铺必须用 transport=rail、seat_types=["卧铺"]，不能降级为偏好、座位或飞机。只有限定具体卧铺类型时才细分。
@@ -21,6 +22,9 @@ var ticketIDPattern = regexp.MustCompile(`\btp_[0-9a-f]{8}\b`)
 // The model selects offers. Display times, prices and terminals from the same search snapshot.
 func ticketSummary(session *journey.TicketSession, result journey.Result, reply string) string {
 	if len(result.Options) == 0 {
+		if len(result.RailNotices) > 0 && result.Stats.Failures == 0 {
+			return "铁路尚未进入常规预售期。"
+		}
 		if result.Stats.Failures > 0 {
 			return "部分票源未返回有效报价，暂时无法确认有无可用方案。"
 		}

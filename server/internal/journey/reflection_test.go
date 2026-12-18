@@ -130,6 +130,7 @@ func TestTwoTransferSearchAndLimits(t *testing.T) {
 }
 func TestNoProviderReturnsWarningsWithoutInventingOffers(t *testing.T) {
 	p := NewPlanner(NewMCPProvider(nil), LiveConnector{})
+	p.now = fixtureTime(directQuery().Dates[0])
 	result, err := p.Search(context.Background(), Request{Mode: ModeDirect, Origin: "beijing", Destination: "shanghai", Dates: []string{"2027-02-03"}})
 	if err != nil || result.Simulated || result.Check.Valid || len(result.Options) != 0 || len(result.Warnings) != 2 {
 		t.Fatalf("unexpected fallback: %+v %v", result, err)

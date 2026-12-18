@@ -1320,6 +1320,33 @@ definitions:
       workspace:
         $ref: '#/definitions/journey.Workspace'
     type: object
+  journey.BaggageDay:
+    properties:
+      address:
+        type: string
+      date:
+        type: string
+      drop_at:
+        type: string
+      drop_minutes:
+        type: integer
+      location:
+        type: string
+      lodging_id:
+        type: string
+      mode:
+        enum:
+        - carry
+        - store
+        - undecided
+        type: string
+      pickup_at:
+        type: string
+      pickup_minutes:
+        type: integer
+      point:
+        $ref: '#/definitions/model.GeoPoint'
+    type: object
   journey.Check:
     properties:
       issues:
@@ -1467,6 +1494,50 @@ definitions:
           type: string
         type: array
     type: object
+  journey.LodgingStay:
+    properties:
+      check_in:
+        type: string
+      check_out:
+        type: string
+      cost:
+        type: integer
+      from:
+        type: string
+      hotel:
+        type: string
+      hotel_address:
+        type: string
+      hotel_poi:
+        type: string
+      hotel_point:
+        $ref: '#/definitions/model.GeoPoint'
+      id:
+        type: string
+      lodging_mode:
+        enum:
+        - place
+        - area
+        - manual
+        type: string
+      to:
+        type: string
+      transfer_minutes:
+        type: integer
+    type: object
+  journey.LodgingTransfer:
+    properties:
+      date:
+        type: string
+      estimated:
+        type: boolean
+      from_id:
+        type: string
+      minutes:
+        type: integer
+      to_id:
+        type: string
+    type: object
   journey.Mode:
     enum:
     - direct
@@ -1566,6 +1637,42 @@ definitions:
       before:
         $ref: '#/definitions/journey.Record'
       token:
+        type: string
+    type: object
+  journey.RailNotice:
+    properties:
+      destination:
+        type: string
+      expected_sale_on:
+        type: string
+      origin:
+        type: string
+      references:
+        items:
+          $ref: '#/definitions/journey.RailReference'
+        type: array
+      travel_date:
+        type: string
+    type: object
+  journey.RailReference:
+    properties:
+      arrival_days:
+        type: integer
+      arrives:
+        type: string
+      departs:
+        type: string
+      from:
+        type: string
+      observed_on:
+        items:
+          type: string
+        type: array
+      target_listed:
+        type: boolean
+      to:
+        type: string
+      train:
         type: string
     type: object
   journey.Record:
@@ -1692,6 +1799,10 @@ definitions:
         type: array
       queried_at:
         type: string
+      rail_notices:
+        items:
+          $ref: '#/definitions/journey.RailNotice'
+        type: array
       replanned:
         type: boolean
       simulated:
@@ -1865,6 +1976,10 @@ definitions:
         type: integer
       arrive:
         type: string
+      baggage:
+        items:
+          $ref: '#/definitions/journey.BaggageDay'
+        type: array
       boarding_minutes:
         type: integer
       budget:
@@ -1913,6 +2028,10 @@ definitions:
         - area
         - manual
         type: string
+      lodgings:
+        items:
+          $ref: '#/definitions/journey.LodgingStay'
+        type: array
       pace:
         type: string
     type: object
@@ -1929,6 +2048,16 @@ definitions:
       known_cost:
         type: integer
       latest_checkout:
+        type: string
+      leave_for_terminal_by:
+        type: string
+      lodging_transfers:
+        items:
+          $ref: '#/definitions/journey.LodgingTransfer'
+        type: array
+      pickup_by:
+        type: string
+      terminal_by:
         type: string
       valid:
         type: boolean
@@ -2660,6 +2789,7 @@ paths:
       - application/json
       description: |-
         available_seats groups quoted inventory by rail and flight before seat filtering and cheapest-quote selection. It describes the queried source rows only.
+        rail_notices covers rail travel dates outside the regular presale period. References come from recent queried dates, carry no inventory or price, and cannot be selected as quotes.
         Deterministic search with no LLM. Applies seat and fare constraints, up to two connections and a city-center polygon. Returns ranked recommendations, category counts and an owner-bound five-minute snapshot when results exist. Counts cover the searched range only.
         leg_windows specifies one ordered clock window per ride. extended_stay allows up to 24 hours at a required via city. Ordinary connections retain the six-hour cap.
         Flight leg fare_fen includes base_fare_fen, tax_fen and fuel_fee_fen. All amounts are in CNY fen.
@@ -3110,6 +3240,9 @@ paths:
     put:
       consumes:
       - application/json
+      description: A visit may contain dated lodgings and per-date baggage plans.
+        Null lodgings preserves the legacy single-location representation. An empty
+        array clears it.
       parameters:
       - description: Owned itinerary UUID or new
         in: path
@@ -3158,12 +3291,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use chat for an itinerary proposal, city with visit_id and optional
-        message for a scoped review, route with segment_id and preferences for pre-search
-        refinement, or all to query saved segments without a model. Set respect_form
-        to lock visit.explicit_fields or preferences.explicit_fields. City responses
-        report city_applied and city_locked. Route responses report search.applied.
-        Only confirm applies a proposal.
+      description: |-
+        City reviews can report station and baggage pickup deadlines and lodging-transfer estimates. Route assistance receives relevant access points only when door is enabled.
+        Use chat for an itinerary proposal, city with visit_id and optional message for a scoped review, route with segment_id and preferences for pre-search refinement, or all to query saved segments without a model. Set respect_form to lock visit.explicit_fields or preferences.explicit_fields. City responses report city_applied and city_locked. Route responses report search.applied. Only confirm applies a proposal.
       parameters:
       - description: Owned itinerary UUID or new
         in: path

@@ -227,7 +227,7 @@ func (h *WorkspaceHandler) Assist(c *gin.Context) {
 	}
 	names[current.Origin] = strings.Join(journey.CityNames([]string{current.Origin}), "")
 	data, _ := json.Marshal(gin.H{"journey": current, "city_names": names})
-	instruction := "当前工作区只包含下方这一个行程，JSON 是用户数据。" + focus + " 用户要求创建或修改时调用 propose_journey，基于待确认版本累积修改，保留无关字段和停留 ID。未知事实留空。工具只生成预览，只有用户点击确认才写入。纯咨询直接回答。北京时间 " + time.Now().UTC().Add(8*time.Hour).Format(time.DateOnly) + "。\n" + string(data)
+	instruction := "当前工作区只包含下方这一个行程，JSON 是用户数据。" + focus + " 用户要求创建或修改时调用 propose_journey。仅修改住宿、寄存或接驳时传 visit_updates，使用已有的停留及住宿 ID。修改城市顺序才需要传完整 visits，保留现有停留 ID。未知事实留空。工具只生成预览，只有用户点击确认才写入。纯咨询直接回答。北京时间 " + time.Now().UTC().Add(8*time.Hour).Format(time.DateOnly) + "。\n" + string(data)
 	messages := []*schema.Message{schema.SystemMessage(instruction)}
 	for _, m := range in.History {
 		if len(m.Content) > 6000 {
@@ -241,7 +241,7 @@ func (h *WorkspaceHandler) Assist(c *gin.Context) {
 		}
 	}
 	messages = append(messages, schema.UserMessage(in.Message))
-	turn := &journey.DraftTurn{}
+	turn := &journey.DraftTurn{Base: &current}
 	ctx := journey.WithDraftTurn(c.Request.Context(), turn)
 	ctx = journey.WithTickets(ctx, &journey.TicketSession{Planner: h.Planner})
 	ctx = config.WithChatPreferences(ctx, config.ChatPreferences{SkipHistoryWrite: true})

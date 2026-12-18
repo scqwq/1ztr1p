@@ -60,6 +60,7 @@ type sourceState struct {
 	preferredSeats      []string
 	origin, destination string
 	transport           Transport
+	railToday           time.Time
 	availableSeats      map[Transport]map[string]struct{}
 }
 type sourceKey struct{}
@@ -210,7 +211,7 @@ type railQuote struct {
 	}
 }
 
-func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([]Leg, error) {
+func (p *MCPProvider) railRows(ctx context.Context, q QuoteQuery, s *sourceState) ([]railQuote, error) {
 	if p.tools["get-tickets"] == nil {
 		return nil, errors.New("后端未加载铁路工具")
 	}
@@ -237,6 +238,28 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 	}
 	var rows []railQuote
 	err := p.call(ctx, "get-tickets", map[string]any{"date": q.Date.Format(time.DateOnly), "fromStation": from, "toStation": to, "format": "json"}, &rows)
+	return rows, err
+}
+
+func (r railQuote) schedule(q QuoteQuery) (Leg, bool) {
+	dep, err := time.ParseInLocation("2006-01-02 15:04", q.Date.Format(time.DateOnly)+" "+r.Start, localTime)
+	hours, mins, ok := strings.Cut(r.Duration, ":")
+	h, e1 := strconv.Atoi(hours)
+	m, e2 := strconv.Atoi(mins)
+	if err != nil || !ok || e1 != nil || e2 != nil || h < 0 || h > 168 || m < 0 || m >= 60 {
+		return Leg{}, false
+	}
+	arr := dep.Add(time.Duration(h*60+m) * time.Minute)
+	return Leg{ID: r.Train, Source: "12306", Mode: Rail,
+		From: Terminal{ID: r.FromCode, Name: r.From, City: q.Origin.ID}, To: Terminal{ID: r.ToCode, Name: r.To, City: q.Destination.ID},
+		Departs: dep, Arrives: arr}, arr.Format("15:04") == r.End && arr.After(dep)
+}
+
+func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([]Leg, error) {
+	if !s.railToday.IsZero() && q.Date.After(s.railToday.AddDate(0, 0, railAdvanceDays)) {
+		return nil, nil
+	}
+	rows, err := p.railRows(ctx, q, s)
 	if err != nil {
 		return nil, err
 	}
@@ -247,15 +270,8 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 	var legs []Leg
 	names := make(map[string]struct{})
 	for _, r := range rows {
-		dep, err := time.ParseInLocation("2006-01-02 15:04", q.Date.Format(time.DateOnly)+" "+r.Start, localTime)
-		hours, mins, ok := strings.Cut(r.Duration, ":")
-		h, e1 := strconv.Atoi(hours)
-		m, e2 := strconv.Atoi(mins)
-		if err != nil || !ok || e1 != nil || e2 != nil || h < 0 || h > 168 || m < 0 || m >= 60 {
-			continue
-		}
-		arr := dep.Add(time.Duration(h*60+m) * time.Minute)
-		if arr.Format("15:04") != r.End {
+		leg, ok := r.schedule(q)
+		if !ok {
 			continue
 		}
 		offered := false
@@ -290,7 +306,8 @@ func (p *MCPProvider) rail(ctx context.Context, q QuoteQuery, s *sourceState) ([
 		if fare == 0 {
 			continue
 		}
-		legs = append(legs, Leg{preferred: preferred, ID: r.Train, Source: "12306", Seat: seat, Mode: Rail, From: Terminal{ID: r.FromCode, Name: r.From, City: q.Origin.ID}, To: Terminal{ID: r.ToCode, Name: r.To, City: q.Destination.ID}, Departs: dep, Arrives: arr, FareFen: fare})
+		leg.preferred, leg.Seat, leg.FareFen = preferred, seat, fare
+		legs = append(legs, leg)
 	}
 	s.recordSeats(Rail, names)
 	return legs, nil

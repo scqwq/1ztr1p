@@ -127,6 +127,7 @@ func estimateTravel(_ context.Context, input pointPair) (map[string]any, error) 
 }
 
 type visitChanges struct {
+	journey.VisitPlanPatch
 	Hotel       *string       `json:"hotel,omitempty" jsonschema_description:"Unconfirmed lodging suggestion or area. Omit for an existing confirmed location."`
 	Budget      *int          `json:"budget,omitempty" jsonschema_description:"City budget in CNY. Set only when the user changes this preference."`
 	Interests   *string       `json:"interests,omitempty"`
@@ -151,8 +152,7 @@ func newVisitTool() (tool.InvokableTool, error) {
 			v = *t.Visit
 		}
 		editable := func(key string) bool { return !slices.Contains(t.CityLocked, key) }
-		v.Days = slices.Clone(v.Days)
-		if in.Hotel != nil && strings.TrimSpace(*in.Hotel) != v.Hotel && editable("hotel") && !v.FixedLodging() {
+		if in.Hotel != nil && v.Lodgings == nil && strings.TrimSpace(*in.Hotel) != v.Hotel && editable("hotel") && !v.FixedLodging() {
 			v.Hotel = strings.TrimSpace(*in.Hotel)
 			v.HotelPoint = nil
 			v.LodgingMode, v.HotelAddress, v.HotelPOI = "", "", ""
@@ -177,23 +177,35 @@ func newVisitTool() (tool.InvokableTool, error) {
 		if in.LateStart != nil && editable("late_start") {
 			v.LateStart = *in.LateStart
 		}
-		if in.HotelCost != nil && editable("hotel_cost") {
+		if in.HotelCost != nil && v.Lodgings == nil && editable("hotel_cost") {
 			v.HotelCost = *in.HotelCost
 		}
 		if in.LocalCost != nil && editable("local_cost") {
 			v.LocalCost = *in.LocalCost
 		}
-		for _, d := range in.Days {
-			i := slices.IndexFunc(v.Days, func(old journey.Day) bool { return old.Date == d.Date })
-			if i < 0 {
-				v.Days = append(v.Days, d)
-			} else {
-				v.Days[i] = d
-			}
+		v.Days = mergeDays(v.Days, in.Days)
+		if err := v.ApplyPlan(in.VisitPlanPatch, t.CityLocked); err != nil {
+			return "", err
 		}
-		slices.SortFunc(v.Days, func(a, b journey.Day) int { return strings.Compare(a.Date, b.Date) })
 		t.Visit = &v
 		conditions, _ := json.Marshal(v.Conditions())
 		return "已生成待校验草稿。实际采用的条件：" + string(conditions), nil
 	})
+}
+
+func mergeDays(current, updates []journey.Day) []journey.Day {
+	if len(updates) == 0 {
+		return current
+	}
+	current = slices.Clone(current)
+	for _, d := range updates {
+		i := slices.IndexFunc(current, func(old journey.Day) bool { return old.Date == d.Date })
+		if i < 0 {
+			current = append(current, d)
+		} else {
+			current[i] = d
+		}
+	}
+	slices.SortFunc(current, func(a, b journey.Day) int { return strings.Compare(a.Date, b.Date) })
+	return current
 }

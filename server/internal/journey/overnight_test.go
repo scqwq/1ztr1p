@@ -51,7 +51,9 @@ func (c groundFixture) Connect(context.Context, Leg, Leg) (Connection, error) {
 }
 
 func overnightPlanner() *Planner {
-	return NewPlanner(NewMCPProvider([]tool.BaseTool{fixtureTool{"get-station-code-of-citys", "{}"}, overnightRail{fixtureTool{name: "get-tickets"}}}), groundFixture{64})
+	p := NewPlanner(NewMCPProvider([]tool.BaseTool{fixtureTool{"get-station-code-of-citys", "{}"}, overnightRail{fixtureTool{name: "get-tickets"}}}), groundFixture{64})
+	p.now = fixtureTime("2026-12-26")
+	return p
 }
 
 func overnightSession(text string) *TicketSession {

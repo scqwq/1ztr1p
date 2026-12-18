@@ -29,10 +29,11 @@ type Planner struct {
 	pages     snapshots
 	provider  Provider
 	connector Connector
+	now       func() time.Time
 }
 
 func NewPlanner(provider Provider, connector Connector) *Planner {
-	return &Planner{provider: provider, connector: connector}
+	return &Planner{provider: provider, connector: connector, now: time.Now}
 }
 
 // WithLogger is called once during router setup.
@@ -64,9 +65,16 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 		hourValue: req.HourValue, provider: p.provider, connector: p.connector,
 		cache: make(map[string][]Leg), order: req.Order,
 	}
-	result := Result{Simulated: p.provider.Simulated(), QueriedAt: time.Now().UTC()}
+	result := Result{Simulated: p.provider.Simulated(), QueriedAt: p.now().UTC()}
+	rail, _ := p.provider.(*MCPProvider)
+	if rail != nil && req.Transport != Flight {
+		s.railToday = startOfDay(result.QueriedAt.In(localTime))
+	}
 	if req.Mode == ModeTour {
 		err = q.touring(ctx, resolved, &result)
+		if !s.railToday.IsZero() {
+			result.RailNotices = rail.railNotices(ctx, req, resolved, s)
+		}
 		result.Stats = s.stats
 		result.AvailableSeats = s.seatAvailability()
 		result.Options = result.Tour
@@ -79,6 +87,11 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	days := []time.Time{day}
 	if req.fixedRides() == 0 && req.Latest != "" && (req.Earliest == "" || req.Earliest[:10] < day.Format(time.DateOnly)) && strings.HasPrefix(req.Latest, day.Format(time.DateOnly)) {
 		days = append(days, day.AddDate(0, 0, -1))
+	}
+	if req.Transport == Rail && !s.railToday.IsZero() && days[len(days)-1].After(s.railToday.AddDate(0, 0, railAdvanceDays)) {
+		result.RailNotices = rail.railNotices(ctx, req, resolved, s)
+		result.Stats = s.stats
+		return result, nil
 	}
 	for _, searchDay := range days {
 		if req.fixedRides() < 2 {
@@ -116,6 +129,9 @@ func (p *Planner) Search(ctx context.Context, req Request) (Result, error) {
 	}
 	if q.attempts >= maxPathExpansions || ctx.Err() != nil {
 		s.stats.Limited = true
+	}
+	if !s.railToday.IsZero() {
+		result.RailNotices = rail.railNotices(ctx, req, resolved, s)
 	}
 	result.Direct = q.limitByKind(result.Direct, maxPerCategory)
 	result.Transfers = q.limitByKind(result.Transfers, maxPerCategory)

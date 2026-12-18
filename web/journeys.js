@@ -63,8 +63,30 @@ function resultMessage(r) {
   else if (stats.failures) message = "票源查询不完整";
   else if (stats.filtered || stats.unique) message = "没有符合当前条件的班次";
   else if (stats.rail_rows || stats.flight_rows) message = "暂无可核实的在售报价";
-  else if (!stats.limited) message = "未查到班次";
+  else if (!stats.limited && !r.rail_notices?.length) message = "未查到班次";
   return [message, ...(r.warnings || [])].filter(Boolean).join("。");
+}
+
+function showRailNotices(parent, result) {
+  for (const notice of result.rail_notices || []) {
+    const section = node("section", null, "rail-reference");
+    const [, month, day] = notice.expected_sale_on.split("-").map(Number);
+    section.append(node("h3", "预计 " + month + " 月 " + day + " 日开售"));
+    const references = notice.references || [];
+    if (references.length) {
+      section.append(node("p", "以下班次参考近期日常运行情况，实际开行、时刻和余票以开售后查询为准。"));
+      const list = node("ul");
+      for (const ref of references) {
+        const time = ref.departs + "–" + ref.arrives + (ref.arrival_days ? " +" + ref.arrival_days + "天" : "");
+        const entry = node("li");
+        entry.append(node("strong", ref.train + " · " + time), node("span", ref.from + " → " + ref.to +
+          (ref.target_listed ? " · 目标日已查到时刻" : "")));
+        list.append(entry);
+      }
+      section.append(list);
+    }
+    parent.append(section);
+  }
 }
 
 function showOffers(root, result, save) {
@@ -893,6 +915,7 @@ function draw(previousSummary) {
         const message = resultMessage(r);
         const preview = node("div");
         if (message) section.append(node("p", message));
+        showRailNotices(section, r);
         for (const offer of (r.options || []).slice(0, 3)) preview.append(details(offer));
         section.append(preview);
         if (r.options?.length || r.snapshot) {
@@ -1056,6 +1079,7 @@ function draw(previousSummary) {
         markdown(message, answer.message);
         results.append(message);
       }
+      showRailNotices(results, r);
       if (r.applied) {
         const applied = routeValues(r.applied, earliest, latest);
         const changes = changedFields({ ...prefs, hour_value: Number(hour.value) }, applied);

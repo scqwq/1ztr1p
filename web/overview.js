@@ -2,6 +2,7 @@ import { byId, node, icon, press, state } from "./state.js";
 import { action, cityName, conflicts, content, editTrip, work } from "./workspace.js";
 import { dates } from "./home.js";
 import { renderRouteMap } from "./maps.js";
+import { visitLodgings } from "./visit-lodging.js";
 let tab = 0,
   preview,
   version;
@@ -50,20 +51,20 @@ function draw() {
       })
       .catch(() => canvas.replaceWith(node("p", "行程地图暂时无法加载。", "warning")));
   } else split.classList.add("single");
-  function event(type, label, detail = "", page = "plans", id = "") {
+  function event(type, label, detail = "", page = "plans", id = "", section = "", date = "") {
     const row = node("div", null, "event"),
       body = node("div");
     const title = node("strong", label);
     body.append(title);
     if (detail) body.append(node("p", detail, "muted"));
     const edit = action("编辑", () => {
-      document.dispatchEvent(new CustomEvent("trip:focus", { detail: { page, id } }));
+      document.dispatchEvent(new CustomEvent("trip:focus", { detail: { page, id, section, date } }));
       location.hash = page;
     });
     edit.className = "text";
     edit.setAttribute("aria-label", "编辑" + label);
     row.append(icon(type), body);
-    if (type !== "task" && type !== "location") row.append(edit);
+    if (page === "map" || section) row.append(edit);
     sheet.append(row);
   }
   function traffic(id, from, to) {
@@ -90,23 +91,26 @@ function draw() {
     visits.forEach((v, i) => {
       const city = cityName(v.city),
         days = [...(v.days || [])].sort((a, b) => a.date.localeCompare(b.date));
+      const lodgings = visitLodgings(v);
+      const lodgingCost = lodgings.reduce((total, stay) => total + (stay.cost || 0), 0);
       if (tab <= 1) traffic(v.id, i ? visits[i - 1].city : w.origin, v.city);
       if (tab === 1) return;
       if (tab === 3) {
         const activities = days.flatMap((d) => d.stops || []).reduce((n, s) => n + (s.cost || 0), 0);
-        const subtotal = (v.hotel_cost || 0) + (v.local_cost || 0) + activities;
+        const subtotal = lodgingCost + (v.local_cost || 0) + activities;
         known += subtotal;
         event(
           "money",
           city + " · 预算 " + money(v.budget),
           "住宿 " +
-            money(v.hotel_cost) +
+            money(lodgingCost) +
             " · 市内交通 " +
             money(v.local_cost) +
             " · 活动 " +
             money(activities),
           "plans",
           v.id,
+          "costs",
         );
         if (v.budget && subtotal > v.budget)
           sheet.append(node("p", "已知费用超出本城预算 " + money(subtotal - v.budget), "warning"));
@@ -124,24 +128,21 @@ function draw() {
             .join(" · "),
         ),
       );
-      event(
-        "building",
-        v.hotel || "住宿待规划",
-        [
-          v.check_in && "入住 " + v.check_in,
-          v.check_out && "退房 " + v.check_out,
-          v.hotel_cost && money(v.hotel_cost),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        "plans",
-        v.id,
+      const showStay = (stay) => event(
+        "building", stay.hotel || "住宿待规划",
+        [[stay.from, stay.to].filter(Boolean).join(" 至 "), stay.hotel_address, stay.cost && money(stay.cost)].filter(Boolean).join(" · "),
+        "plans", v.id, "lodging", stay.id,
       );
+      if (!lodgings.length) showStay({});
+      if (tab === 2 || !days.length) lodgings.forEach(showStay);
       if (tab === 2) return;
-      if (!days.length) event("calendar", "每日活动待规划", "", "plans", v.id);
+      if (!days.length) event("calendar", "每日活动待规划", "", "plans", v.id, "preferences");
+      const remaining = [...lodgings];
       for (const day of days) {
+        while (remaining.length && (remaining[0].from || "") <= day.date) showStay(remaining.shift());
         sheet.append(node("h3", day.date));
-        if (day.plan || !day.stops?.length) event("task", day.plan || "活动待规划", "", "plans", v.id);
+        event("task", day.plan || (day.stops?.length ? "当日活动" : "活动待规划"), "", "plans", v.id,
+          day.stops?.length ? "day" : "preferences", day.date);
         for (const s of day.stops || [])
           event(
             "location",
@@ -151,6 +152,7 @@ function draw() {
             v.id,
           );
       }
+      if (days.length) remaining.forEach(showStay);
     });
     if (w.return && tab <= 1) traffic("return", visits.at(-1).city, w.origin);
     if (tab === 3) {

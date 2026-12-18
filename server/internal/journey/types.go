@@ -150,6 +150,7 @@ type Result struct {
 	ExpiresAt      *time.Time        `json:"expires_at,omitempty"`
 	Stats          SearchStats       `json:"stats"`
 	AvailableSeats *SeatAvailability `json:"available_seats,omitempty"`
+	RailNotices    []RailNotice      `json:"rail_notices,omitempty"`
 
 	Check           Check     `json:"check"`
 	Replanned       bool      `json:"replanned,omitempty"`

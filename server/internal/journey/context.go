@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/aimmetal-tech/1ztrip/server/internal/model"
 )
 
 // A Segment connects visits, while a Connection links consecutive booked legs.
@@ -84,12 +86,57 @@ func (w Workspace) CityContext(id string) (CityContext, error) {
 }
 
 type RouteContext struct {
-	Segment   Segment `json:"segment"`
-	FromName  string  `json:"origin_name"`
-	ToName    string  `json:"destination_name"`
-	FromHotel string  `json:"from_hotel,omitempty"`
-	ToHotel   string  `json:"to_hotel,omitempty"`
-	Request   Request `json:"request"`
+	Segment    Segment           `json:"segment"`
+	FromName   string            `json:"origin_name"`
+	ToName     string            `json:"destination_name"`
+	FromHotel  string            `json:"from_hotel,omitempty"`
+	ToHotel    string            `json:"to_hotel,omitempty"`
+	FromAccess *RouteAccessPoint `json:"from_access,omitempty"`
+	ToAccess   *RouteAccessPoint `json:"to_access,omitempty"`
+	Request    Request           `json:"request"`
+}
+
+type RouteAccessPoint struct {
+	Name    string          `json:"name,omitempty"`
+	Address string          `json:"address,omitempty"`
+	Point   *model.GeoPoint `json:"point,omitempty"`
+	Kind    string          `json:"kind"`
+}
+
+func (v Visit) routeAccess(date string, leaving bool) *RouteAccessPoint {
+	if b := v.BaggageOn(date); b.Mode == "store" {
+		if b.LodgingID != "" {
+			for _, s := range v.Lodgings {
+				if s.ID == b.LodgingID {
+					return &RouteAccessPoint{Name: s.Hotel, Address: s.HotelAddress, Point: v.BaggagePoint(b), Kind: "baggage"}
+				}
+			}
+		}
+		return &RouteAccessPoint{Name: b.Location, Address: b.Address, Point: v.BaggagePoint(b), Kind: "baggage"}
+	}
+	if leaving {
+		if v.Lodgings != nil {
+			for _, day := range v.Days {
+				if day.Date == date && len(day.Stops) > 0 {
+					last := day.Stops[len(day.Stops)-1]
+					point := &model.GeoPoint{Lng: last.Lng, Lat: last.Lat}
+					if !pointKnown(point) {
+						point = nil
+					}
+					return &RouteAccessPoint{Name: last.Name, Point: point, Kind: "activity"}
+				}
+			}
+		}
+	}
+	stay, ok := v.LodgingOn(date, leaving)
+	if !ok {
+		return nil
+	}
+	access := &RouteAccessPoint{Name: stay.Hotel, Kind: "lodging_hint"}
+	if stay.Fixed() {
+		access.Address, access.Point, access.Kind = stay.HotelAddress, stay.HotelPoint, "lodging"
+	}
+	return access
 }
 
 func (w Workspace) RouteContext(id string, pref *SegmentPrefs, door bool) (RouteContext, error) {
@@ -127,10 +174,26 @@ func (w Workspace) RouteContext(id string, pref *SegmentPrefs, door bool) (Route
 		rc := RouteContext{Segment: s, FromName: a.Name, ToName: b.Name, Request: r}
 		if door {
 			if i > 0 {
-				rc.FromHotel = w.Visits[i-1].Hotel
+				from := w.Visits[i-1]
+				departureDay := datePart(from.Leave)
+				if departureDay == "" {
+					departureDay = date
+				}
+				rc.FromAccess = from.routeAccess(departureDay, true)
+				if lodging, ok := from.LodgingOn(departureDay, true); ok {
+					rc.FromHotel = lodging.Hotel
+				}
 			}
 			if i < len(w.Visits) {
-				rc.ToHotel = w.Visits[i].Hotel
+				to := w.Visits[i]
+				arrivalDay := datePart(to.Arrive)
+				if arrivalDay == "" {
+					arrivalDay = date
+				}
+				rc.ToAccess = to.routeAccess(arrivalDay, false)
+				if lodging, ok := to.LodgingOn(arrivalDay, false); ok {
+					rc.ToHotel = lodging.Hotel
+				}
 			}
 		}
 		return rc, nil
@@ -203,17 +266,13 @@ func itinerarySummary(parts []SegmentResult) ItineraryResult {
 
 func (c CityContext) validateInputs() error {
 	v := c.Visit
-	if !slices.Contains([]string{"", "place", "area", "manual"}, v.LodgingMode) ||
-		len(v.HotelAddress) > 600 || len(v.HotelPOI) > 160 ||
-		v.HotelPoint != nil && !v.HotelPoint.Valid() {
-		return errors.New("住宿位置无效")
+	if v.Lodgings == nil {
+		if err := validateLodgingLocation(v.LodgingMode, v.Hotel, v.HotelAddress, v.HotelPOI, v.HotelPoint); err != nil {
+			return err
+		}
 	}
-	if v.LodgingMode == "place" && (v.Hotel == "" || v.HotelAddress == "" || v.HotelPOI == "" || !pointKnown(v.HotelPoint)) {
-		return errors.New("请选择包含地址的住宿地点")
-	}
-	if v.LodgingMode == "area" && (v.Hotel == "" || v.HotelPoint != nil || v.HotelAddress != "" || v.HotelPOI != "") ||
-		v.LodgingMode == "manual" && (v.HotelAddress == "" && !pointKnown(v.HotelPoint) || v.HotelPOI != "") {
-		return errors.New("请填写住宿区域、详细地址或选择地图位置")
+	if err := v.validateLodgingPlan(); err != nil {
+		return err
 	}
 	if len(v.ExplicitFields) > len(cityFields) {
 		return errors.New("城市规划条件无效")

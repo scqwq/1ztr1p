@@ -14,6 +14,14 @@ import (
 
 type fixtureTool struct{ name, text string }
 
+func fixtureTime(date string) func() time.Time {
+	day, err := time.ParseInLocation(time.DateOnly, date, localTime)
+	if err != nil {
+		panic(err)
+	}
+	return func() time.Time { return day.AddDate(0, 0, -2) }
+}
+
 func (f fixtureTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return &schema.ToolInfo{Name: f.name}, nil
 }
@@ -46,6 +54,7 @@ func TestLiveSearchKeepsFlightWhenRailIsUnavailable(t *testing.T) {
 	result.Data = append(result.Data, json.RawMessage(`{"Tax":[],"Flightno":"broken"}`))
 	data, _ = json.Marshal(result)
 	p := NewPlanner(NewMCPProvider([]tool.BaseTool{fixtureTool{"getFlightPriceByCities", "Flight prices: " + string(data)}, fixtureTool{"searchFlights", "{}"}}), LiveConnector{})
+	p.now = fixtureTime("2027-01-10")
 	req := Request{Mode: ModeDirect, Origin: "beijing", Destination: "shanghai", Dates: []string{"2027-01-10"}, Latest: "2027-01-10T10:00", Preferences: Preferences{Seats: []string{"Economy"}}}
 	r, err := p.Search(context.Background(), req)
 	if err != nil || r.Simulated || len(r.Warnings) != 1 || len(r.Options) != 1 || r.Options[0].FareFen != 55000 {

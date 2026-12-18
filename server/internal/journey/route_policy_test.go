@@ -99,6 +99,7 @@ func TestPreferredSeatFallsBackUnderBudget(t *testing.T) {
 		fixtureTool{"get-station-code-of-citys", "{}"},
 		fixtureTool{"get-tickets", `[{"start_train_code":"T1","from_station_telecode":"A","to_station_telecode":"B","start_time":"08:00","arrive_time":"09:00","lishi":"01:00","prices":[{"num":2,"price":80,"seat_name":"硬座"},{"num":1,"price":200,"seat_name":"硬卧"}]}]`},
 	}), LiveConnector{})
+	p.now = fixtureTime(r.Dates[0])
 	for budget, want := range map[int]int{10000: 8000, 25000: 20000} {
 		r.BudgetFen = budget
 		res, err := p.Search(t.Context(), r)

@@ -14,7 +14,7 @@ import {
   renderReview,
 } from "./workspace.js";
 import { renderRouteMap } from "./maps.js";
-import { lodgingFields } from "./lodging.js";
+import { cityStayEditor } from "./city-stay.js";
 
 const cityFieldLabels = {
   hotel: "住宿", budget: "本城预算", interests: "游玩偏好", pace: "游玩节奏",
@@ -38,9 +38,11 @@ let selected = "",
   map,
   generation = 0;
 let drawn = -1;
+let focusRequest;
 document.addEventListener("trip:focus", ({ detail }) => {
-  if (detail.page === "plans" && detail.id && detail.id !== selected) {
+  if (detail.page === "plans" && detail.id) {
     selected = detail.id;
+    focusRequest = detail;
     drawn = -1;
   }
 });
@@ -88,28 +90,38 @@ function draw() {
   for (const warning of conflicts(w)) pane.prepend(node("p", warning, "warning"));
   const basic = node("details"),
     preferences = node("details");
-  basic.append(node("summary", "到离时间、住宿与预算"), grid);
+  basic.append(node("summary", "停留时间"), grid);
   preferences.append(node("summary", "游玩偏好与节奏"));
-  form.append(basic, preferences);
+  form.append(basic);
   basic.open = !v.days?.length;
   const arrive = field(grid, "抵达时间", input("datetime-local", v.arrive));
   const leave = field(grid, "离开时间", input("datetime-local", v.leave));
-  const budget = field(grid, "本城预算（元）", input("number", v.budget || ""));
-  budget.min = "0";
-  let picking = false;
-  const lodging = lodgingFields(v, lodgingChanged, (status) => {
+  const index = w.visits.indexOf(v);
+  const inbound = w.tickets?.[v.id]?.legs?.at(-1);
+  const outbound = w.tickets?.[w.visits[index + 1]?.id || "return"]?.legs?.[0];
+  let picking;
+  const explicit = new Set(v.explicit_fields || Object.keys(cityFieldLabels).filter((key) => v[key]));
+  if (v.explicit_fields == null) {
+    for (const key of ["lodgings", "baggage", "arrival_minutes", "access_minutes", "boarding_minutes"])
+      if (Array.isArray(v[key]) ? v[key].length : v[key]) explicit.add(key);
+  }
+  if (v.lodgings == null && explicit.has("hotel")) explicit.add("lodgings");
+  const lodging = cityStayEditor(v, inbound, outbound, () => arrive.value.slice(0, 10), (key) => {
+    explicit.add(key);
+    redraw();
+  }, (status, choose) => {
     if (!map) {
       status.textContent = "地图暂不可用，可以填写详细地址。";
       status.hidden = false;
       return;
     }
-    picking = true;
+    picking = choose;
     status.textContent = "点击地图上的住宿位置。";
     status.hidden = false;
     canvas.classList.add("picking");
     canvas.scrollIntoView({ block: "center" });
   });
-  basic.append(lodging.element);
+  form.append(lodging.timeline, lodging.baggage, lodging.costs, preferences);
   const interests = field(preferences, "游玩偏好", input("text", v.interests));
   interests.placeholder = "例如美食、博物馆、少走路";
   const pace = node("select");
@@ -128,73 +140,14 @@ function draw() {
   const late = field(preferences, "偏好晚起", input("checkbox"));
   late.checked = !!v.late_start;
   late.parentNode.className = "check";
-  const extra = node("details"),
-    fields = node("div", null, "fields");
-  extra.append(node("summary", "住宿、接驳与费用"), fields);
-  form.append(extra);
-  const timing = {};
-  for (const [key, label, defaultValue] of [
-    ["check_in", "入住时间"],
-    ["check_out", "退房截止"],
-    ["hotel_cost", "住宿总费（元）"],
-    ["local_cost", "市内交通费（元）"],
-    ["arrival_minutes", "到站至住宿（分钟）"],
-    ["access_minutes", "住宿至离站（分钟）"],
-    ["checkout_minutes", "退房取行李（分钟）", "20"],
-    ["boarding_minutes", "候车或安检（分钟）", "火车 45，飞机 120"],
-  ]) {
-    const control = input(key.startsWith("check_") ? "time" : "number", v[key] || "");
-    if (control.type === "number") {
-      control.min = 0;
-      control.placeholder = defaultValue || "待核实";
-    }
-    timing[key] = field(fields, label, control);
-  }
-  const explicit = new Set(v.explicit_fields || Object.keys(cityFieldLabels).filter((key) => v[key]));
   for (const [key, control] of Object.entries({
-    budget, interests, pace, earliest_out: earliest, late_start: late, hotel_cost: timing.hotel_cost, local_cost: timing.local_cost,
+    interests, pace, earliest_out: earliest, late_start: late,
   })) {
     control.addEventListener("input", () => {
       if (control.type === "checkbox" || control.value !== "") explicit.add(key);
       else explicit.delete(key);
     });
   }
-  let previousLodging = JSON.stringify(lodging.read());
-  function lodgingChanged() {
-    const next = JSON.stringify(lodging.read());
-    if (previousLodging !== next) {
-      previousLodging = next;
-      if (lodging.read().hotel) explicit.add("hotel");
-      else explicit.delete("hotel");
-      for (const key of ["hotel_cost", "arrival_minutes", "access_minutes", "check_in", "check_out"]) {
-        if (timing[key].value === String(v[key] || "")) {
-          timing[key].value = "";
-          explicit.delete(key);
-        }
-      }
-    }
-    if (!lodging.picking()) {
-      picking = false;
-      canvas.classList.remove("picking");
-    }
-    redraw();
-  }
-  const index = w.visits.indexOf(v);
-  const inbound = w.tickets?.[v.id]?.legs?.at(-1);
-  const outbound = w.tickets?.[w.visits[index + 1]?.id || "return"]?.legs?.[0];
-  const format = (t) => new Date(t).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
-  if (inbound || outbound)
-    form.prepend(
-      node(
-        "p",
-        [
-          inbound && "抵达 " + inbound.to.name + " " + format(inbound.arrives),
-          outbound && "离开 " + outbound.from.name + " " + format(outbound.departs),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      ),
-    );
   const assistant = node("div", null, "city-assistant");
   const request = field(assistant, "你希望怎么安排？", node("textarea"));
   request.placeholder = "例如：带老人，下午少走路，优先室内景点";
@@ -216,8 +169,9 @@ function draw() {
     previousPoints;
   function redraw() {
     const daysData = [...days.children].map((row) => row.readDay());
-    const stay = lodging.read();
-    if (stay.hotel_point) daysData.push({ stops: [{ ...stay.hotel_point, name: stay.hotel }] });
+    for (const stay of lodging.read().lodgings) {
+      if (stay.hotel_point) daysData.push({ stops: [{ ...stay.hotel_point, name: stay.hotel }] });
+    }
     if (!daysData.some((d) => d.stops?.some((p) => p.lng || p.lat))) {
       const city = work.cities.find((c) => c.id === v.city);
       if (city) daysData.push({ stops: [city] });
@@ -241,9 +195,10 @@ function draw() {
           map = instance;
           map?.on("click", ({ lngLat }) => {
             if (!picking) return;
-            picking = false;
+            const choose = picking;
+            picking = undefined;
             canvas.classList.remove("picking");
-            lodging.pick(lngLat);
+            choose(lngLat);
           });
         }
       })
@@ -346,6 +301,24 @@ function draw() {
     if (!d.date) date.focus();
   }
   (v.days || []).forEach(addDay);
+  if (focusRequest?.id === v.id) {
+    const { section, date } = focusRequest;
+    focusRequest = undefined;
+    let target = preferences;
+    if (section === "lodging") {
+      target = lodging.openLodging(date);
+    } else if (section === "costs") {
+      target = lodging.costs;
+    } else if (section === "day" && date) {
+      target = [...days.children].find((row) => row.readDay().date === date) || preferences;
+    }
+    if (target.tagName === "DETAILS") target.open = true;
+    requestAnimationFrame(() => {
+      if (!target.isConnected) return;
+      target.scrollIntoView({ block: "start" });
+      target.querySelector("summary, input")?.focus({ preventScroll: true });
+    });
+  }
   redraw();
   const controls = node("div", null, "actions");
   form.append(controls);
@@ -353,16 +326,12 @@ function draw() {
     ...v,
     arrive: arrive.value,
     leave: leave.value,
-    budget: Number(budget.value),
     ...lodging.read(),
     interests: interests.value.trim(),
     pace: pace.value,
     earliest_out: earliest.value,
     late_start: late.checked,
     explicit_fields: [...explicit],
-    ...Object.fromEntries(
-      Object.entries(timing).map(([key, el]) => [key, el.type === "number" ? Number(el.value) : el.value]),
-    ),
     days: [...days.children].map((row) => row.readDay()),
   });
   const submit = node("button", "保存安排");
@@ -389,6 +358,7 @@ function draw() {
         });
         if (!result || seq !== generation) return;
         const review = result.review;
+        lodging.applyReview(review);
         markdown(response, result.message || "");
         if (result.city_applied) {
           const applied = appliedConditions(result.city_applied, initial, result.city_locked);

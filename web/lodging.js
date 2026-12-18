@@ -3,9 +3,9 @@ import { action, cityName, field, input } from "./workspace.js";
 
 const lodgingCategory = /住宿|酒店|旅[馆社店]|宾馆|客栈|民宿|公寓|招待所|青旅|度假村|hotel|lodg|hostel|\binn\b/i;
 
-export function lodgingFields(visit, onChange, choosePoint) {
+export function lodgingFields(visit, onChange, choosePoint, title = "住宿") {
   const element = node("fieldset", null, "lodging-fields");
-  element.append(node("legend", "住宿"));
+  element.append(node("legend", title));
   const mode = node("select");
   for (const [value, title] of [
     ["", "未确定"], ["place", "搜索并选择门店"], ["area", "只确定区域"], ["manual", "手填地址或地图选点"],
