@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/agent"
+	apiresponse "github.com/aimmetal-tech/1ztrip/server/internal/api/response"
 	"github.com/aimmetal-tech/1ztrip/server/internal/config"
 	"github.com/aimmetal-tech/1ztrip/server/internal/constants"
 	"github.com/aimmetal-tech/1ztrip/server/internal/journey"
@@ -30,6 +31,11 @@ type WorkspaceHandler struct {
 type WorkspaceInput struct {
 	Revision  int64             `json:"revision"`
 	Workspace journey.Workspace `json:"workspace"`
+	CitySave  *CitySaveOptions  `json:"city_save,omitempty"`
+}
+type CitySaveOptions struct {
+	VisitID        string `json:"visit_id"`
+	AllowConflicts bool   `json:"allow_conflicts,omitempty"`
 }
 type AssistInput struct {
 	RespectForm bool                  `json:"respect_form,omitempty"`
@@ -128,12 +134,48 @@ func (h *WorkspaceHandler) Save(c *gin.Context) {
 	if !bindWorkspace(c, &in) {
 		return
 	}
+	if in.CitySave != nil && !h.reviewCitySave(c, owner, id, &in) {
+		return
+	}
 	r, err := h.Store.Commit(c.Request.Context(), owner, id, in.Revision, in.Workspace, false)
 	if err != nil {
 		workspaceError(c, err)
 		return
 	}
 	writeSuccess(c, 200, r)
+}
+
+func (h *WorkspaceHandler) reviewCitySave(c *gin.Context, owner uint, id uuid.UUID, in *WorkspaceInput) bool {
+	base, ok := h.base(c, owner, id)
+	if !ok {
+		return false
+	}
+	if base.Revision != in.Revision {
+		workspaceError(c, journey.ErrStale)
+		return false
+	}
+	if err := in.Workspace.Normalize(); err != nil {
+		writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, err.Error())
+		return false
+	}
+	cc, err := in.Workspace.CityContext(in.CitySave.VisitID)
+	if err != nil {
+		writeCodeErrorMessage(c, constants.CodeInvalidRequestParameter, err.Error())
+		return false
+	}
+	if in.CitySave.AllowConflicts {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	h.prepareCityReview(ctx, &cc)
+	if report := cc.Review(); !report.Valid {
+		c.JSON(http.StatusUnprocessableEntity, apiresponse.Body{
+			ErrCode: constants.CodeInvalidRequestParameter, ErrMsg: "安排有时间或预算冲突", Data: report,
+		})
+		return false
+	}
+	return true
 }
 func (h *WorkspaceHandler) Confirm(c *gin.Context) {
 	owner, id, ok := workspaceKey(c)

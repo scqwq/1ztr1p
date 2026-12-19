@@ -95,6 +95,7 @@ export async function responseError(response) {
   const info = await response.json().catch(() => null);
   const error = new Error(info?.errmsg || "请求失败（" + response.status + "）");
   error.status = response.status;
+  error.data = info?.data;
   error.retryAfter = Number(response.headers.get("Retry-After")) || 0;
   return error;
 }
@@ -127,28 +128,30 @@ export function readable(action) {
 }
 
 // Resolve only after the dialog closes so Escape and Cancel follow the same path.
-export function ask(text, initial) {
+export function ask(text, initial, options = {}) {
   const dialog = node("dialog"),
     form = node("form"),
-    title = node("h2", initial === undefined ? "确认操作" : text);
+    title = node("h2", options.title || (initial === undefined ? "确认操作" : text));
   dialog.setAttribute("aria-label", title.textContent);
   form.method = "dialog";
   form.append(title);
   const input = node("input");
-  if (initial === undefined) form.append(node("p", text));
+  if (initial === undefined) form.append(node("p", text, "dialog-message"));
   else {
     input.value = initial;
     input.setAttribute("aria-label", text);
     form.append(input);
   }
   const controls = node("div", null, "footer"),
-    cancel = node("button", "取消"),
+    cancel = node("button", options.cancel || "取消"),
     ok = node(
       "button",
-      initial === undefined ? "确认" : "保存",
-      initial === undefined ? "danger" : "primary",
+      options.confirm || (initial === undefined ? "确认" : "保存"),
+      options.confirmStyle ?? (initial === undefined ? "danger" : "primary"),
     );
   cancel.type = "button";
+  cancel.autofocus = !!options.cancelFirst;
+  if (options.cancelFirst) cancel.className = "primary";
   cancel.onclick = () => dialog.close();
   ok.value = "ok";
   controls.append(cancel, ok);

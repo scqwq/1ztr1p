@@ -993,6 +993,13 @@ td {
 #city-work .review-checks {
   white-space: pre-line;
 }
+.dialog-message {
+  white-space: pre-line;
+}
+.city-attention ul {
+  margin: 6px 0;
+  padding-inline-start: 20px;
+}
 .city-assistant {
   margin-block: 20px;
 }

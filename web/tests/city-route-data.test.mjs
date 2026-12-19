@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cityRouteScene, stopGap } from "../city-route-data.js";
+import { cityRouteScene, stopGap, stopNotesLabel } from "../city-route-data.js";
 
 const jan7 = "2027-01-07", jan8 = "2027-01-08";
 const stop = (key, lng = 121.6, lat = 38.9) => ({ key, name: key, lng, lat });
@@ -34,4 +34,11 @@ test("schedule gaps only describe the time reserved between two known stops", ()
   assert.equal(stopGap({ end: "13:00" }, { start: "14:00" }), 60);
   assert.equal(stopGap({ end: "14:00" }, { start: "13:00" }), 0);
   assert.equal(stopGap(undefined, { start: "13:00" }), 0);
+});
+
+test("old bare ticket reminders display an action while normal notes keep their wording", () => {
+  const name = "黄鹤楼";
+  assert.equal(stopNotesLabel({ name, notes: "黄鹤楼门票/预约规则与开放时间" }),
+    "请出发前自行核对黄鹤楼的门票、预约规则与开放时间。");
+  assert.equal(stopNotesLabel({ name, notes: "预约规则已核对。" }), "预约规则已核对。");
 });

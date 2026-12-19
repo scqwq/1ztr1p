@@ -1317,7 +1317,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Activity stops may include a known address and short notes for the city timeline.\nA visit may contain dated lodgings and per-date baggage plans. Null lodgings preserves the legacy single-location representation. An empty array clears it.",
+                "description": "Activity stops may include a known address and short notes for the city timeline.\nSet city_save.visit_id to run the same visit checks as city assistance before saving. A 422 response includes conflicts. The user can explicitly acknowledge them with city_save.allow_conflicts to keep a draft at the same revision.\nA visit may contain dated lodgings and per-date baggage plans. Null lodgings preserves the legacy single-location representation. An empty array clears it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1375,6 +1375,12 @@ const docTemplate = `{
                         "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/apidoc.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/apidoc.WorkspaceCityConflictResponse"
                         }
                     },
                     "429": {
@@ -3630,6 +3636,20 @@ const docTemplate = `{
                 }
             }
         },
+        "apidoc.WorkspaceCityConflictResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/journey.VisitReview"
+                },
+                "errcode": {
+                    "$ref": "#/definitions/constants.ErrCode"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
         "apidoc.WorkspaceMessageResponse": {
             "type": "object",
             "properties": {
@@ -4514,6 +4534,17 @@ const docTemplate = `{
                 }
             }
         },
+        "handler.CitySaveOptions": {
+            "type": "object",
+            "properties": {
+                "allow_conflicts": {
+                    "type": "boolean"
+                },
+                "visit_id": {
+                    "type": "string"
+                }
+            }
+        },
         "handler.ConfirmInput": {
             "type": "object",
             "properties": {
@@ -4579,6 +4610,9 @@ const docTemplate = `{
         "handler.WorkspaceInput": {
             "type": "object",
             "properties": {
+                "city_save": {
+                    "$ref": "#/definitions/handler.CitySaveOptions"
+                },
                 "revision": {
                     "type": "integer"
                 },

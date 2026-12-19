@@ -663,6 +663,15 @@ definitions:
       errmsg:
         type: string
     type: object
+  apidoc.WorkspaceCityConflictResponse:
+    properties:
+      data:
+        $ref: '#/definitions/journey.VisitReview'
+      errcode:
+        $ref: '#/definitions/constants.ErrCode'
+      errmsg:
+        type: string
+    type: object
   apidoc.WorkspaceMessageResponse:
     properties:
       data:
@@ -1273,6 +1282,13 @@ definitions:
       visit_id:
         type: string
     type: object
+  handler.CitySaveOptions:
+    properties:
+      allow_conflicts:
+        type: boolean
+      visit_id:
+        type: string
+    type: object
   handler.ConfirmInput:
     properties:
       token:
@@ -1315,6 +1331,8 @@ definitions:
     type: object
   handler.WorkspaceInput:
     properties:
+      city_save:
+        $ref: '#/definitions/handler.CitySaveOptions'
       revision:
         type: integer
       workspace:
@@ -3246,6 +3264,7 @@ paths:
       - application/json
       description: |-
         Activity stops may include a known address and short notes for the city timeline.
+        Set city_save.visit_id to run the same visit checks as city assistance before saving. A 422 response includes conflicts. The user can explicitly acknowledge them with city_save.allow_conflicts to keep a draft at the same revision.
         A visit may contain dated lodgings and per-date baggage plans. Null lodgings preserves the legacy single-location representation. An empty array clears it.
       parameters:
       - description: Owned itinerary UUID or new
@@ -3282,6 +3301,10 @@ paths:
           description: Conflict
           schema:
             $ref: '#/definitions/apidoc.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/apidoc.WorkspaceCityConflictResponse'
         "429":
           description: Too Many Requests
           schema:

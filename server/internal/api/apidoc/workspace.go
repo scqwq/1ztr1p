@@ -17,6 +17,11 @@ type WorkspaceRecordResponse struct {
 	ErrMsg  string            `json:"errmsg"`
 	Data    journey.Record    `json:"data"`
 }
+type WorkspaceCityConflictResponse struct {
+	ErrCode constants.ErrCode   `json:"errcode"`
+	ErrMsg  string              `json:"errmsg"`
+	Data    journey.VisitReview `json:"data"`
+}
 type WorkspaceViewResponse struct {
 	ErrCode constants.ErrCode `json:"errcode"`
 	ErrMsg  string            `json:"errmsg"`
@@ -41,6 +46,7 @@ func WorkspaceRead() {}
 
 // @Summary Save a manual revision of an itinerary
 // @Description Activity stops may include a known address and short notes for the city timeline.
+// @Description Set city_save.visit_id to run the same visit checks as city assistance before saving. A 422 response includes conflicts. The user can explicitly acknowledge them with city_save.allow_conflicts to keep a draft at the same revision.
 // @Description A visit may contain dated lodgings and per-date baggage plans. Null lodgings preserves the legacy single-location representation. An empty array clears it.
 // @Tags journeys
 // @Security BearerAuth
@@ -49,6 +55,7 @@ func WorkspaceRead() {}
 // @Param id path string true "Owned itinerary UUID or new"
 // @Param request body handler.WorkspaceInput true "Request"
 // @Success 200 {object} apidoc.WorkspaceRecordResponse
+// @Failure 422 {object} apidoc.WorkspaceCityConflictResponse
 // @Failure 400,401,404,409,429 {object} apidoc.ErrorResponse
 // @Router /agent/workspaces/{id} [put]
 func WorkspaceSave() {}

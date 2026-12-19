@@ -27,6 +27,15 @@ export function stopGap(previous, next) {
   return Math.max(0, clock(next.start) - clock(previous?.end)) || 0;
 }
 
+export function stopNotesLabel(stop) {
+  const notes = stop.notes?.trim() || "";
+  const label = notes.startsWith(stop.name) ? notes.slice(stop.name.length).trim() : notes;
+  if (/^(?:的)?\s*门票\s*[/／、]\s*预约(?:的)?规则\s*[与及和、]\s*开放时间(?:待核实)?[。.]?$/.test(label)) {
+    return "请出发前自行核对" + stop.name + "的门票、预约规则与开放时间。";
+  }
+  return notes;
+}
+
 export function cityRouteScene(days, lodgings, date) {
   const dates = [...new Set(days.map((day) => day.date).filter(Boolean))].sort();
   const colors = new Map(dates.map((day, index) => [day, routeColors[index] ||

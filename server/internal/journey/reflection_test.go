@@ -30,7 +30,7 @@ func TestRepeatedVisitScopeAndEarlyDeparture(t *testing.T) {
 		t.Fatal(review)
 	}
 	cc.Visit.AccessMinutes = 0
-	if review = cc.Review(); review.LatestCheckout != "" || !strings.Contains(review.Summary(), "待核实") {
+	if review = cc.Review(); review.LatestCheckout != "" || !strings.Contains(review.Summary(), "请确认住宿至车站或机场的用时") {
 		t.Fatal(review)
 	}
 }

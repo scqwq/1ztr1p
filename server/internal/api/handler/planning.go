@@ -89,7 +89,10 @@ func (h *WorkspaceHandler) assistRoute(c *gin.Context, owner uint, r journey.Rec
 	writeSuccess(c, http.StatusOK, PlanningReply{Message: summary, Search: &result, Replanned: result.Replanned})
 }
 
-func (h *WorkspaceHandler) resolveAccess(ctx context.Context, cc *journey.CityContext) {
+func (h *WorkspaceHandler) prepareCityReview(ctx context.Context, cc *journey.CityContext) {
+	if !cc.Visit.FixedLodging() {
+		cc.Visit.HotelPoint = nil
+	}
 	if h.Places == nil {
 		return
 	}
@@ -102,14 +105,11 @@ func (h *WorkspaceHandler) resolveAccess(ctx context.Context, cc *journey.CityCo
 }
 
 func (h *WorkspaceHandler) planVisit(ctx context.Context, cc journey.CityContext, question string, locked []string) (journey.CityContext, PlanningReply, error) {
-	if !cc.Visit.FixedLodging() {
-		cc.Visit.HotelPoint = nil
-	}
-	h.resolveAccess(ctx, &cc)
+	h.prepareCityReview(ctx, &cc)
 	ctx = agent.WithRole(ctx, "city")
 	ctx = config.WithChatPreferences(ctx, config.ChatPreferences{SkipHistoryWrite: true})
-	task := "按本次停留与相邻到离站安排，先查必要的酒店、景点、餐饮、天气和当地交通，再按天安排。首日考虑寄存与入住，末日考虑退房取行李、赶车或安检。逐站给出 HH:MM 起止时间、已知开闭时间、费用和可靠坐标。缺少坐标可用 0 表示待核实。每站之间预留充足交通，步行 1 公里约 15 分钟，较远按 10 分钟加每公里 3 分钟估算。首尾不排超出时间窗的活动。只用 propose_visit_changes 生成提案，不修改已选交通。完整日程放进工具参数。最终用简短 Markdown 说明主要安排与待核实事项，不重复逐项日程、费用清单、工具过程或客套话"
-	task += "。先根据用户文字和 locked_fields 确定条件，再查询。使用 lodgings 的日期范围和 ID 区分换宿前后；使用 baggage 按天区分随身携带、寄存或待决定。只有用户选择寄存时才排寄存和取回；直接去车站时从最后活动或已选住宿出发。只用 lodging_changes 和 baggage_changes 提议明确变更，保留已确认的门店和其他日期。未知费用保持待核实。地点工具返回详细地址时填 address；每站有必要的游玩安排或预约说明时填简短 notes，未知地址留空。"
+	task := "按本次停留与相邻到离站安排，先根据用户文字和 locked_fields 确定条件，再查询必要的酒店、景点、天气和当地交通，最后按天安排。逐站给出 HH:MM 起止时间、已查到的开闭时间、费用和可靠坐标。未知字段留空，未知坐标用 0。活动间留出换宿、寄存、取回和当地交通用时，首尾受到离站时间约束。只用 propose_visit_changes 提交完整的变更日程，保留已选交通。"
+	task += "使用 lodgings 的日期范围和 ID 区分换宿前后，使用 baggage 按天区分随身携带、寄存或待决定。用户选择寄存时安排寄存和取回；直接离站时从最后活动或住宿出发。使用 lodging_changes 和 baggage_changes 提议局部变更，保留已确认的门店和其他日期。地点工具返回详细地址时填 address；活动说明或预约事项填简短 notes。查不到的信息写成‘请注意’下的具体行动，例如‘请出发前自行核对黄鹤楼的门票、预约规则与开放时间’，避免使用‘待核实’作为独立提示。摘要用简短 Markdown，活动详情保留在相应地点。"
 	question = strings.TrimSpace(question)
 	if question == "" {
 		question = "请规划当前城市的每日路线和住宿。"
@@ -158,17 +158,37 @@ func (h *WorkspaceHandler) planVisit(ctx context.Context, cc journey.CityContext
 	return cc, response, nil
 }
 
-// Repair may replace only affected days or the lodging cost/location.
+// Repair keeps changes scoped to the dates and fields implicated by the review.
 func localRepair(old, next journey.Visit, review journey.VisitReview) journey.Visit {
+	old.Days = slices.Clone(old.Days)
+	old.Baggage = slices.Clone(old.Baggage)
+	old.Lodgings = slices.Clone(old.Lodgings)
 	for _, issue := range review.Issues {
 		switch issue.Code {
-		case "early_checkout", "budget_exceeded", "last_day", "insufficient_time":
-			old.Hotel, old.HotelPoint, old.HotelCost = next.Hotel, next.HotelPoint, next.HotelCost
-			old.LodgingMode, old.HotelAddress, old.HotelPOI = next.LodgingMode, next.HotelAddress, next.HotelPOI
-			old.AccessMinutes, old.ArrivalMinutes = next.AccessMinutes, next.ArrivalMinutes
-			old.LocalCost = next.LocalCost
-			old.Lodgings = next.Lodgings
-			old.Baggage = next.Baggage
+		case "early_checkout", "last_day", "insufficient_time":
+			old.AccessMinutes, old.BoardingMinutes = next.AccessMinutes, next.BoardingMinutes
+		case "budget_exceeded":
+			old.HotelCost, old.LocalCost = next.HotelCost, next.LocalCost
+		}
+		if issue.Code == "baggage_drop" || issue.Code == "insufficient_time" {
+			old.ArrivalMinutes = next.ArrivalMinutes
+		}
+		switch issue.Code {
+		case "baggage_drop", "baggage_time", "baggage_overlap", "baggage_transfer", "last_day":
+			if i := slices.IndexFunc(next.Baggage, func(b journey.BaggageDay) bool { return b.Date == issue.Date }); i >= 0 {
+				if j := slices.IndexFunc(old.Baggage, func(b journey.BaggageDay) bool { return b.Date == issue.Date }); j >= 0 {
+					old.Baggage[j] = next.Baggage[i]
+				} else {
+					old.Baggage = append(old.Baggage, next.Baggage[i])
+				}
+			}
+		}
+		if issue.Code == "budget_exceeded" {
+			for i, stay := range old.Lodgings {
+				if j := slices.IndexFunc(next.Lodgings, func(candidate journey.LodgingStay) bool { return candidate.ID == stay.ID }); j >= 0 {
+					old.Lodgings[i].Cost = next.Lodgings[j].Cost
+				}
+			}
 		}
 		for i, d := range old.Days {
 			if issue.Date != d.Date && issue.Code != "budget_exceeded" {
@@ -228,7 +248,7 @@ func (h *WorkspaceHandler) assistCity(c *gin.Context, owner uint, base journey.R
 		}
 	}
 	if response.Review != nil && !response.Review.Valid {
-		response.Message = fmt.Sprintf("当前计划仍有冲突，请调整后再保存。%s", response.Message)
+		response.Message = fmt.Sprintf("当前计划仍有冲突，请调整后再确认。%s", response.Message)
 	}
 	writeSuccess(c, http.StatusOK, response)
 }
@@ -260,12 +280,15 @@ func mergeVisitForm(saved, pending, form journey.Visit, locked []string) journey
 		form.Hotel = pending.Hotel
 		form.HotelPoint = pending.HotelPoint
 		form.LodgingMode, form.HotelAddress, form.HotelPOI = pending.LodgingMode, pending.HotelAddress, pending.HotelPOI
-		if form.AccessMinutes == saved.AccessMinutes {
-			form.AccessMinutes = pending.AccessMinutes
-		}
-		if form.ArrivalMinutes == saved.ArrivalMinutes {
-			form.ArrivalMinutes = pending.ArrivalMinutes
-		}
+	}
+	if form.AccessMinutes == saved.AccessMinutes && !slices.Contains(locked, "access_minutes") {
+		form.AccessMinutes = pending.AccessMinutes
+	}
+	if form.ArrivalMinutes == saved.ArrivalMinutes && !slices.Contains(locked, "arrival_minutes") {
+		form.ArrivalMinutes = pending.ArrivalMinutes
+	}
+	if form.BoardingMinutes == saved.BoardingMinutes && !slices.Contains(locked, "boarding_minutes") {
+		form.BoardingMinutes = pending.BoardingMinutes
 	}
 	if form.HotelCost == saved.HotelCost && !slices.Contains(locked, "hotel_cost") {
 		form.HotelCost = pending.HotelCost

@@ -22,6 +22,60 @@ import (
 	"time"
 )
 
+func TestCityRepairKeepsOnlyTheAffectedBaggageDay(t *testing.T) {
+	const day = "2027-01-10"
+	const other = "2027-01-11"
+	old := journey.Visit{Baggage: []journey.BaggageDay{
+		{Date: day, Mode: "store", DropAt: "09:00"},
+		{Date: other, Mode: "carry"},
+	}}
+	next := journey.Visit{ArrivalMinutes: 30, Baggage: []journey.BaggageDay{
+		{Date: day, Mode: "store", DropAt: "11:00"},
+		{Date: other, Mode: "store", DropAt: "08:00"},
+	}}
+	r := journey.VisitReview{Check: journey.Check{Issues: []journey.Issue{{Code: "baggage_drop", Date: day}}}}
+	fixed := localRepair(old, next, r)
+	if fixed.BaggageOn(day).DropAt != "11:00" || fixed.BaggageOn(other).Mode != "carry" || fixed.ArrivalMinutes != 30 || old.BaggageOn(day).DropAt != "09:00" {
+		t.Fatalf("repair scope: %+v", fixed)
+	}
+}
+
+func TestManualCitySaveReturnsReviewAndAllowsAcknowledgedDraft(t *testing.T) {
+	const day = "2027-01-10"
+	input := WorkspaceInput{
+		CitySave: &CitySaveOptions{VisitID: "one"},
+		Workspace: journey.Workspace{Origin: "beijing", Visits: []journey.Visit{{ID: "one", City: "hangzhou",
+			Arrive: day + "T09:00", Leave: day + "T16:00",
+			Days: []journey.Day{{Date: day, Stops: []journey.Place{{Name: "游览", Start: "15:30", End: "16:30"}}}},
+		}}},
+	}
+	makeContext := func() (*gin.Context, *httptest.ResponseRecorder) {
+		body, _ := json.Marshal(input)
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPut, "/", bytes.NewReader(body))
+		c.Params = gin.Params{{Key: "id", Value: "new"}}
+		c.Set(middleware.ContextUserIDKey, "1")
+		return c, recorder
+	}
+	h := WorkspaceHandler{}
+	c, recorder := makeContext()
+	h.Save(c)
+	if recorder.Code != http.StatusUnprocessableEntity || !strings.Contains(recorder.Body.String(), "outside_visit") {
+		t.Fatalf("manual save review: %d %s", recorder.Code, recorder.Body.String())
+	}
+	input.CitySave.AllowConflicts = true
+	c, recorder = makeContext()
+	if !h.reviewCitySave(c, 1, uuid.Nil, &input) {
+		t.Fatalf("acknowledged draft: %d %s", recorder.Code, recorder.Body.String())
+	}
+	input.Revision++
+	c, recorder = makeContext()
+	if h.reviewCitySave(c, 1, uuid.Nil, &input) || recorder.Code != http.StatusConflict {
+		t.Fatalf("acknowledged draft must keep the review revision: %d %s", recorder.Code, recorder.Body.String())
+	}
+}
+
 func TestLocalRepairBoundedAndNoDatabaseWrite(t *testing.T) {
 	ctx := context.Background()
 	selected, err := tools.ForRole("city", nil)

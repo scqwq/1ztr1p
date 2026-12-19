@@ -30,7 +30,7 @@ export function cityStayEditor(visit, inbound, outbound, fallbackDate, onChange,
     return item;
   }
   const arrival = stage("抵达", inbound && stamp(inbound.arrives) + " · " + inbound.to.name);
-  const arrivalMinutes = numberField(arrival, "到站后的接驳（分钟）", visit.arrival_minutes, "待核实", 1440);
+  const arrivalMinutes = numberField(arrival, "到站后的接驳（分钟）", visit.arrival_minutes, "可填写", 1440);
   path.append(arrival);
 
   const locationStage = stage("住宿");
@@ -46,7 +46,7 @@ export function cityStayEditor(visit, inbound, outbound, fallbackDate, onChange,
 
   const departure = stage("离站", outbound && stamp(outbound.departs).slice(0, 5) + " · " + outbound.from.name);
   const boardingDefault = outbound?.mode === "flight" ? 120 : 45;
-  const accessMinutes = numberField(departure, "离站接驳（分钟）", visit.access_minutes, "待核实", 1440);
+  const accessMinutes = numberField(departure, "离站接驳（分钟）", visit.access_minutes, "可填写", 1440);
   const boardingMinutes = numberField(departure, "候车或安检（分钟）", visit.boarding_minutes,
     outbound ? String(boardingDefault) : "火车 45，飞机 120", 1440);
   const leaveHint = node("p", null, "timeline-time");
@@ -59,7 +59,7 @@ export function cityStayEditor(visit, inbound, outbound, fallbackDate, onChange,
   const costFields = node("div", null, "fields");
   costs.append(node("summary", "预算与费用"), costFields);
   const budget = numberField(costFields, "本城预算（元）", visit.budget, "不限", 10000000);
-  const local = numberField(costFields, "市内交通费（元）", visit.local_cost, "待核实", 10000000);
+  const local = numberField(costFields, "市内交通费（元）", visit.local_cost, "未填写", 10000000);
   const costsSummary = node("p", null, "timeline-time");
   costs.append(costsSummary);
 
@@ -86,9 +86,9 @@ export function cityStayEditor(visit, inbound, outbound, fallbackDate, onChange,
     const policy = node("div", null, "fields");
     const checkIn = field(policy, "可入住时间", input("time", initial.check_in));
     const checkOut = field(policy, "退房截止", input("time", initial.check_out));
-    const cost = numberField(policy, "本段住宿费（元）", initial.cost, "待核实", 10000000);
+    const cost = numberField(policy, "本段住宿费（元）", initial.cost, "未填写", 10000000);
     const move = node("p", null, "timeline-time");
-    const transfer = numberField(fold, "换宿接驳（分钟）", initial.transfer_minutes, "待核实", 1440);
+    const transfer = numberField(fold, "换宿接驳（分钟）", initial.transfer_minutes, "可填写", 1440);
     const row = {
       id, fold, label, from, to, move, transfer,
       read: () => ({ ...location.read(), id, from: from.value, to: to.value, check_in: checkIn.value,
@@ -183,7 +183,7 @@ export function cityStayEditor(visit, inbound, outbound, fallbackDate, onChange,
       const connected = !!prior?.to && prior.to === stay.from;
       row.transfer.parentElement.hidden = !connected;
       const info = estimates.get(row.id);
-      row.transfer.placeholder = info?.estimated ? "约 " + info.minutes : "待核实";
+      row.transfer.placeholder = info?.estimated ? "约 " + info.minutes : "可填写";
       row.move.textContent = connected && prior.hotel && stay.hotel ? prior.hotel + " → " + stay.hotel : "";
       row.from.required = row.to.required = stays.length > 1;
     });

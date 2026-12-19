@@ -15,7 +15,7 @@ import {
 } from "./workspace.js";
 import { createCityRouteMap } from "./maps.js";
 import { cityStayEditor } from "./city-stay.js";
-import { cityRouteScene, hasRoutePoint, routeDateLabel, stopGap, stopTimeLabel } from "./city-route-data.js";
+import { cityRouteScene, hasRoutePoint, routeDateLabel, stopGap, stopNotesLabel, stopTimeLabel } from "./city-route-data.js";
 import { visitLodgings } from "./visit-lodging.js";
 
 const cityFieldLabels = {
@@ -28,12 +28,28 @@ function appliedConditions(visit, initial, locked = []) {
     hotel: visit.hotel, budget: visit.budget ? "¥" + visit.budget : "不限",
     interests: visit.interests, pace: { slow: "轻松", normal: "适中", fast: "紧凑" }[visit.pace],
     earliest_out: visit.earliest_out, late_start: visit.late_start ? "是" : "否",
-    hotel_cost: visit.hotel_cost ? "¥" + visit.hotel_cost : "待核实",
-    local_cost: visit.local_cost ? "¥" + visit.local_cost : "待核实",
+    hotel_cost: visit.hotel_cost ? "¥" + visit.hotel_cost : "未填写",
+    local_cost: visit.local_cost ? "¥" + visit.local_cost : "未填写",
   };
   return Object.entries(cityFieldLabels)
     .filter(([key]) => locked.includes(key) || (visit[key] || "") !== (initial[key] || ""))
     .map(([key, label]) => label + " " + (values[key] || "未指定"));
+}
+
+function issueText(issue) {
+  return [issue.date, issue.message].filter(Boolean).join(" ");
+}
+
+function stopAttention(stop, notes) {
+  const checks = [];
+  if (!notes.includes("门票、预约规则与开放时间")) {
+    if (!(stop.cost > 0)) checks.push("费用、预约要求");
+    if (!stop.closed && !(stop.open && stop.close)) checks.push("开放时间");
+  }
+  if (!hasRoutePoint(stop)) checks.push("地点位置");
+  if (!checks.length) return "";
+  const items = checks.length > 1 ? checks.slice(0, -1).join("、") + "与" + checks.at(-1) : checks[0];
+  return "请出发前自行核对" + stop.name + "的" + items + "。";
 }
 
 let selected = "",
@@ -263,7 +279,7 @@ function draw() {
     }
     dates.hidden = !allDates.length;
     dates.value = date;
-    rows.forEach((row, i) => { row.hidden = date !== "all" && !!daysData[i].date && daysData[i].date !== date; });
+    rows.forEach((row, i) => { row.hidden = !showPreview && date !== "all" && !!daysData[i].date && daysData[i].date !== date; });
     scene = cityRouteScene(daysData, showPreview ? visitLodgings(previewVisit) : lodging.read().lodgings, date);
     scene.legend = date === "all" && scene.legend.length > 1 ? scene.legend : [];
     const sceneKey = JSON.stringify(scene);
@@ -276,14 +292,15 @@ function draw() {
       return item;
     }));
     legend.hidden = !scene.legend.length;
-    mapNote.textContent = [scene.lines.length && "箭头表示行程顺序", scene.unknown && scene.unknown + " 处活动位置待核实",
-      scene.missingLodging && "住宿位置待核实"].filter(Boolean).join(" · ");
+    mapNote.textContent = [scene.lines.length && "箭头表示行程顺序", scene.unknown && "请确认 " + scene.unknown + " 处活动的位置",
+      scene.missingLodging && "请确认住宿位置"].filter(Boolean).join(" · ");
     if (map) map.update(scene);
   }
   dates.onchange = () => { routeDate = dates.value; redraw(); };
 
   function setPreview(value) {
     showPreview = value && !!previewVisit;
+    dates.setAttribute("aria-label", showPreview ? "地图日期" : "路线日期");
     activeStop = "";
     for (const item of root.querySelectorAll(".city-stop[aria-current]")) item.removeAttribute("aria-current");
     picking = undefined;
@@ -347,12 +364,15 @@ function draw() {
         summary.onclick = () => focusStop(stop.key);
         const content = node("div", null, "city-stop-body");
         if (stop.address) content.append(node("p", stop.address));
-        if (stop.notes) content.append(node("p", stop.notes));
-        content.append(node("p", stop.closed ? "当天闭馆" : stop.open && stop.close ? "开放 " + stop.open + "–" + stop.close : "开放时间待核实"));
-        content.append(node("p", stop.cost > 0 ? "费用 ¥" + stop.cost : "费用待核实"));
+        const notes = stopNotesLabel(stop);
+        if (notes) content.append(node("p", notes));
+        if (stop.closed || stop.open && stop.close)
+          content.append(node("p", stop.closed ? "当天闭馆" : "开放 " + stop.open + "–" + stop.close));
+        if (stop.cost > 0) content.append(node("p", "费用 ¥" + stop.cost));
         const gap = stopGap(stops[i - 1], stop);
         if (gap) content.append(node("p", "与上一站间隔 " + gap + " 分钟"));
-        if (!hasRoutePoint(stop)) content.append(node("p", "位置待核实"));
+        const attention = stopAttention(stop, notes);
+        if (attention && attention !== notes) content.append(node("p", attention));
         mapButton(content, stop.key, stop);
         item.append(summary, content);
         pendingStops.set(stop.key, item);
@@ -569,28 +589,23 @@ function draw() {
           const applied = appliedConditions(result.city_applied, initial, result.city_locked);
           if (applied.length) response.prepend(node("p", "本次条件 · " + applied.join(" · ")));
         }
-        const checks = [
+        const timings = [
           review?.latest_checkout
             ? "最晚开始退房 " +
               review.latest_checkout.replace("T", " ") +
               (review.estimated ? "（估算）" : "")
             : "",
           review?.known_cost ? "已知费用 ¥" + review.known_cost : "",
-          ...(review?.issues || []).map((i) => [i.date, i.message].filter(Boolean).join(" ")),
-          ...(review?.warnings || []),
-        ]
-          .filter(Boolean)
-          .join("\n");
-        if (checks)
-          response.append(
-            node(
-              "p",
-              checks,
-              review?.issues?.length || review?.warnings?.length
-                ? "warning review-checks"
-                : "muted review-checks",
-            ),
-          );
+        ].filter(Boolean);
+        if (timings.length) response.append(node("p", timings.join(" · "), "muted"));
+        if (review?.issues?.length) response.append(node("p", review.issues.map(issueText).join("\n"), "warning review-checks"));
+        if (review?.warnings?.length) {
+          const details = node("details", null, "city-attention");
+          const notes = node("ul");
+          for (const warning of review.warnings) notes.append(node("li", warning));
+          details.append(node("summary", "请注意"), notes);
+          response.append(details);
+        }
         (showPreview ? itineraryTitle : response).scrollIntoView({ block: "nearest" });
       },
       true,
@@ -603,7 +618,24 @@ function draw() {
     try {
       const next = structuredClone(w);
       next.visits = next.visits.map((stop) => (stop.id === v.id ? collect() : stop));
-      await saveWorkspace(next);
+      const target = { id: work.id, record: work.record };
+      const citySave = { visit_id: v.id };
+      try {
+        await saveWorkspace(next, target, citySave);
+      } catch (err) {
+        if (err.status !== 422 || !err.data?.issues?.length) throw err;
+        if (seq !== generation || target.record !== work.record) return;
+        const confirm = await ask(err.data.issues.map(issueText).join("\n"), undefined, {
+          title: "安排有冲突",
+          confirm: "仍然保存草稿",
+          cancel: "返回调整",
+          confirmStyle: "",
+          cancelFirst: true,
+        });
+        if (confirm && seq === generation && target.record === work.record) {
+          await saveWorkspace(next, target, { ...citySave, allow_conflicts: true });
+        }
+      }
     } finally {
       submit.disabled = false;
     }

@@ -323,6 +323,8 @@ Use an owned itinerary UUID or `new` for the workspace ID. All routes below requ
 | POST | `/agent/workspaces/{id}/confirm` | Apply exactly the reviewed token and return the updated itinerary. |
 | POST | `/agent/workspaces/{id}/cancel` | Discard the specified review token. |
 
+For city form saves, pass `city_save: {"visit_id":"..."}` on `PUT`. Conflicts return HTTP 422 with the shared `VisitReview` in `data`. If the user explicitly chooses to keep the draft, retry the same revision with `city_save.allow_conflicts: true`. Structural and revision checks still apply.
+
 The `/assist` request accepts `revision`. A mismatched saved version returns 409. The server uses the authenticated owner and itinerary ID for each lookup. A specialist never loads ordinary conversation history.
 
 | Mode | Input | Server workflow and output |
@@ -339,6 +341,8 @@ Use `lodging_mode: place` for a selected map result with `hotel`, `hotel_address
 Each visit can store ordered `lodgings` with stable IDs, check-in and check-out dates (`from`, `to`), optional policy times, and costs. A missing or null `lodgings` preserves the legacy single stay. An explicit empty list clears it. `baggage` is keyed by date and supports `carry`, `store`, or `undecided`. A stored bag can refer to one lodging ID or an independent location, with separate drop-off and pickup times. Route assistance receives only the relevant adjacent endpoints and only when `door` is enabled. The city tool and workspace chat use ID-based `lodging_changes` and date-based `baggage_changes` for targeted edits. Reviews may report `terminal_by`, `leave_for_terminal_by`, `pickup_by` and `lodging_transfers`.
 
 Activity stops can include `address` and `notes` for the expandable city timeline. Coordinates from verified places support map markers and order arrows. Unlocated stops keep their times and details and interrupt the connecting line.
+
+City reviews check activities alongside timed baggage drop-off and pickup. A hotel move with a known duration needs a free gap within the day's usable time window. When the last activity follows a scheduled pickup, departure travel starts from the last activity.
 
 For route assistance, `respect_form` defaults to false. Natural language can replace a conflicting preference, including the date, while retaining other values. When true, `preferences.explicit_fields` locks only fields the user selected, including explicit false values. Send an empty array for untouched defaults. The segment endpoints, departure floor and arrival deadline always apply. The model can supply a missing date.
 

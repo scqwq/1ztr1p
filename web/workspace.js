@@ -212,14 +212,14 @@ byId("start-chat").onclick = readable(async () => {
   if (state.user) await select("new");
   location.hash = "chat";
 });
-export async function saveWorkspace(w, target = work) {
+export async function saveWorkspace(w, target = work, citySave) {
   if (!requireUser() || !target.record) throw new Error("请先载入行程。");
   const version = work.version;
   let r;
   try {
     r = await api(endpoint(target.id), {
       method: "PUT",
-      body: { revision: target.record.revision, workspace: w },
+      body: { revision: target.record.revision, workspace: w, city_save: citySave },
     });
   } catch (err) {
     if (err.status === 409 && version === work.version) {
@@ -230,10 +230,10 @@ export async function saveWorkspace(w, target = work) {
     throw err;
   }
   if (version !== work.version) return;
-  accept(r);
+  accept(r, citySave?.allow_conflicts ? "已保存草稿，请调整时间或预算冲突。" : undefined);
   return r;
 }
-function accept(r) {
+function accept(r, message = "行程已保存。") {
   work.version++;
   busy = false;
   byId("assist-status").textContent = "";
@@ -252,7 +252,7 @@ function accept(r) {
   accountStorage("active-trip", "", r.id);
   render();
   const warnings = conflicts(r.workspace);
-  notice(["行程已保存。", ...warnings].join(" "), !!warnings.length);
+  notice([message, ...warnings].join(" "), !!warnings.length);
 }
 let editing, editTarget;
 export async function editTrip(create = false) {

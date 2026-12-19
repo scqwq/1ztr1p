@@ -104,7 +104,17 @@ type RouteAccessPoint struct {
 }
 
 func (v Visit) routeAccess(date string, leaving bool) *RouteAccessPoint {
-	if b := v.BaggageOn(date); b.Mode == "store" {
+	b := v.BaggageOn(date)
+	var last *Place
+	if leaving && (v.Lodgings != nil || v.Baggage != nil) {
+		for _, day := range v.Days {
+			if day.Date == date && len(day.Stops) > 0 {
+				last = &day.Stops[len(day.Stops)-1]
+				break
+			}
+		}
+	}
+	if b.Mode == "store" && (last == nil || !b.pickupBefore(parseClock(date, last.Start))) {
 		if b.LodgingID != "" {
 			for _, s := range v.Lodgings {
 				if s.ID == b.LodgingID {
@@ -114,19 +124,12 @@ func (v Visit) routeAccess(date string, leaving bool) *RouteAccessPoint {
 		}
 		return &RouteAccessPoint{Name: b.Location, Address: b.Address, Point: v.BaggagePoint(b), Kind: "baggage"}
 	}
-	if leaving {
-		if v.Lodgings != nil {
-			for _, day := range v.Days {
-				if day.Date == date && len(day.Stops) > 0 {
-					last := day.Stops[len(day.Stops)-1]
-					point := &model.GeoPoint{Lng: last.Lng, Lat: last.Lat}
-					if !pointKnown(point) {
-						point = nil
-					}
-					return &RouteAccessPoint{Name: last.Name, Point: point, Kind: "activity"}
-				}
-			}
+	if last != nil {
+		point := &model.GeoPoint{Lng: last.Lng, Lat: last.Lat}
+		if !pointKnown(point) {
+			point = nil
 		}
+		return &RouteAccessPoint{Name: last.Name, Point: point, Kind: "activity"}
 	}
 	stay, ok := v.LodgingOn(date, leaving)
 	if !ok {

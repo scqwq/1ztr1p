@@ -419,40 +419,34 @@ export async function createCityRouteMap(container, city, onPoint, onPick) {
   const maplibre = await loadLibrary();
   if (!container.isConnected) return;
   const center = hasRoutePoint(city) ? pointArray(city) : [113.5, 32.4];
-  const itinerary = new maplibre.Map({ container, style, center, zoom: city ? 11 : 4 });
-  let markers = new Map(), scene = { points: [], lines: [] }, active = "", needsFit = false;
-  let waitingForStyle = true;
-  function useBareMap() {
-    if (!waitingForStyle) return;
-    waitingForStyle = false;
-    itinerary.setStyle({ version: 8, sources: {}, layers: [] }, { diff: false });
-  }
-  const styleTimeout = setTimeout(useBareMap, 6000);
+  const itinerary = new maplibre.Map({ container, style: { version: 8, sources: {}, layers: [] }, center, zoom: city ? 11 : 4 });
+  const markers = new Map();
+  let scene = { points: [], lines: [] }, active = "", needsFit = false;
+  const controller = new AbortController();
   observeSize(itinerary, container);
   itinerary.on("click", ({ lngLat }) => onPick(lngLat));
-  itinerary.on("error", useBareMap);
   itinerary.on("resize", () => {
     needsFit = true;
     fit();
   });
-  itinerary.once("style.load", () => {
-    waitingForStyle = false;
-    clearTimeout(styleTimeout);
-    const arrow = document.createElement("canvas");
-    arrow.width = arrow.height = 20;
-    const brush = arrow.getContext("2d");
-    brush.lineJoin = brush.lineCap = "round";
-    brush.beginPath();
-    brush.moveTo(7, 5);
-    brush.lineTo(13, 10);
-    brush.lineTo(7, 15);
-    brush.strokeStyle = "#fff";
-    brush.lineWidth = 5;
-    brush.stroke();
-    brush.strokeStyle = "#243648";
-    brush.lineWidth = 2;
-    brush.stroke();
-    itinerary.addImage("city-route-arrow", brush.getImageData(0, 0, 20, 20));
+  const arrow = document.createElement("canvas");
+  arrow.width = arrow.height = 20;
+  const brush = arrow.getContext("2d");
+  brush.lineJoin = brush.lineCap = "round";
+  brush.beginPath();
+  brush.moveTo(7, 5);
+  brush.lineTo(13, 10);
+  brush.lineTo(7, 15);
+  brush.strokeStyle = "#fff";
+  brush.lineWidth = 5;
+  brush.stroke();
+  brush.strokeStyle = "#243648";
+  brush.lineWidth = 2;
+  brush.stroke();
+  const arrowImage = brush.getImageData(0, 0, 20, 20);
+  itinerary.on("style.load", () => {
+    if (itinerary.getSource("city-order")) return;
+    itinerary.addImage("city-route-arrow", arrowImage);
     itinerary.addSource("city-order", { type: "geojson", data: lineData() });
     itinerary.addLayer({
       id: "city-order-lines", type: "line", source: "city-order",
@@ -463,6 +457,16 @@ export async function createCityRouteMap(container, city, onPoint, onPick) {
       layout: { "symbol-placement": "line-center", "icon-image": "city-route-arrow", "icon-rotation-alignment": "map", "icon-keep-upright": false },
     });
   });
+  // Keep the itinerary visible while the independent basemap request is pending.
+  const styleTimeout = setTimeout(() => controller.abort(), 6000);
+  fetch(style, { signal: controller.signal }).then((response) => response.ok ? response.json() : null)
+    .then((basemap) => {
+      if (!controller.signal.aborted && basemap?.version === 8 && basemap.sources && Array.isArray(basemap.layers)) {
+        itinerary.setStyle(basemap, { diff: false });
+      }
+    })
+    .catch(() => { /* The activity overlay can still be read against the empty style. */ })
+    .finally(() => clearTimeout(styleTimeout));
   function lineData() {
     return { type: "FeatureCollection", features: scene.lines.map((line) => ({
       ...feature("LineString", line.coordinates), properties: { color: line.color },
@@ -493,27 +497,44 @@ export async function createCityRouteMap(container, city, onPoint, onPick) {
     update(next) {
       scene = next;
       itinerary.getSource("city-order")?.setData(lineData());
-      for (const { marker } of markers.values()) marker.remove();
-      markers = new Map();
+      const visible = new Set(scene.points.map((point) => point.key));
+      for (const [key, { marker }] of markers) {
+        if (visible.has(key)) continue;
+        marker.remove();
+        markers.delete(key);
+      }
       for (const point of scene.points) {
         const lodging = point.kind === "lodging";
-        const button = node("button", lodging ? null : point.number, "city-map-pin " + (lodging ? "lodging-pin" : "activity-pin"));
-        button.type = "button";
+        let entry = markers.get(point.key);
+        if (!entry) {
+          const button = node("button", lodging ? null : point.number, "city-map-pin " + (lodging ? "lodging-pin" : "activity-pin"));
+          button.type = "button";
+          if (lodging) button.append(icon("home"));
+          const marker = new maplibre.Marker({ element: button }).setLngLat(pointArray(point)).addTo(itinerary);
+          if (lodging) marker.setPopup(new maplibre.Popup({ offset: 18 }).setText(point.name));
+          entry = { marker, button, point };
+          markers.set(point.key, entry);
+          button.onclick = (event) => {
+            if (onPick(entry.point)) {
+              event.stopPropagation();
+              return;
+            }
+            if (!lodging) {
+              event.stopPropagation();
+              onPoint(entry.point.key);
+            }
+          };
+        } else if (entry.point.lng !== point.lng || entry.point.lat !== point.lat) {
+          entry.marker.setLngLat(pointArray(point));
+        }
+        entry.point = point;
+        const { button } = entry;
         button.title = lodging ? "住宿 · " + point.name : [routeDateLabel(point.date), stopTimeLabel(point), point.name].join(" · ");
         button.setAttribute("aria-label", button.title);
-        if (lodging) button.append(icon("home"));
-        else button.style.setProperty("--route-color", point.color);
-        const marker = new maplibre.Marker({ element: button }).setLngLat(pointArray(point)).addTo(itinerary);
-        if (lodging) marker.setPopup(new maplibre.Popup({ offset: 18 }).setText(point.name));
-        button.onclick = (event) => {
-          if (onPick(point)) {
-            event.stopPropagation();
-            return;
-          }
-          if (!lodging) event.stopPropagation();
-          if (!lodging) onPoint(point.key);
-        };
-        markers.set(point.key, { marker, button });
+        if (!lodging) {
+          button.textContent = point.number;
+          button.style.setProperty("--route-color", point.color);
+        }
       }
       select(active);
       needsFit = true;
@@ -523,6 +544,7 @@ export async function createCityRouteMap(container, city, onPoint, onPick) {
     resize: () => itinerary.resize(),
     remove() {
       clearTimeout(styleTimeout);
+      controller.abort();
       itinerary.remove();
     },
   };
