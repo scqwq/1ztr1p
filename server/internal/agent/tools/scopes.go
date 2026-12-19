@@ -136,7 +136,7 @@ type visitChanges struct {
 	LateStart   *bool         `json:"late_start,omitempty"`
 	HotelCost   *int          `json:"hotel_cost,omitempty" jsonschema_description:"Total accommodation estimate in CNY. Omit when unknown."`
 	LocalCost   *int          `json:"local_cost,omitempty" jsonschema_description:"Total local transportation estimate in CNY"`
-	Days        []journey.Day `json:"days,omitempty" jsonschema_description:"Only changed days. Include each stop's start/end and known opening times in HH:MM."`
+	Days        []journey.Day `json:"days,omitempty" jsonschema_description:"Only changed days. Include times in HH:MM, known coordinates and addresses, and short activity notes when useful."`
 }
 
 func newVisitTool() (tool.InvokableTool, error) {

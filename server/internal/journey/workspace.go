@@ -76,15 +76,17 @@ type Day struct {
 	Stops []Place `json:"stops,omitempty"`
 }
 type Place struct {
-	Start  string  `json:"start,omitempty"`
-	End    string  `json:"end,omitempty"`
-	Open   string  `json:"open,omitempty"`
-	Close  string  `json:"close,omitempty"`
-	Closed bool    `json:"closed,omitempty"`
-	Cost   int     `json:"cost,omitempty"`
-	Name   string  `json:"name"`
-	Lng    float64 `json:"lng"`
-	Lat    float64 `json:"lat"`
+	Start   string  `json:"start,omitempty"`
+	End     string  `json:"end,omitempty"`
+	Open    string  `json:"open,omitempty"`
+	Close   string  `json:"close,omitempty"`
+	Closed  bool    `json:"closed,omitempty"`
+	Cost    int     `json:"cost,omitempty"`
+	Name    string  `json:"name"`
+	Address string  `json:"address,omitempty" jsonschema_description:"Verified address from a place tool when available"`
+	Notes   string  `json:"notes,omitempty" jsonschema_description:"Short activity-specific instructions or reservation details, when known"`
+	Lng     float64 `json:"lng"`
+	Lat     float64 `json:"lat"`
 }
 type Record struct {
 	NextAgentWriteAt *time.Time `json:"next_agent_write_at,omitempty"`
@@ -179,6 +181,9 @@ func (w *Workspace) Normalize() error {
 			}
 			dates[d.Date] = true
 			for _, p := range d.Stops {
+				if len(p.Address) > 600 || len(p.Notes) > 1800 {
+					return errors.New("活动地址或说明过长")
+				}
 				if p.Name == "" || p.Cost < 0 || p.Cost > 10000000 || math.Abs(p.Lat) > 90 || math.Abs(p.Lng) > 180 {
 					return errors.New("地点坐标无效")
 				}

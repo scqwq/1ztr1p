@@ -1317,7 +1317,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "A visit may contain dated lodgings and per-date baggage plans. Null lodgings preserves the legacy single-location representation. An empty array clears it.",
+                "description": "Activity stops may include a known address and short notes for the city timeline.\nA visit may contain dated lodgings and per-date baggage plans. Null lodgings preserves the legacy single-location representation. An empty array clears it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5020,6 +5020,9 @@ const docTemplate = `{
         "journey.Place": {
             "type": "object",
             "properties": {
+                "address": {
+                    "type": "string"
+                },
                 "close": {
                     "type": "string"
                 },
@@ -5039,6 +5042,9 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "notes": {
                     "type": "string"
                 },
                 "open": {

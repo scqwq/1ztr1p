@@ -40,6 +40,7 @@ type WorkspaceMessageResponse struct {
 func WorkspaceRead() {}
 
 // @Summary Save a manual revision of an itinerary
+// @Description Activity stops may include a known address and short notes for the city timeline.
 // @Description A visit may contain dated lodgings and per-date baggage plans. Null lodgings preserves the legacy single-location representation. An empty array clears it.
 // @Tags journeys
 // @Security BearerAuth

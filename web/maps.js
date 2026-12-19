@@ -1,4 +1,5 @@
-import { api, byId, listButton, notice, readable, state } from "./state.js";
+import { api, byId, icon, listButton, node, notice, readable, state } from "./state.js";
+import { hasRoutePoint, routeDateLabel, stopTimeLabel } from "./city-route-data.js";
 
 const libraryURL = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/maplibre-gl.";
 const style = "https://tiles.openfreemap.org/styles/positron";
@@ -412,4 +413,117 @@ export async function renderRouteMap(container, days) {
     else preview.once("resize", fit);
   }
   return preview;
+}
+
+export async function createCityRouteMap(container, city, onPoint, onPick) {
+  const maplibre = await loadLibrary();
+  if (!container.isConnected) return;
+  const center = hasRoutePoint(city) ? pointArray(city) : [113.5, 32.4];
+  const itinerary = new maplibre.Map({ container, style, center, zoom: city ? 11 : 4 });
+  let markers = new Map(), scene = { points: [], lines: [] }, active = "", needsFit = false;
+  let waitingForStyle = true;
+  function useBareMap() {
+    if (!waitingForStyle) return;
+    waitingForStyle = false;
+    itinerary.setStyle({ version: 8, sources: {}, layers: [] }, { diff: false });
+  }
+  const styleTimeout = setTimeout(useBareMap, 6000);
+  observeSize(itinerary, container);
+  itinerary.on("click", ({ lngLat }) => onPick(lngLat));
+  itinerary.on("error", useBareMap);
+  itinerary.on("resize", () => {
+    needsFit = true;
+    fit();
+  });
+  itinerary.once("style.load", () => {
+    waitingForStyle = false;
+    clearTimeout(styleTimeout);
+    const arrow = document.createElement("canvas");
+    arrow.width = arrow.height = 20;
+    const brush = arrow.getContext("2d");
+    brush.lineJoin = brush.lineCap = "round";
+    brush.beginPath();
+    brush.moveTo(7, 5);
+    brush.lineTo(13, 10);
+    brush.lineTo(7, 15);
+    brush.strokeStyle = "#fff";
+    brush.lineWidth = 5;
+    brush.stroke();
+    brush.strokeStyle = "#243648";
+    brush.lineWidth = 2;
+    brush.stroke();
+    itinerary.addImage("city-route-arrow", brush.getImageData(0, 0, 20, 20));
+    itinerary.addSource("city-order", { type: "geojson", data: lineData() });
+    itinerary.addLayer({
+      id: "city-order-lines", type: "line", source: "city-order",
+      paint: { "line-color": ["get", "color"], "line-width": 3, "line-opacity": 0.88 },
+    });
+    itinerary.addLayer({
+      id: "city-order-arrows", type: "symbol", source: "city-order",
+      layout: { "symbol-placement": "line-center", "icon-image": "city-route-arrow", "icon-rotation-alignment": "map", "icon-keep-upright": false },
+    });
+  });
+  function lineData() {
+    return { type: "FeatureCollection", features: scene.lines.map((line) => ({
+      ...feature("LineString", line.coordinates), properties: { color: line.color },
+    })) };
+  }
+  function fit() {
+    if (!needsFit || !container.clientWidth || !container.clientHeight) return;
+    needsFit = false;
+    if (scene.points.length <= 1) {
+      itinerary.jumpTo({ center: scene.points.length ? pointArray(scene.points[0]) : center, zoom: city || scene.points.length ? 13 : 4 });
+      return;
+    }
+    const bounds = new maplibre.LngLatBounds();
+    for (const point of scene.points) bounds.extend(pointArray(point));
+    itinerary.fitBounds(bounds, { padding: 46, maxZoom: 15, duration: 0 });
+  }
+  function select(key, locate = false) {
+    active = key;
+    for (const [id, { button }] of markers) {
+      if (id === key) button.setAttribute("aria-current", "true");
+      else button.removeAttribute("aria-current");
+    }
+    if (locate && markers.has(key)) {
+      itinerary.jumpTo({ center: markers.get(key).marker.getLngLat(), zoom: Math.max(14, itinerary.getZoom()) });
+    }
+  }
+  return {
+    update(next) {
+      scene = next;
+      itinerary.getSource("city-order")?.setData(lineData());
+      for (const { marker } of markers.values()) marker.remove();
+      markers = new Map();
+      for (const point of scene.points) {
+        const lodging = point.kind === "lodging";
+        const button = node("button", lodging ? null : point.number, "city-map-pin " + (lodging ? "lodging-pin" : "activity-pin"));
+        button.type = "button";
+        button.title = lodging ? "住宿 · " + point.name : [routeDateLabel(point.date), stopTimeLabel(point), point.name].join(" · ");
+        button.setAttribute("aria-label", button.title);
+        if (lodging) button.append(icon("home"));
+        else button.style.setProperty("--route-color", point.color);
+        const marker = new maplibre.Marker({ element: button }).setLngLat(pointArray(point)).addTo(itinerary);
+        if (lodging) marker.setPopup(new maplibre.Popup({ offset: 18 }).setText(point.name));
+        button.onclick = (event) => {
+          if (onPick(point)) {
+            event.stopPropagation();
+            return;
+          }
+          if (!lodging) event.stopPropagation();
+          if (!lodging) onPoint(point.key);
+        };
+        markers.set(point.key, { marker, button });
+      }
+      select(active);
+      needsFit = true;
+      fit();
+    },
+    select,
+    resize: () => itinerary.resize(),
+    remove() {
+      clearTimeout(styleTimeout);
+      itinerary.remove();
+    },
+  };
 }

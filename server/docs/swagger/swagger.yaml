@@ -1611,6 +1611,8 @@ definitions:
     type: object
   journey.Place:
     properties:
+      address:
+        type: string
       close:
         type: string
       closed:
@@ -1624,6 +1626,8 @@ definitions:
       lng:
         type: number
       name:
+        type: string
+      notes:
         type: string
       open:
         type: string
@@ -3240,9 +3244,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: A visit may contain dated lodgings and per-date baggage plans.
-        Null lodgings preserves the legacy single-location representation. An empty
-        array clears it.
+      description: |-
+        Activity stops may include a known address and short notes for the city timeline.
+        A visit may contain dated lodgings and per-date baggage plans. Null lodgings preserves the legacy single-location representation. An empty array clears it.
       parameters:
       - description: Owned itinerary UUID or new
         in: path

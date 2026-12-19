@@ -501,6 +501,8 @@ function summary(w) {
               p.start,
               p.end,
               p.name,
+              p.address,
+              p.notes,
               p.cost ? "¥" + p.cost : "",
               p.closed ? "闭馆" : "",
               p.open,
@@ -540,6 +542,17 @@ export function renderReview() {
     after = summary(p.after);
   byId("review-title").textContent = isNew ? "核对新行程" : "核对修改";
   const list = byId("changes");
+  const details = byId("city-review-details");
+  if (state.page === "plans") {
+    if (list.parentElement !== details) {
+      details.open = false;
+      details.append(list);
+    }
+    details.hidden = false;
+  } else if (list.parentElement === details) {
+    details.before(list);
+    details.hidden = true;
+  }
   list.replaceChildren();
   for (const key of new Set([...before.keys(), ...after.keys()])) {
     const old = String(before.get(key) || ""),
@@ -599,5 +612,6 @@ byId("discard").onclick = readable(async () => {
   if (seq === work.version) {
     work.proposal = null;
     renderReview();
+    document.dispatchEvent(new Event("trip:proposal"));
   }
 });
