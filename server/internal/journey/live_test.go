@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/cloudwego/eino/callbacks"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 )
@@ -29,6 +31,54 @@ func (f fixtureTool) InvokableRun(context.Context, string, ...tool.Option) (stri
 	data, err := json.Marshal(map[string]any{"content": []mcpText{{Text: f.text}}})
 	return string(data), err
 }
+
+type delayedFixtureTool struct{ fixtureTool }
+
+func (f delayedFixtureTool) InvokableRun(ctx context.Context, args string, opts ...tool.Option) (string, error) {
+	time.Sleep(10 * time.Millisecond)
+	return f.fixtureTool.InvokableRun(ctx, args, opts...)
+}
+
+func TestMCPProviderReportsCallAndQueueTimeout(t *testing.T) {
+	const name = "get-tickets"
+	provider := NewMCPProvider([]tool.BaseTool{delayedFixtureTool{fixtureTool{name, "fixture response"}}})
+	var started, finished int
+	var trace mcpCallTrace
+	handler := callbacks.NewHandlerBuilder().
+		OnStartFn(func(ctx context.Context, info *callbacks.RunInfo, input callbacks.CallbackInput) context.Context {
+			started++
+			if info.Name != "MCP "+name || input.(map[string]string)["tool"] != name {
+				t.Fatalf("unexpected trace input: %s %v", info.Name, input)
+			}
+			return ctx
+		}).
+		OnEndFn(func(ctx context.Context, _ *callbacks.RunInfo, output callbacks.CallbackOutput) context.Context {
+			finished++
+			trace = output.(mcpCallTrace)
+			return ctx
+		}).Build()
+	ctx := callbacks.InitCallbacks(t.Context(), &callbacks.RunInfo{Name: "ticket search"}, handler)
+	slots := make(chan struct{}, 1)
+	ctx = scopedBudget(ctx, 2, slots)
+	parts, err := provider.texts(ctx, name, map[string]string{"date": "2027-01-06"})
+	if err != nil || len(parts) != 1 || parts[0].Text != "fixture response" {
+		t.Fatalf("unexpected MCP result: %v, %v", parts, err)
+	}
+	if started != 1 || finished != 1 || trace.Tool != name || trace.Status != "ok" || trace.MCPCallMS < 10 {
+		t.Fatalf("unexpected MCP trace: started=%d finished=%d %#v", started, finished, trace)
+	}
+
+	slots <- struct{}{}
+	blocked, cancel := context.WithTimeout(ctx, 40*time.Millisecond)
+	defer cancel()
+	if _, err := provider.texts(blocked, name, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected queue timeout, got %v", err)
+	}
+	if started != 2 || finished != 2 || trace.Status != "timeout" || trace.RequestSlotWaitMS <= 0 || trace.GlobalSlotWaitMS != 0 || trace.MCPCallMS != 0 {
+		t.Fatalf("unexpected queue timeout trace: started=%d finished=%d %#v", started, finished, trace)
+	}
+}
+
 func TestLiveSearchKeepsFlightWhenRailIsUnavailable(t *testing.T) {
 	day := time.Date(2027, 1, 10, 0, 0, 0, 0, localTime)
 	payload := struct {

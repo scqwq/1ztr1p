@@ -16,6 +16,8 @@ import (
 
 	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 	"github.com/aimmetal-tech/1ztrip/server/internal/model"
+	"github.com/cloudwego/eino/callbacks"
+	"github.com/cloudwego/eino/components"
 	"github.com/cloudwego/eino/components/tool"
 )
 
@@ -116,32 +118,70 @@ var errBudget = errors.New("已达票源调用上限")
 
 type mcpText struct{ Text string }
 
+type mcpCallTrace struct {
+	Tool              string  `json:"tool"`
+	Status            string  `json:"status"`
+	RequestSlotWaitMS float64 `json:"request_slot_wait_ms"`
+	GlobalSlotWaitMS  float64 `json:"global_slot_wait_ms"`
+	MCPCallMS         float64 `json:"mcp_call_ms"`
+}
+
+func waitForMCPSlot(ctx context.Context, slots chan struct{}) (float64, error) {
+	start := time.Now()
+	select {
+	case slots <- struct{}{}:
+		return float64(time.Since(start).Microseconds()) / 1000, nil
+	case <-ctx.Done():
+		return float64(time.Since(start).Microseconds()) / 1000, ctx.Err()
+	}
+}
+
+func mcpContextStatus(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	return "canceled"
+}
+
 func (p *MCPProvider) texts(ctx context.Context, name string, args any) ([]mcpText, error) {
+	traceCtx := callbacks.ReuseHandlers(ctx, &callbacks.RunInfo{
+		Name: "MCP " + name, Type: "MCP", Component: components.ComponentOfTool,
+	})
+	traceCtx = callbacks.OnStart(traceCtx, map[string]string{"tool": name})
+	trace := mcpCallTrace{Tool: name, Status: "interrupted"}
+	defer func() { callbacks.OnEnd(traceCtx, trace) }()
+	ctx = traceCtx
+
 	inv := p.tools[name]
 	if inv == nil {
+		trace.Status = "not_connected"
 		return nil, errors.New("未连接")
 	}
 	if err := ctx.Err(); err != nil {
+		trace.Status = mcpContextStatus(err)
 		return nil, err
 	}
 	if b, ok := ctx.Value(callBudgetKey{}).(*budget); ok {
-		select {
-		case b.slots <- struct{}{}:
-			defer func() { <-b.slots }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		waitMS, err := waitForMCPSlot(ctx, b.slots)
+		trace.RequestSlotWaitMS = waitMS
+		if err != nil {
+			trace.Status = mcpContextStatus(err)
+			return nil, err
 		}
-		select {
-		case providerSlots <- struct{}{}:
-			defer func() { <-providerSlots }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		defer func() { <-b.slots }()
+		waitMS, err = waitForMCPSlot(ctx, providerSlots)
+		trace.GlobalSlotWaitMS = waitMS
+		if err != nil {
+			trace.Status = mcpContextStatus(err)
+			return nil, err
 		}
+		defer func() { <-providerSlots }()
 		if s, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
 			s.mu.Lock()
 			if b.used.Add(1) > b.limit {
 				s.stats.Limited = true
 				s.mu.Unlock()
+				trace.Status = "budget_exceeded"
 				return nil, errBudget
 			}
 			s.stats.Calls++
@@ -150,13 +190,18 @@ func (p *MCPProvider) texts(ctx context.Context, name string, args any) ([]mcpTe
 	}
 	data, err := json.Marshal(args)
 	if err != nil {
+		trace.Status = "invalid_arguments"
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
+	start := time.Now()
 	raw, err := inv.InvokableRun(ctx, string(data))
+	trace.MCPCallMS = float64(time.Since(start).Microseconds()) / 1000
 	if err != nil {
+		trace.Status = "invoke_error"
 		if ctx.Err() != nil {
+			trace.Status = mcpContextStatus(ctx.Err())
 			if s, ok := ctx.Value(sourceKey{}).(*sourceState); ok {
 				s.mu.Lock()
 				s.stats.Limited = true
@@ -167,13 +212,25 @@ func (p *MCPProvider) texts(ctx context.Context, name string, args any) ([]mcpTe
 		return nil, errors.New("请求失败")
 	}
 	var envelope struct {
-		Content []mcpText
-		IsError bool
+		Content   []mcpText
+		IsError   bool
+		ErrorType string `json:"error_type"`
 	}
-	if err = json.Unmarshal([]byte(raw), &envelope); err != nil || envelope.IsError || len(envelope.Content) == 0 {
-		return nil, errors.New("查询失败")
+	switch {
+	case json.Unmarshal([]byte(raw), &envelope) != nil:
+		trace.Status = "invalid_response"
+	case envelope.IsError || envelope.ErrorType != "" && len(envelope.Content) == 0:
+		trace.Status = "mcp_error"
+	case len(envelope.Content) == 0:
+		trace.Status = "empty_response"
+	default:
+		trace.Status = "ok"
+		return envelope.Content, nil
 	}
-	return envelope.Content, nil
+	if ctx.Err() != nil {
+		trace.Status = mcpContextStatus(ctx.Err())
+	}
+	return nil, errors.New("查询失败")
 }
 func (p *MCPProvider) call(ctx context.Context, name string, args, out any) error {
 	parts, err := p.texts(ctx, name, args)
