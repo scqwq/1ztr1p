@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -13,6 +14,7 @@ type Config struct {
 	OpenAI                   OpenAIConfig
 	ModelConfigEncryptionKey string
 	Logging                  LoggingConfig
+	CozeLoop                 CozeLoopConfig
 	Database                 DatabaseConfig
 	Auth                     AuthConfig
 	Agent                    AgentConfig
@@ -41,6 +43,12 @@ type LoggingConfig struct {
 	MaxBackups int
 	MaxAgeDays int
 	Compress   bool
+}
+
+type CozeLoopConfig struct {
+	Enabled     bool
+	WorkspaceID string
+	APIToken    string
 }
 
 type DatabaseConfig struct {
@@ -136,6 +144,11 @@ func Load() (Config, error) {
 			MaxBackups: envIntOrDefault("LOG_MAX_BACKUPS", 7),
 			MaxAgeDays: envIntOrDefault("LOG_MAX_AGE_DAYS", 30),
 			Compress:   envBoolOrDefault("LOG_COMPRESS", true),
+		},
+		CozeLoop: CozeLoopConfig{
+			Enabled:     envBoolOrDefault("COZELOOP_TRACE_ENABLED", false),
+			WorkspaceID: strings.TrimSpace(os.Getenv("COZELOOP_WORKSPACE_ID")),
+			APIToken:    strings.TrimSpace(os.Getenv("COZELOOP_API_TOKEN")),
 		},
 		Database: DatabaseConfig{
 			PostgresDSN:                      os.Getenv("POSTGRES_DSN"),

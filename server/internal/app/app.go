@@ -22,6 +22,9 @@ import (
 	"github.com/aimmetal-tech/1ztrip/server/internal/logging"
 	"github.com/aimmetal-tech/1ztrip/server/internal/mapsearch"
 	"github.com/aimmetal-tech/1ztrip/server/internal/usermodel"
+	loopcallback "github.com/cloudwego/eino-ext/callbacks/cozeloop"
+	"github.com/cloudwego/eino/callbacks"
+	"github.com/coze-dev/cozeloop-go"
 )
 
 func Main() {
@@ -88,6 +91,14 @@ func Main() {
 		logger.Error("initialize user model storage", slog.Any("error", err))
 		os.Exit(1)
 	}
+	if client := startCozeLoop(cfg.CozeLoop, logger); client != nil {
+		defer func() {
+			flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			client.Close(flushCtx)
+		}()
+	}
+
 	chatAgent, err := agent.NewEinoChatService(ctx, cfg.OpenAI, cfg.Database, cfg.Agent, cfg.DynamicSkillLoader, cfg.ExternalMCP, db, redisClient, logger, userModels)
 	if err != nil {
 		logger.Error("create chat agent failed", slog.Any("error", err))
@@ -142,6 +153,24 @@ func Main() {
 		logger.Error("server_graceful_shutdown_failed", slog.Any("error", err))
 	}
 	logger.Info("shutdown_complete")
+}
+
+func startCozeLoop(cfg config.CozeLoopConfig, logger *slog.Logger) cozeloop.Client {
+	if !cfg.Enabled {
+		return nil
+	}
+	if cfg.WorkspaceID == "" || cfg.APIToken == "" {
+		logger.Warn("cozeloop_trace_incomplete_config", slog.String("required_env", "COZELOOP_WORKSPACE_ID, COZELOOP_API_TOKEN"))
+		return nil
+	}
+	client, err := cozeloop.NewClient(cozeloop.WithWorkspaceID(cfg.WorkspaceID), cozeloop.WithAPIToken(cfg.APIToken))
+	if err != nil {
+		logger.Warn("cozeloop_trace_init_failed", slog.Any("error", err))
+		return nil
+	}
+	callbacks.AppendGlobalHandlers(loopcallback.NewLoopHandler(client))
+	logger.Info("cozeloop_trace_enabled")
+	return client
 }
 
 func serverAddrFromArgs(defaultAddr string, args []string) (string, error) {

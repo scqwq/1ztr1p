@@ -17,6 +17,8 @@ MODELSCOPE_MCP_TIMEOUT_SECONDS=not-a-number
 AMAP_API_KEY=amap-web-test
 AGENT_TOOL_TIMEOUT_SECONDS=7
 AGENT_TOOL_MAX_ATTEMPTS=4
+COZELOOP_WORKSPACE_ID=workspace-test
+COZELOOP_API_TOKEN=token-test
 `))
 	withWorkingDir(t, tmp)
 
@@ -66,6 +68,9 @@ AGENT_TOOL_MAX_ATTEMPTS=4
 	if cfg.Auth.PublicRegistrationEnabled {
 		t.Fatal("public registration must be disabled by default")
 	}
+	if cfg.CozeLoop.Enabled || cfg.CozeLoop.WorkspaceID != "workspace-test" || cfg.CozeLoop.APIToken != "token-test" {
+		t.Fatal("CozeLoop tracing must be disabled by default even when credentials are configured")
+	}
 	if cfg.OpenAI.RouteTimeoutSeconds != 30 {
 		t.Fatalf("RouteTimeoutSeconds = %d, want 30", cfg.OpenAI.RouteTimeoutSeconds)
 	}
@@ -103,6 +108,7 @@ DYNAMIC_SKILL_LOADER_ARGS=custom-loader --offline
 DYNAMIC_SKILL_LOADER_SKILLS_DIR=C:/skills
 DYNAMIC_SKILL_LOADER_TIMEOUT_MS=850
 DYNAMIC_SKILL_LOADER_TOP_K=2
+COZELOOP_TRACE_ENABLED=true
 `))
 	withWorkingDir(t, tmp)
 
@@ -156,6 +162,9 @@ DYNAMIC_SKILL_LOADER_TOP_K=2
 	if cfg.DynamicSkillLoader.TimeoutMilliseconds != 850 || cfg.DynamicSkillLoader.SkillsDir != "C:/skills" {
 		t.Fatalf("DynamicSkillLoader = %#v, want configured timeout and skills dir", cfg.DynamicSkillLoader)
 	}
+	if !cfg.CozeLoop.Enabled {
+		t.Fatal("COZELOOP_TRACE_ENABLED=true must enable CozeLoop tracing")
+	}
 }
 
 func writeTestEnv(t *testing.T, dir string, content []byte) {
@@ -195,6 +204,9 @@ func clearConfigEnv(t *testing.T) {
 		"POSTGRES_DSN",
 		"JWT_SECRET",
 		"PUBLIC_REGISTRATION_ENABLED",
+		"COZELOOP_TRACE_ENABLED",
+		"COZELOOP_WORKSPACE_ID",
+		"COZELOOP_API_TOKEN",
 		"ROLLINGGO_KEY",
 		"ROLLINGGO_FLIGHT_KEY",
 		"ROLLINGGO_HOTEL_MCP_URL",
