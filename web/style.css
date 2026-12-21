@@ -911,8 +911,7 @@ td {
   overscroll-behavior: contain;
 }
 #route-work > *,
-.offers > *,
-#city-work form > h2 {
+.offers > * {
   margin-bottom: 14px;
 }
 #route-work .order label,
@@ -1353,7 +1352,8 @@ td {
   align-items: center;
   gap: 12px;
 }
-.city-route-toolbar select {
+.city-route-toolbar select,
+.city-schedule-header select {
   width: auto;
   min-width: 108px;
   margin: 0;
@@ -1428,6 +1428,38 @@ td {
 .city-plan-modes {
   width: fit-content;
 }
+.city-schedule {
+  border-bottom: 1px solid var(--line);
+}
+.city-schedule-header,
+.city-schedule-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.city-schedule-header h2 {
+  margin: 0;
+}
+.city-schedule-toggle.text {
+  color: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  padding: 13px 0;
+}
+.city-schedule-toggle::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid var(--muted);
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+.city-schedule-toggle[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+#city-schedule-body > * {
+  margin-block: 12px;
+}
 .city-plan-panel .day-editor h3 {
   margin: 8px 0;
 }
@@ -1495,17 +1527,12 @@ td {
 }
 @media (max-width: 767px) {
   .city-route-toolbar { justify-content: space-between; }
+  #city-work:not(.city-map-only) .city-route-toolbar select { display: none; }
   .city-route-mobile { display: flex; }
   .city-route-map { display: none; position: relative; }
   #city-work.city-map-only .city-plan-panel { display: none; }
   #city-work.city-map-only .city-route-map { display: block; }
   #city-work.city-map-only .preview-map { height: clamp(300px, 65dvh, 640px); }
-}
-#city-work form > h2 {
-  margin-top: 24px;
-}
-#city-work form > h2:first-child {
-  margin-top: 0;
 }
 .day-editor {
   border-bottom: 1px solid var(--line);

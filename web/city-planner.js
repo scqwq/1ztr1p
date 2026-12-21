@@ -60,6 +60,9 @@ let focusRequest;
 let dateScope = "";
 let routeDate;
 let refreshProposal;
+let rememberDraft;
+let scheduleOpen = true;
+const drafts = new Map();
 const narrow = matchMedia("(max-width: 767px)");
 document.addEventListener("trip:proposal", () => {
   if (state.page === "plans") refreshProposal?.();
@@ -72,6 +75,8 @@ document.addEventListener("trip:focus", ({ detail }) => {
   }
 });
 function draw() {
+  rememberDraft?.();
+  rememberDraft = undefined;
   drawn = work.version;
   byId("city-choice").replaceChildren();
   const seq = ++generation,
@@ -110,12 +115,17 @@ function draw() {
     draw();
   };
   field(byId("city-choice"), "停留城市", choose);
-  const v = w.visits.find((v) => v.id === selected),
+  let savedVisit = w.visits.find((visit) => visit.id === selected);
+  const scope = JSON.stringify([state.base, state.user?.id, work.id, savedVisit.id]);
+  const cached = drafts.get(scope);
+  if (cached && cached.base !== JSON.stringify(savedVisit)) drafts.delete(scope);
+  const draft = drafts.get(scope);
+  const v = draft?.visit || savedVisit,
     form = node("form"),
     grid = node("div", null, "fields");
-  const scope = work.id + "/" + v.id;
   if (scope !== dateScope) {
     routeDate = undefined;
+    scheduleOpen = true;
     dateScope = scope;
   }
   pane.append(form);
@@ -128,7 +138,7 @@ function draw() {
   basic.open = !v.days?.length;
   const arrive = field(grid, "抵达时间", input("datetime-local", v.arrive));
   const leave = field(grid, "离开时间", input("datetime-local", v.leave));
-  const index = w.visits.indexOf(v);
+  const index = w.visits.indexOf(savedVisit);
   const inbound = w.tickets?.[v.id]?.legs?.at(-1);
   const outbound = w.tickets?.[w.visits[index + 1]?.id || "return"]?.legs?.[0];
   let picking;
@@ -193,7 +203,19 @@ function draw() {
   const response = node("div", null, "answer");
   response.setAttribute("aria-live", "polite");
   assistant.append(response);
-  const itineraryTitle = node("h2", "每日安排");
+  const schedule = node("section", null, "city-schedule");
+  const scheduleHeader = node("div", null, "city-schedule-header");
+  const scheduleBody = node("div");
+  scheduleBody.id = "city-schedule-body";
+  const itineraryTitle = action("每日安排", () => setScheduleOpen(scheduleBody.hidden));
+  itineraryTitle.className = "text city-schedule-toggle";
+  itineraryTitle.setAttribute("aria-controls", scheduleBody.id);
+  const scheduleTitle = node("h2");
+  scheduleTitle.append(itineraryTitle);
+  const itineraryDates = node("select");
+  itineraryDates.setAttribute("aria-label", "每日安排日期");
+  scheduleHeader.append(scheduleTitle, itineraryDates);
+  schedule.append(scheduleHeader, scheduleBody);
   const modes = node("div", null, "switch city-plan-modes");
   const previewButton = action("AI 预览", () => setPreview(true));
   const editButton = action("手动安排", () => setPreview(false));
@@ -202,7 +224,8 @@ function draw() {
   modes.append(previewButton, editButton);
   const days = node("div", null, "city-edit-days");
   const draftDays = node("div", null, "city-draft-days");
-  form.prepend(itineraryTitle, modes, days, draftDays);
+  scheduleBody.append(modes, days, draftDays);
+  form.prepend(schedule);
   form.append(assistant);
 
   const toolbar = node("div", null, "city-route-toolbar");
@@ -213,7 +236,7 @@ function draw() {
   mobile.setAttribute("aria-label", "城市内规划视图");
   mobile.append(showList, showMap);
   const dates = node("select");
-  dates.setAttribute("aria-label", "路线日期");
+  dates.setAttribute("aria-label", "地图日期");
   toolbar.append(mobile, dates);
   root.prepend(toolbar);
   const mapPanel = node("aside", null, "city-route-map");
@@ -231,7 +254,15 @@ function draw() {
   const editStops = new Map();
   const manualSettings = [basic, lodging.timeline, lodging.baggage, lodging.costs, preferences];
   const controls = node("div", null, "actions");
-  draftDays.after(controls);
+  schedule.after(controls);
+  let saving = false;
+
+  function setScheduleOpen(value) {
+    scheduleOpen = value;
+    scheduleBody.hidden = !value;
+    itineraryTitle.setAttribute("aria-expanded", String(value));
+  }
+  setScheduleOpen(scheduleOpen);
 
   function setMapOnly(value) {
     root.classList.toggle("city-map-only", value);
@@ -258,6 +289,7 @@ function draw() {
     map?.select(key, !fromMap);
     if (fromMap) {
       if (narrow.matches) setMapOnly(false);
+      setScheduleOpen(true);
       item.open = true;
       const summary = item.querySelector("summary");
       summary.focus({ preventScroll: true });
@@ -265,21 +297,22 @@ function draw() {
     }
   }
   function currentDate(allDates) {
-    if (routeDate === "all" || allDates.includes(routeDate)) return routeDate;
-    routeDate = allDates[0];
-    return routeDate || "all";
+    if (!allDates.includes(routeDate)) routeDate = "all";
+    return routeDate;
   }
   function redraw() {
     const rows = [...(showPreview ? draftDays : days).children].filter((row) => row.readRoute);
     const daysData = rows.map((row) => row.readRoute());
     const allDates = [...new Set(daysData.map((day) => day.date).filter(Boolean))].sort();
     const date = currentDate(allDates);
-    if (dates.options.length !== allDates.length + 1 || allDates.some((day, i) => dates.options[i]?.value !== day)) {
-      dates.replaceChildren(...allDates.map((day) => new Option(routeDateLabel(day), day)), new Option("全部", "all"));
+    for (const select of [itineraryDates, dates]) {
+      if (select.options.length !== allDates.length + 1 || allDates.some((day, i) => select.options[i + 1]?.value !== day)) {
+        select.replaceChildren(new Option("全部", "all"), ...allDates.map((day) => new Option(routeDateLabel(day), day)));
+      }
+      select.hidden = !allDates.length;
+      select.value = date;
     }
-    dates.hidden = !allDates.length;
-    dates.value = date;
-    rows.forEach((row, i) => { row.hidden = !showPreview && date !== "all" && !!daysData[i].date && daysData[i].date !== date; });
+    rows.forEach((row, i) => { row.hidden = date !== "all" && !!daysData[i].date && daysData[i].date !== date; });
     scene = cityRouteScene(daysData, showPreview ? visitLodgings(previewVisit) : lodging.read().lodgings, date);
     scene.legend = date === "all" && scene.legend.length > 1 ? scene.legend : [];
     const sceneKey = JSON.stringify(scene);
@@ -296,11 +329,13 @@ function draw() {
       scene.missingLodging && "请确认住宿位置"].filter(Boolean).join(" · ");
     if (map) map.update(scene);
   }
-  dates.onchange = () => { routeDate = dates.value; redraw(); };
+  itineraryDates.onchange = dates.onchange = ({ currentTarget }) => {
+    routeDate = currentTarget.value;
+    redraw();
+  };
 
   function setPreview(value) {
     showPreview = value && !!previewVisit;
-    dates.setAttribute("aria-label", showPreview ? "地图日期" : "路线日期");
     activeStop = "";
     for (const item of root.querySelectorAll(".city-stop[aria-current]")) item.removeAttribute("aria-current");
     picking = undefined;
@@ -385,8 +420,9 @@ function draw() {
     }
     if (!ordered.length) draftDays.append(node("p", "方案暂未安排活动"));
   }
-  function addDay(d = {}) {
+  function addDay(d = {}, savedDate = "") {
     const row = node("div", null, "day-editor");
+    row.savedDate = savedDate;
     const date = field(row, "日期", input("date", d.date));
     date.required = true;
     const plan = field(row, "安排", node("textarea"));
@@ -395,11 +431,43 @@ function draw() {
     const head = node("div", null, "row"),
       stops = node("div", null, "stops");
     const remove = action("移除这天", async () => {
-      if (await ask("移除当天安排及活动？")) {
+      if (saving) return;
+      const message = savedDate ? "移除这一天已保存的安排和活动？确认后立即保存。" : "移除当天安排及活动？";
+      if (!(await ask(message)) || seq !== generation || saving) return;
+      const removeRow = () => {
+        if (routeDate === date.value) routeDate = "all";
         for (const item of stops.children) editStops.delete(item.routeKey);
         row.remove();
         redraw();
+      };
+      if (!savedDate) {
+        removeRow();
+        return;
       }
+      const next = structuredClone(content());
+      const visit = next.visits.find((stop) => stop.id === v.id);
+      visit.days = (visit.days || []).filter((day) => day.date !== savedDate);
+      await saveCity(next, (record) => {
+        const saved = record.workspace.visits.find((stop) => stop.id === v.id);
+        if (seq === generation) {
+          savedVisit = saved;
+          baseline.days = baseline.days.filter((day) => day.date !== savedDate);
+          drawn = work.version;
+          removeRow();
+          syncPreview(false);
+          return hasDraft() ? "已移除当天安排，其他更改尚未保存。" : "已移除当天安排。";
+        }
+        rememberDraft?.();
+        rememberDraft = undefined;
+        const pending = drafts.get(scope);
+        if (pending) {
+          pending.base = JSON.stringify(saved);
+          pending.baseline.days = pending.baseline.days.filter((day) => day.date !== savedDate);
+          pending.visit.days = pending.visit.days.filter((_, index) => pending.savedDates[index] !== savedDate);
+          pending.savedDates = pending.savedDates.filter((day) => day !== savedDate);
+        }
+        return "已移除当天安排。";
+      });
     });
     remove.className = "danger text";
     head.append(date.parentNode, remove);
@@ -505,6 +573,7 @@ function draw() {
     });
     row.addEventListener("invalid", () => {
       if (showPreview) setPreview(false);
+      setScheduleOpen(true);
       if (row.hidden) {
         routeDate = date.value || "all";
         redraw();
@@ -512,7 +581,8 @@ function draw() {
     }, true);
     if (!d.date) date.focus();
   }
-  [...(v.days || [])].sort((a, b) => a.date.localeCompare(b.date)).forEach(addDay);
+  if (draft) v.days.forEach((day, index) => addDay(day, draft.savedDates[index]));
+  else [...(v.days || [])].sort((a, b) => a.date.localeCompare(b.date)).forEach((day) => addDay(day, day.date));
   const targetedEdit = focusRequest?.id === v.id;
   if (targetedEdit) {
     const { section, date } = focusRequest;
@@ -524,7 +594,8 @@ function draw() {
       target = lodging.costs;
     } else if (section === "day" && date) {
       routeDate = date;
-      target = [...days.children].find((row) => row.readDay().date === date) || preferences;
+      setScheduleOpen(true);
+      target = [...days.children].find((row) => row.readDay().date === date) || schedule;
     }
     if (target.tagName === "DETAILS") target.open = true;
     requestAnimationFrame(() => {
@@ -535,7 +606,7 @@ function draw() {
   }
   setPreview(false);
   refreshProposal = syncPreview;
-  syncPreview(!targetedEdit);
+  syncPreview(!targetedEdit && !draft);
   createCityRouteMap(mapInner, city, (key) => focusStop(key, true), pickPoint).then((instance) => {
     if (seq !== generation) instance?.remove();
     else if (instance) {
@@ -558,29 +629,44 @@ function draw() {
     explicit_fields: [...explicit],
     days: [...days.children].map((row) => row.readDay()),
   });
+  const baseline = draft?.baseline || collect();
+  const hasDraft = (visit = collect()) => JSON.stringify(visit) !== JSON.stringify(baseline);
+  rememberDraft = () => {
+    const visit = collect();
+    if (!hasDraft(visit)) drafts.delete(scope);
+    else drafts.set(scope, { base: JSON.stringify(savedVisit), baseline, visit,
+      savedDates: [...days.children].map((row) => row.savedDate) });
+  };
   const submit = node("button", "保存安排");
   controls.append(
-    action("添加一天", () => { routeDate = "all"; addDay(); redraw(); }),
+    action("添加一天", () => { setScheduleOpen(true); routeDate = "all"; addDay(); redraw(); }),
     submit,
   );
   const plan = action(
-      "AI 自动规划",
+      "开始进行 AI 规划",
       async () => {
-        if (!form.reportValidity()) return;
+        if (saving || !form.reportValidity()) return;
         const initial = collect();
+        const inputAtStart = JSON.stringify(initial);
+        const question = request.value.trim(), respectForm = respect.checked;
+        const unchanged = () => JSON.stringify(collect()) === inputAtStart && request.value.trim() === question && respect.checked === respectForm;
         plan.disabled = true;
         response.textContent = "正在核对时间和路线…";
         const result = await assist(
           "city",
-          request.value.trim(),
+          question,
           v.id,
-          { visit: initial, respect_form: respect.checked },
-          () => seq === generation && selected === v.id,
+          { visit: initial, respect_form: respectForm },
+          () => seq === generation && unchanged(),
         ).finally(() => {
           response.textContent = "";
           plan.disabled = false;
         });
-        if (!result || seq !== generation) return;
+        if (seq !== generation) return;
+        if (!result) {
+          if (!unchanged()) response.textContent = "表单已修改，请重新开始规划。";
+          return;
+        }
         syncPreview();
         const review = result.review;
         lodging.applyReview(review);
@@ -612,16 +698,15 @@ function draw() {
     );
   aiControls.append(plan);
   pane.append(review);
-  form.onsubmit = readable(async (event) => {
-    event.preventDefault();
+  async function saveCity(next, beforeRender) {
+    if (saving) return;
+    saving = true;
     submit.disabled = true;
+    const target = { id: work.id, record: work.record };
+    const citySave = { visit_id: v.id };
     try {
-      const next = structuredClone(w);
-      next.visits = next.visits.map((stop) => (stop.id === v.id ? collect() : stop));
-      const target = { id: work.id, record: work.record };
-      const citySave = { visit_id: v.id };
       try {
-        await saveWorkspace(next, target, citySave);
+        await saveWorkspace(next, target, citySave, beforeRender);
       } catch (err) {
         if (err.status !== 422 || !err.data?.issues?.length) throw err;
         if (seq !== generation || target.record !== work.record) return;
@@ -633,18 +718,35 @@ function draw() {
           cancelFirst: true,
         });
         if (confirm && seq === generation && target.record === work.record) {
-          await saveWorkspace(next, target, { ...citySave, allow_conflicts: true });
+          await saveWorkspace(next, target, { ...citySave, allow_conflicts: true }, beforeRender);
         }
       }
     } finally {
+      saving = false;
       submit.disabled = false;
     }
+  }
+  form.onsubmit = readable(async (event) => {
+    event.preventDefault();
+    const next = structuredClone(content());
+    next.visits = next.visits.map((stop) => (stop.id === v.id ? collect() : stop));
+    await saveCity(next, () => {
+      rememberDraft?.();
+      rememberDraft = undefined;
+      drafts.delete(scope);
+    });
   });
 }
 document.addEventListener("trip:workspace", () => {
+  if (!state.user) {
+    rememberDraft = undefined;
+    drafts.clear();
+  }
   if (drawn === work.version) return;
   if (state.page === "plans") draw();
   else {
+    rememberDraft?.();
+    rememberDraft = undefined;
     if (byId("city-work").contains(byId("review"))) document.querySelector("main").append(byId("review"));
     generation++;
     map?.remove();

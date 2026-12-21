@@ -141,8 +141,7 @@ function draw() {
       for (const day of days) {
         while (remaining.length && (remaining[0].from || "") <= day.date) showStay(remaining.shift());
         sheet.append(node("h3", day.date));
-        event("task", day.plan || (day.stops?.length ? "当日活动" : "活动待规划"), "", "plans", v.id,
-          day.stops?.length ? "day" : "preferences", day.date);
+        event("task", day.plan || (day.stops?.length ? "当日活动" : "活动待规划"), "", "plans", v.id, "day", day.date);
         for (const s of day.stops || [])
           event(
             "location",

@@ -212,7 +212,7 @@ byId("start-chat").onclick = readable(async () => {
   if (state.user) await select("new");
   location.hash = "chat";
 });
-export async function saveWorkspace(w, target = work, citySave) {
+export async function saveWorkspace(w, target = work, citySave, beforeRender) {
   if (!requireUser() || !target.record) throw new Error("请先载入行程。");
   const version = work.version;
   let r;
@@ -230,10 +230,10 @@ export async function saveWorkspace(w, target = work, citySave) {
     throw err;
   }
   if (version !== work.version) return;
-  accept(r, citySave?.allow_conflicts ? "已保存草稿，请调整时间或预算冲突。" : undefined);
+  accept(r, citySave?.allow_conflicts ? "已保存草稿，请调整时间或预算冲突。" : undefined, beforeRender);
   return r;
 }
-function accept(r, message = "行程已保存。") {
+function accept(r, message, beforeRender) {
   work.version++;
   busy = false;
   byId("assist-status").textContent = "";
@@ -250,9 +250,10 @@ function accept(r, message = "行程已保存。") {
   records.set(r.id, r);
   for (const [key, row] of previous) if (key !== r.id) records.set(key, row);
   accountStorage("active-trip", "", r.id);
+  const feedback = beforeRender?.(r);
   render();
   const warnings = conflicts(r.workspace);
-  notice([message, ...warnings].join(" "), !!warnings.length);
+  notice([message || feedback || "行程已保存。", ...warnings].join(" "), !!warnings.length);
 }
 let editing, editTarget;
 export async function editTrip(create = false) {
@@ -382,7 +383,20 @@ export async function assist(mode, message, visitID = "", fields = {}, isCurrent
       method: "POST",
       body: { ...fields, mode, message, visit_id: visitID, history, revision: work.record?.revision },
     });
-    if (seq !== work.version || !isCurrent()) return;
+    if (seq !== work.version) return;
+    if (!isCurrent()) {
+      if (mode === "city" && data.proposal) {
+        work.proposal = null;
+        renderReview();
+        document.dispatchEvent(new Event("trip:proposal"));
+        try {
+          await api(endpoint(id) + "/cancel", { method: "POST", body: { token: data.proposal.token } });
+        } catch (err) {
+          if (err.status !== 409) throw err;
+        }
+      }
+      return;
+    }
     if (mode === "chat") {
       thread.push({ role: "user", content: message }, { role: "assistant", content: data.message });
       threads.set(id, thread);
