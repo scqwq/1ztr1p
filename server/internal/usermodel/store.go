@@ -40,9 +40,13 @@ type Input struct {
 }
 
 func NewStore(db *gorm.DB, secret string) (*Store, error) {
-	key, err := hex.DecodeString(strings.TrimSpace(secret))
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return nil, errors.New("MODEL_CONFIG_ENCRYPTION_KEY is missing. See the local setup in README.md to generate a key. If the database contains encrypted model API keys, restore the original key")
+	}
+	key, err := hex.DecodeString(secret)
 	if err != nil || len(key) != 32 {
-		return nil, errors.New("MODEL_CONFIG_ENCRYPTION_KEY must contain 64 hexadecimal characters")
+		return nil, errors.New("MODEL_CONFIG_ENCRYPTION_KEY must contain 64 hexadecimal characters (32 bytes). See the local setup in README.md")
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {

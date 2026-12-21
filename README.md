@@ -41,12 +41,25 @@
 ```bash
 git clone git@github.com:aimmetal-tech/1ztrip.git
 cd 1ztrip
-
-# 配置环境变量
-cp .env.example .env
 ```
 
-填好 `POSTGRES_DSN`、`JWT_SECRET` 和 `MODEL_CONFIG_ENCRYPTION_KEY`。后者可以用 `openssl rand -hex 32` 生成，并与数据库备份一起保存。注册登录后，进入 Web 或 Android 的设置填写模型名称、Base URL 和 API Key。
+仓库根目录还没有 `.env` 时，运行 `cp .env.example .env` 创建它。在 `.env` 中配置 `POSTGRES_DSN`、`JWT_SECRET` 和 `MODEL_CONFIG_ENCRYPTION_KEY`。
+
+##### 配置模型加密密钥
+
+`MODEL_CONFIG_ENCRYPTION_KEY` 用于加密保存的用户模型 API Key。如果数据库已有加密的模型 API Key，从原 `.env` 或备份恢复原密钥。数据库里还没有这类记录时，可以生成新密钥，并在后续启动时沿用。请随数据库备份一同保管密钥。
+
+Windows 用户可以在 PowerShell 运行下面的命令。它会生成 32 字节随机密钥，将包含 64 个十六进制字符的完整配置行复制到剪贴板。把这行粘贴到 `.env`，替换空的 `MODEL_CONFIG_ENCRYPTION_KEY=`。
+
+```powershell
+$keyBytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try { $rng.GetBytes($keyBytes) } finally { $rng.Dispose() }
+$keyHex = [BitConverter]::ToString($keyBytes).Replace('-', '').ToLowerInvariant()
+Set-Clipboard -Value "MODEL_CONFIG_ENCRYPTION_KEY=$keyHex"
+```
+
+有 OpenSSL 的环境也可以运行 `openssl rand -hex 32`，将输出填到 `.env` 的 `MODEL_CONFIG_ENCRYPTION_KEY=` 后面。注册登录后，进入 Web 或 Android 的设置填写模型名称、Base URL 和 API Key。
 
 首次上线、GitHub Actions 发布和站主授权见 [服务器部署](docs/deployment.md)。
 
